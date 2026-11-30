@@ -63,7 +63,15 @@
         </a-form-item>
       </FilterToolbar>
 
+      <PageState
+        v-if="loadFailure"
+        error
+        :message="errorMessage(loadFailure)"
+        :retry-label="t('common.retry')"
+        @retry="loadUsers"
+      />
       <ManagementTable
+        v-else
         table-layout-fixed
         row-key="id"
         :columns="columns"
@@ -297,17 +305,19 @@ import {
   PageHeader,
   PageCard,
   FilterToolbar,
-  DetailsDrawer
+  DetailsDrawer,
+  PageState
 } from '@baosys/common-ui/components'
 import type { FormInstance, TableColumnData } from '@arco-design/web-vue'
 import { Message } from '@arco-design/web-vue'
 import '@arco-design/web-vue/es/message/style/css.js'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
 import { createUser, deleteUser, listUsers, updateUser } from '@/api/user'
 import { useSystemCatalog } from '@/composables/useSystemCatalog'
+import { useLatestRequest } from '@/composables/useLatestRequest'
 import { systemTypesFromPermissions } from '@/utils/permissions'
 
 import { useAuthStore } from '@/store/auth'
@@ -317,7 +327,10 @@ const { t } = useI18n()
 const { systemOptions, systemLabel, permissionOptionsFor, permissionLabel } = useSystemCatalog()
 const router = useRouter()
 const authStore = useAuthStore()
-const loading = ref(false)
+let active = true
+onScopeDispose(() => {
+  active = false
+})
 const detailsVisible = ref(false)
 const selectedUser = ref<UserSummary | null>(null)
 const openDetails = (record: UserSummary): void => {
@@ -328,8 +341,6 @@ const saving = ref(false)
 const editorVisible = ref(false)
 const editingId = ref<number | null>(null)
 const originalUser = ref<UserSummary | null>(null)
-const users = ref<UserSummary[]>([])
-const total = ref(0)
 const currentPage = ref(1)
 const pageSize = 20
 const formRef = ref<FormInstance>()
@@ -338,6 +349,16 @@ const filters = reactive<{ name: string; systemType?: SystemType }>({
   name: '',
   systemType: undefined
 })
+const {
+  data,
+  failure: loadFailure,
+  loading,
+  execute: loadUsers
+} = useLatestRequest(() =>
+  listUsers(filters.name.trim(), filters.systemType, currentPage.value - 1, pageSize)
+)
+const users = computed(() => data.value?.items ?? [])
+const total = computed(() => data.value?.total ?? 0)
 const form = reactive({
   name: '',
   pass: '',
@@ -383,24 +404,6 @@ const formRules = computed(() => ({
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : t('common.serviceUnavailable')
-
-const loadUsers = async (): Promise<void> => {
-  loading.value = true
-  try {
-    const result = await listUsers(
-      filters.name.trim(),
-      filters.systemType,
-      currentPage.value - 1,
-      pageSize
-    )
-    users.value = result.items
-    total.value = result.total
-  } catch (error) {
-    Message.error(errorMessage(error))
-  } finally {
-    loading.value = false
-  }
-}
 
 const searchUsers = async (): Promise<void> => {
   currentPage.value = 1
@@ -469,7 +472,7 @@ const openEdit = (user: UserSummary): void => {
 
 const saveUser = async (): Promise<void> => {
   const validation = await formRef.value?.validate()
-  if (validation) {
+  if (validation || !active || !authStore.isAuthenticated) {
     return
   }
 
@@ -484,9 +487,11 @@ const saveUser = async (): Promise<void> => {
   try {
     if (editingId.value === null) {
       await createUser(payload)
+      if (!active || !authStore.isAuthenticated) return
       Message.success(t('user.created'))
     } else {
       await updateUser({ ...payload, id: editingId.value })
+      if (!active || !authStore.isAuthenticated) return
       const original = originalUser.value
       const accessChanged =
         original &&
@@ -499,23 +504,25 @@ const saveUser = async (): Promise<void> => {
     editorVisible.value = false
     await loadUsers()
   } catch (error) {
-    Message.error(errorMessage(error))
+    if (active && authStore.isAuthenticated) Message.error(errorMessage(error))
   } finally {
     saving.value = false
   }
 }
 
 const removeUser = async (user: UserSummary): Promise<void> => {
+  if (!active || !authStore.isAuthenticated) return
   try {
     await deleteUser(user.id)
+    if (!active || !authStore.isAuthenticated) return
     detailsVisible.value = false
     if (users.value.length === 1 && currentPage.value > 1) {
       currentPage.value--
     }
-    await loadUsers()
     Message.success(t('user.deleted'))
+    await loadUsers()
   } catch (error) {
-    Message.error(errorMessage(error))
+    if (active && authStore.isAuthenticated) Message.error(errorMessage(error))
   }
 }
 

@@ -171,6 +171,35 @@
           </execution>
         </executions>
       </plugin>
+      <!-- Applications opt in by declaring this plugin; libraries keep their artifacts in target. -->
+      <plugin>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>${maven-antrun-plugin.version}</version>
+        <executions>
+          <execution>
+            <id>clean-application-jar</id>
+            <phase>clean</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <delete file="${output.directory}/${project.build.finalName}.jar" />
+              </target>
+            </configuration>
+          </execution>
+          <execution>
+            <id>copy-application-jar</id>
+            <phase>verify</phase>
+            <goals><goal>run</goal></goals>
+            <configuration>
+              <target>
+                <mkdir dir="${output.directory}" />
+                <copy file="${project.build.directory}/${project.build.finalName}.jar"
+                  todir="${output.directory}" overwrite="true" />
+              </target>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
     </plugins></pluginManagement>
     <plugins>
       <plugin>
@@ -196,52 +225,6 @@
             <goals>
               <goal>jar-no-fork</goal>
             </goals>
-          </execution>
-        </executions>
-      </plugin>
-      <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-antrun-plugin</artifactId>
-        <version>${maven-antrun-plugin.version}</version>
-        <executions>
-          <execution>
-            <id>clean-output-directory</id>
-            <phase>initialize</phase>
-            <inherited>false</inherited>
-            <goals>
-              <goal>run</goal>
-            </goals>
-            <configuration>
-              <target>
-                <delete dir="${output.directory}" quiet="true" />
-              </target>
-            </configuration>
-          </execution>
-          <execution>
-            <id>copy-application-jar</id>
-            <phase>verify</phase>
-            <goals>
-              <goal>run</goal>
-            </goals>
-            <configuration>
-              <target xmlns:if="ant:if">
-                <condition property="is.application.module">
-                  <or>
-                    <equals arg1="${project.artifactId}"
-                      arg2="baosys-manager-service" />
-                    <equals arg1="${project.artifactId}"
-                      arg2="baosys-manager-web" />
-                  </or>
-                </condition>
-                <mkdir dir="${output.directory}"
-                  if:set="is.application.module" />
-                <copy
-                  file="${project.build.directory}/${project.build.finalName}.jar"
-                  todir="${output.directory}"
-                  overwrite="true"
-                  if:set="is.application.module" />
-              </target>
-            </configuration>
           </execution>
         </executions>
       </plugin>

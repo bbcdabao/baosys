@@ -23,6 +23,7 @@
 |---|---|---|
 | `MANAGER_PORT` | `9090` | Manager Service HTTP 端口 |
 | `MANAGER_CONTEXT_PATH` | `/baosys-manager` | Service 上下文路径 |
+| `MANAGER_FORWARD_HEADERS_STRATEGY` | `none` | 仅影响 Service；可信 Nginx HTTPS 入口下设置 `framework`，不改变 Web 的策略 |
 | `DB_URL` | `jdbc:postgresql://localhost:5432/app_db` | PostgreSQL JDBC 地址 |
 | `DB_USERNAME` | `postgres` | 数据库用户名 |
 | `DB_PASSWORD` | `postgres123456` | 数据库密码，仅适合本地开发；生产环境必须覆盖 |
@@ -47,6 +48,7 @@
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
 | `GATEWAY_PORT` | `8080` | Manager Web 网关端口 |
+| `GATEWAY_TRUSTED_PROXIES` | 空 | Nginx 到 Web 的连接源 IP 的精确 Java 正则；非空时启用 Gateway 4.3.3 入站代理解析，不能使用任意来源可信的默认值 |
 | `CSRF_ENABLED` | `false` | 是否启用网关浏览器 CSRF 校验 |
 | `MANAGER_SERVICE_URL` | `http://localhost:9090` | Manager Service 上游地址；容器部署时使用可达网络地址 |
 | `JWT_ISSUER` | `http://localhost:9090/baosys-manager` | 网关验签 issuer，必须与 Service 一致 |
@@ -59,7 +61,9 @@
 - Access Token Cookie：`BAOSYS_ACCESS_TOKEN`
 - Refresh Token Cookie：`BAOSYS_REFRESH_TOKEN`
 
-正式 HTTPS 部署开启 CSRF 后，还应按实际域名、代理和 TLS 配置 Cookie 与代理头；当前 Cookie 实现尚未提供环境变量控制的 `Secure` 属性。
+Web 保持 `server.forward-headers-strategy=none`，由 Gateway 的可信代理解析器处理入站地址，并保留 Nginx 已清洗的头转发到 Service。不要把通用 `SERVER_FORWARD_HEADERS_STRATEGY=framework` 同时注入 Service/Web；一键启动使用上面的 Service 专用变量。详见 [公网代理配置](development.md#运行配置与代理头)。
+
+正式 HTTPS 部署开启 CSRF 后，还应按实际域名、代理和 TLS 配置 Cookie；当前 Cookie 实现尚未提供环境变量控制的 `Secure` 属性。
 
 ## 3. 系统目录
 
@@ -85,8 +89,10 @@
 
 | 环境变量 | 默认值或位置 | 说明 |
 |---|---|---|
-| `VITE_MANAGER_UI_BASE_URL` | `.env.production` 中为 `http://localhost:8080/baosys-manager/` | Manager 完整 UI 基址；新子系统构建时必须覆盖为部署地址 |
+| `VITE_MANAGER_UI_BASE_URL` | 未设置；Manager 默认使用当前 Origin + Vite base | 可选的构建时覆盖；其他子系统须显式设置 Manager 完整 UI 基址 |
 | `PLAYWRIGHT_CHANNEL` | `msedge` | 浏览器测试使用的 Playwright channel |
+
+Manager 默认生产构建不绑定主机名，同一路径下更换域名无需重新构建。显式 `VITE_MANAGER_UI_BASE_URL` 会写入构建产物，必须在构建前设置；仅在 Java 启动时设置不会生效。基址须以 `/` 结尾，不含凭据、查询或 Hash，并与浏览器页面同主机、同协议；端口可以不同。Service 的 `MANAGER_PUBLIC_ORIGIN` 和系统目录仍需按实际部署配置，不会由前端自动更新。
 
 只有以 `VITE_` 开头的变量会由 Vite 暴露给前端代码。不要在此类变量中放私钥、数据库密码或 JWT 密钥。
 
@@ -120,12 +126,14 @@
 
 | 环境变量 | 脚本行为 |
 |---|---|
-| `JWT_JWK_SET_LOCATION` | 指向 `out/signing-jwks.json` |
-| `DEFAULT_ADMIN_ENABLED` | 固定设为 `true` |
-| `DEFAULT_ADMIN_USERNAME` | 固定设为 `admin` |
-| `DEFAULT_ADMIN_PASSWORD` | 固定设为 `LocalAdmin123!` |
+| `JWT_JWK_SET_LOCATION` | 未设置或为空时指向 `.run/signing-jwks.json`（`file:./signing-jwks.json`），否则原样传入 |
+| `DEFAULT_ADMIN_ENABLED` | 未设置或为空时使用 `true` |
+| `DEFAULT_ADMIN_USERNAME` | 未设置或为空时使用 `admin` |
+| `DEFAULT_ADMIN_PASSWORD` | 未设置或为空时使用 `LocalAdmin123!` |
 
-脚本生成的密钥保存在 `out/signing-jwks.json`，执行 Maven clean 或删除 `out` 后会丢失或在下次启动时重新生成。生产部署不得使用脚本中的固定管理员和示例密钥。
+脚本从 `.run/` 运行，日志默认按应用名写入该目录；`LOGGING_FILE_PATH`、`LOG_PATH`、`LOGGING_FILE_NAME` 原样传入。相对路径以 `.run/` 为基准，多个应用不要配置相同的完整日志文件名。
+
+未显式指定密钥位置时，脚本将旧 `out/signing-jwks.json` 复制到 `.run/` 并校验一致性，保留旧文件；冲突或空文件会停止启动。显式指定后跳过本地迁移与生成。构建及 clean 均不删除新旧运行密钥、日志；具体行为见 [启动与部署](development.md)。生产部署使用独立管理员密码与密钥。
 
 ## 7. 推荐的本地与生产检查
 
@@ -156,6 +164,8 @@ MANAGER_PUBLIC_ORIGIN
 MANAGER_SERVICE_URL
 MANAGER_UI_URL_SUFFIX
 CSRF_ENABLED
+MANAGER_FORWARD_HEADERS_STRATEGY
+GATEWAY_TRUSTED_PROXIES
 ```
 
 当实例位于 HTTPS 反向代理后，必须同时核对外部 Origin、系统目录、OAuth redirect URI、Issuer、JWKS 可达性和代理转发头。配置不一致时通常表现为登录 403、刷新 401、Cookie 不共享或签名验签失败。

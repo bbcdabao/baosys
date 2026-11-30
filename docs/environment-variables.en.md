@@ -23,6 +23,7 @@ Configuration: [application.yml](../baosys-manager/baosys-manager-service/src/ma
 |---|---|---|
 | `MANAGER_PORT` | `9090` | Manager Service HTTP port |
 | `MANAGER_CONTEXT_PATH` | `/baosys-manager` | Service context path |
+| `MANAGER_FORWARD_HEADERS_STRATEGY` | `none` | Service only; set `framework` behind the trusted Nginx HTTPS entry point without changing Web's strategy |
 | `DB_URL` | `jdbc:postgresql://localhost:5432/app_db` | PostgreSQL JDBC URL |
 | `DB_USERNAME` | `postgres` | Database username |
 | `DB_PASSWORD` | `postgres123456` | Database password; local-development default only |
@@ -47,6 +48,7 @@ Configuration: [application.yml](../baosys-manager-web/src/main/resources/applic
 | Variable | Default | Description |
 |---|---|---|
 | `GATEWAY_PORT` | `8080` | Manager Web gateway port |
+| `GATEWAY_TRUSTED_PROXIES` | Empty | Exact Java regex for Nginx's connection source IP as seen by Web; a nonempty value enables Gateway 4.3.3 inbound proxy parsing |
 | `CSRF_ENABLED` | `false` | Enable gateway browser CSRF validation |
 | `MANAGER_SERVICE_URL` | `http://localhost:9090` | Manager Service upstream URL |
 | `JWT_ISSUER` | `http://localhost:9090/baosys-manager` | Gateway JWT issuer |
@@ -59,7 +61,9 @@ Fixed gateway names:
 - Access Token cookie: `BAOSYS_ACCESS_TOKEN`
 - Refresh Token cookie: `BAOSYS_REFRESH_TOKEN`
 
-For production HTTPS, configure CSRF, proxy headers, TLS, cookies, and external origins consistently. The current cookie implementation has no environment-variable-controlled `Secure` attribute.
+Web keeps `server.forward-headers-strategy=none`, uses Gateway's trusted-proxy parser for inbound addresses, and passes Nginx's sanitized headers to Service. Do not inject the generic `SERVER_FORWARD_HEADERS_STRATEGY=framework` into both applications; shared startup scripts can use the Service-specific variable above. See [Public proxy configuration](development.en.md#runtime-configuration-and-forwarding).
+
+For production HTTPS, configure CSRF, TLS, cookies, and external origins consistently. The current cookie implementation has no environment-variable-controlled `Secure` attribute.
 
 ## 3. System catalog
 
@@ -85,8 +89,10 @@ Configuration: [.env.production](../baosys-manager-ui/.env.production), [vite.co
 
 | Variable | Default or location | Description |
 |---|---|---|
-| `VITE_MANAGER_UI_BASE_URL` | `http://localhost:8080/baosys-manager/` in `.env.production` | Complete Manager UI base URL |
+| `VITE_MANAGER_UI_BASE_URL` | Unset; Manager uses the current origin + Vite base | Optional build-time override; other subsystems must explicitly supply the complete Manager UI base URL |
 | `PLAYWRIGHT_CHANNEL` | `msedge` | Playwright browser channel |
+
+The default Manager production build is not bound to a hostname and can move between domains at the same path without rebuilding. An explicit `VITE_MANAGER_UI_BASE_URL` is embedded at build time; setting it only when starting Java has no effect. The base must end in `/`, contain no credentials, query, or hash, and use the browser page's hostname and protocol; ports may differ. Configure Service's `MANAGER_PUBLIC_ORIGIN` and system catalog for the deployment separately; the frontend does not update them.
 
 Vite exposes only `VITE_` variables to frontend code. Never place private keys, database passwords, or JWT secrets in these variables.
 
@@ -120,12 +126,14 @@ The startup scripts are local-development helpers, not production deployment tem
 
 | Variable | Script behavior |
 |---|---|
-| `JWT_JWK_SET_LOCATION` | Points to `out/signing-jwks.json` |
-| `DEFAULT_ADMIN_ENABLED` | Set to `true` |
-| `DEFAULT_ADMIN_USERNAME` | Set to `admin` |
-| `DEFAULT_ADMIN_PASSWORD` | Set to `LocalAdmin123!` |
+| `JWT_JWK_SET_LOCATION` | Defaults to `.run/signing-jwks.json` (`file:./signing-jwks.json`) when unset or empty; otherwise passed through |
+| `DEFAULT_ADMIN_ENABLED` | Defaults to `true` when unset or empty |
+| `DEFAULT_ADMIN_USERNAME` | Defaults to `admin` when unset or empty |
+| `DEFAULT_ADMIN_PASSWORD` | Defaults to `LocalAdmin123!` when unset or empty |
 
-The generated key lives in `out/signing-jwks.json`. Maven clean or deleting `out` removes it or causes the next start to generate a new key. Production deployments must not use fixed script credentials or example keys.
+The scripts run from `.run/`, where logs default to separate application filenames. `LOGGING_FILE_PATH`, `LOG_PATH`, and `LOGGING_FILE_NAME` are passed through unchanged. Relative paths resolve from `.run/`; do not share one complete log filename across applications.
+
+Without an explicit key location, the scripts copy the legacy `out/signing-jwks.json` into `.run/`, verify identical contents, and retain the old file. Conflicting or empty files stop startup. An explicit location skips local migration and generation. Builds and clean preserve both old and new runtime keys and logs; see [Setup and deployment](development.en.md). Production deployments use independent administrator credentials and keys.
 
 ## 7. Recommended startup checks
 
@@ -156,6 +164,8 @@ MANAGER_PUBLIC_ORIGIN
 MANAGER_SERVICE_URL
 MANAGER_UI_URL_SUFFIX
 CSRF_ENABLED
+MANAGER_FORWARD_HEADERS_STRATEGY
+GATEWAY_TRUSTED_PROXIES
 ```
 
 Behind an HTTPS reverse proxy, verify the external origin, catalog, OAuth redirect URI, issuer, JWKS reachability, and forwarded headers together. Inconsistent values commonly produce login 403s, refresh 401s, missing shared cookies, or signature failures.

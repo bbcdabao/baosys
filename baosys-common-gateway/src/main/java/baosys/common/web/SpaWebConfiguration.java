@@ -29,7 +29,7 @@ import org.springframework.web.server.WebFilter;
 import reactor.core.publisher.Mono;
 
 /**
- * Serves static assets and optionally falls back to the SPA entry point for client routes.
+ * 提供静态资源服务，并可选择性地针对客户端路由回退到单页应用（SPA）的入口点。
  */
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.REACTIVE)
@@ -37,6 +37,9 @@ import reactor.core.publisher.Mono;
 @EnableConfigurationProperties({SpaProperties.class, WebProperties.class})
 public class SpaWebConfiguration implements WebFluxConfigurer {
 
+    /**
+     * 这些路径约定为接口不是资源，要排除。
+     */
     private static final List<String> BUILTIN_EXCLUDED_PATHS = List.of(
         "api",
         "actuator",

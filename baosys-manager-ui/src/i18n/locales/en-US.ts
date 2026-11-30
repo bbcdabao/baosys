@@ -1,4 +1,8 @@
 export default {
+  auth: {
+    checking: 'Checking your sign-in status',
+    checkFailed: 'Unable to verify your sign-in status. Please retry.'
+  },
   signOut: {
     navigationFailed: 'Unable to navigate to sign out. Please retry.',
     brand: 'Account center',
@@ -26,6 +30,7 @@ export default {
     details: 'Details',
     query: 'Search',
     reset: 'Reset',
+    retry: 'Retry',
     create: 'Create',
     edit: 'Edit',
     delete: 'Delete',

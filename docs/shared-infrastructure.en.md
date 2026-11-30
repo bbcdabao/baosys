@@ -5,6 +5,27 @@
 Base utilities, logging and operations resources live in `baosys-common`. WebFlux, SPA hosting and gateway security live in `baosys-common-gateway`; MVC and resource-server security live in `baosys-common-resource`. HTTP models remain in `baosys-common-api`; security-core and password remain separate.
 Frontend implementations live in `baosys-common-ui`, consumed by Manager UI as the local npm package `@baosys/common-ui`.
 
+## Stable account identity
+
+Access JWT `sub` remains the login record ID; `account_id` identifies the stable account. Shared login, OAuth authorization code exchange, and refresh all issue it from the account read within Manager's transaction. Signing in again or using another device retains the same account ID. The claim is a decimal string from `1` to `9223372036854775807`; signs, leading zeros, whitespace, and numeric claim types are rejected. JavaScript consumers keep the string instead of converting it with `Number()`. Existing HTTP DTO ID types remain unchanged.
+
+For ownership, creator identity, or auditing, explicitly call common-security-core's [`JwtAccountId.require(jwt)`](../baosys-common-security-core/src/main/java/baosys/common/security/jwt/JwtAccountId.java). It returns a `long` suitable for BIGINT storage. Supply a `Jwt` whose signature and standard claims have already been validated by the resource server. The helper performs no signature verification, session lookup, or authorization, and never takes identity from request parameters.
+
+```java
+@PostMapping
+public ApiResponse<Void> create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateRecord request) {
+    long ownerId = JwtAccountId.require(jwt);
+    jdbc.update("INSERT INTO identity_example_record(owner_id, body) VALUES (?, ?)", ownerId, request.body());
+    return ApiResponse.success(TraceIds.current());
+}
+```
+
+The complete [executable ownership example](../baosys-manager/baosys-manager-service/src/test/java/baosys/example/AccountOwnedRecordController.java) writes to its own table and filters reads by the same account ID, without querying Manager's account or session tables. The [identity integration test](../baosys-manager/baosys-manager-service/src/test/java/baosys/manager/app/controllers/AccountIdentityIntegrationTest.java) uses real PostgreSQL and signed tokens to verify writes, reads after signing in again, account isolation, and legacy-token refresh. The example is imported only by tests and is excluded from production JARs; T09 delivers the complete second subsystem. Applications still configure operation permissions as needed.
+
+A missing or invalid `account_id` raises `InvalidBearerTokenException`. Shared error handling returns HTTP 401, `UNAUTHORIZED`, and a `WWW-Authenticate: Bearer ... error="invalid_token"` challenge whose description requests refresh or sign-in. The helper never falls back to `sub`. `JwtVerification` does not globally require the new claim, so existing Manager endpoints remain compatible with legacy tokens. `/users/me`, auditing operations, and session management continue resolving accounts through login records and checking revocation. Offline JWT consumers do not gain immediate revocation checks.
+
+Upgrade the issuer before enabling account-aware business endpoints. Existing shared-login and OAuth refresh tokens can obtain a new Access JWT containing `account_id`; sign in again if refresh is no longer valid. Custom issuance code must supply a verified account ID to `TokenIssuer.AccessTokenSubject`; there is no compatibility constructor that derives it from `sub`. MVC and WebFlux share the Core helper without depending on each other. The account `sub` semantics of OIDC ID Tokens remain unchanged.
+
 ## SPA hosting
 
 Manager Web uses the shared `SpaWebConfiguration`. Enable it with `common.spa.enabled=true`.
@@ -30,15 +51,23 @@ The shared authCoordinator owns account versions, page-local queues, Web Locks, 
 `createRequests` owns CSRF acquisition, account-version checks, at most one recovery retry after a 401,
 response unwrapping and `RequestError` conversion. Applications use `ApiResponse<T>`; `ApiResult` was removed.
 
+`RequestError` retains `message`, HTTP `status`, and optional server-provided `code` and `traceId`. Business failures returned with HTTP 200 retain that status too. Non-JSON, empty or malformed responses produce guarded failures; timeouts and network failures do not invent an HTTP status or business code. The existing two-argument constructor remains compatible; an optional third `{ code, traceId }` argument supplies metadata. Pages handle business codes and display trace IDs as needed; the request layer does not show messages or report telemetry.
+
+The internal authentication channel preserves Axios HTTP errors for refresh decisions, with normalization at the application boundary. `AccountChangedError`, `LoginExpiredError` and existing `RequestError` instances pass through unchanged, preserving their meaning and avoiding repeated wrapping.
+
 Applications provide `csrfPath` and `recoverSession`: Manager uses browser-auth refresh.
 Manager's `authPrefix` excludes authentication endpoints from automatic retries. Login/logout use a separate request channel,
 with CSRF protection and coordinated authentication operations. Credentials are never stored in browser storage.
+
+`createRequests` returns `invalidate()` to invalidate ordinary requests during identity checks or session clearing, including CSRF waits, late responses and 401 recovery retries. `recoverSession(sent, assertActive)` calls `assertActive()` before sending refresh and after its response, before publishing refresh or expiry. This prevents old recovery work from changing a newly checked identity; it does not undo operations already sent to the server.
+
+Manager's store distinguishes checking, ready, recoverable error and confirmed expiry, publishing the user and catalog as one in-memory snapshot. An old snapshot is display-only during rechecks or failures. The protected layout uses `PageState` for retry and mounts business pages only after confirming identity and route permissions. The two management lists use `useLatestRequest` to ignore out-of-order and disposed responses. See the [frontend conventions](frontend-conventions.md#认证-store-与角色边界) for integration details.
 
 The package exports TypeScript sources and has no publishing step. Each UI's `.npmrc` sets `install-links=true`,
 so the local package is packed into that UI's `node_modules`; the application supplies Axios.
 After editing the common package, run `npm ci` in Manager UI to refresh installed copies.
 Update the corresponding lockfiles when changing dependencies; do not edit them manually.
-Vite explicitly prebundles the shared entries. Browser suites run serially within each application to avoid dependency-discovery reloads interrupting authentication tests.
+Vite explicitly prebundles the shared entries and automatically imported Arco style entries, preventing dependency optimization from reloading a live session when a lazy page is first visited. Browser tests run serially within each application and must also pass with a cold cache rather than relying on reruns.
 
 ## Build
 
@@ -46,6 +75,16 @@ The root POM manages Node `v22.4.0`, npm `10.8.1`, frontend-maven-plugin `1.15.1
 Manager Web supplies `ui.path` and activates the plugin. It runs `npm ci --no-audit --no-fund` followed by `npm run build`.
 UI/npm modules are outside the Maven reactor; preserve their relative repository layout.
 `-Dskip.frontend=true` skips frontend installation/build and should not be used for release builds.
+
+The root POM provides application artifact collection through `pluginManagement`. Runnable applications opt in under `build/plugins`, alongside their Spring Boot packaging plugin; libraries do not enable it:
+
+```xml
+<plugin>
+  <artifactId>maven-antrun-plugin</artifactId>
+</plugin>
+```
+
+`verify` copies `${project.build.finalName}.jar` into the root `out/`; `clean` deletes only that matching file, without scanning or deleting other contents. Application `finalName` values must be unique. New applications need no artifact whitelist change; register their Maven module relationships as usual. Select the local application group explicitly as described in [Setup and deployment](development.en.md). Runtime files live in `.run/`, whose keys and logs are outside the build cleanup lifecycle.
 
 ## Operations
 

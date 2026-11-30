@@ -10,7 +10,7 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.stereotype.Component;
 
 /**
- * 签发时解析登录记录主体与锁内最新权限，不负责浏览器身份认证。
+ * 签发时从锁内账户读取稳定身份与最新权限，同时保留登录记录主体。
  */
 @Component
 public class AccountTokenSubjectResolver {
@@ -35,7 +35,7 @@ public class AccountTokenSubjectResolver {
         if (ids.size() != 1) {
             throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
         }
-        return new AccessTokenSubject(Long.toString(ids.get(0)), clientId,
+        return new AccessTokenSubject(Long.toString(ids.get(0)), user.getId(), clientId,
             new java.util.ArrayList<>(catalog.effectiveGrants(
                 PermissionPersistenceConverter.decode(user.getUserPermissions())
             )));

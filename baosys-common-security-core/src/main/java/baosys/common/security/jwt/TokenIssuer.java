@@ -25,16 +25,17 @@ public final class TokenIssuer {
     }
 
     /**
-     * 已由业务层验证的访问令牌主体；subject 是登录记录 ID。
-     * AccessTokenSubject
-     * @param subject
-     * @param clientId
-     * @param permissions
+     * 已由业务层验证的访问令牌主体。
+     * @param subject 登录记录 ID，用于会话管理
+     * @param accountId 稳定账户 ID，用于业务归属与审计
+     * @param clientId 授权客户端标识
+     * @param permissions 当前有效权限
      */
-    public record AccessTokenSubject(String subject, String clientId, List<String> permissions) {
+    public record AccessTokenSubject(String subject, long accountId, String clientId, List<String> permissions) {
         public AccessTokenSubject {
             Objects.requireNonNull(subject);
             Objects.requireNonNull(clientId);
+            if (accountId <= 0) throw new IllegalArgumentException("Account ID must be positive");
             permissions = PermissionSet.normalize(permissions);
         }
     }
@@ -46,6 +47,7 @@ public final class TokenIssuer {
         var claims = JwtClaimsSet.builder()
             .issuer(issuer)
             .subject(subject.subject())
+            .claim(JwtConstants.ACCOUNT_ID_CLAIM, Long.toString(subject.accountId()))
             // JDBC 授权元数据反序列化支持 ArrayList，不能持久化 List.of/toList 的内部类型。
             .audience(new ArrayList<>(List.of(JwtConstants.ACCESS_TOKEN_AUDIENCE)))
             .issuedAt(issuedAt)

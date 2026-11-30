@@ -18,41 +18,35 @@ const authStore = useAuthStore()
 const { arcoLocale } = useLocale()
 
 const goLogin = (): void => {
-  authStore.clearSession()
-  goToManagerLogin()
+  authStore.clearSession('expired')
+  goToManagerLogin(window.location.href, (path) => {
+    void router.push(path)
+  })
 }
 
 // Cookies are shared across ports; recheck identity when returning to an already-open Manager tab.
-let checkingIdentity = false
 const checkIdentity = async (): Promise<void> => {
   if (
     document.visibilityState !== 'visible' ||
     router.currentRoute.value.meta.public ||
-    checkingIdentity
+    !router.currentRoute.value.matched.length
   ) {
     return
   }
-  checkingIdentity = true
-  const previous = authStore.currentUser?.userId
-  authStore.clearSession()
   try {
-    const user = await authStore.restoreSession()
-    if (previous !== undefined && user.userId !== previous) {
-      window.location.reload()
-    }
+    await authStore.restoreSession(true)
   } catch {
-    /* The request interceptor handles authentication failures. */
-  } finally {
-    checkingIdentity = false
+    // The protected layout renders the store's recoverable error; confirmed expiry goes to login.
   }
 }
 onMounted(() => document.addEventListener('visibilitychange', checkIdentity))
 
 const stopAccountChanges = onAccountChange((version) => {
-  authStore.clearSession()
+  const expired = version.lastOperation === 'logout' || version.lastOperation === 'invalid'
+  authStore.clearSession(expired ? 'expired' : 'idle')
   if (router.currentRoute.value.meta.public) return
-  if (version.lastOperation === 'logout' || version.lastOperation === 'invalid') goLogin()
-  else window.location.reload()
+  if (expired) goLogin()
+  else void checkIdentity()
 })
 emitter.on('go-login', goLogin)
 onUnmounted(() => {

@@ -3,31 +3,43 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 OUT_DIR="$ROOT_DIR/out"
+RUN_DIR="$ROOT_DIR/.run"
 
-if [[ ! -d "$OUT_DIR" ]]; then
-    echo 'out directory is missing. Run mvn install first.' >&2
-    exit 1
+if (( $# == 0 )); then
+    set -- baosys-manager.jar baosys-manager-web.jar
 fi
-cd -- "$OUT_DIR"
-shopt -s nullglob
-jars=(./*.jar)
-if (( ${#jars[@]} == 0 )); then
-    echo 'No JAR files in out. Run mvn install first.' >&2
-    exit 1
-fi
+jars=()
+for name in "$@"; do
+    if [[ "$name" != *.jar || "$name" == */* || "$name" == *\\* || ! -f "$OUT_DIR/$name" ]]; then
+        echo "Expected an existing JAR filename in out: $name. Run mvn verify first." >&2
+        exit 1
+    fi
+    jars+=("$OUT_DIR/$name")
+done
 command -v java >/dev/null || { echo 'java is required on PATH.' >&2; exit 1; }
+mkdir -p -- "$RUN_DIR"
+cd -- "$RUN_DIR"
 
-if [[ ! -f signing-jwks.json ]]; then
-    command -v jshell >/dev/null || { echo 'jshell is required on PATH (JDK 17+).' >&2; exit 1; }
-    jshell '-R-Dsigning.key.output=signing-jwks.json' "$ROOT_DIR/scripts/generate-signing-key.jsh"
-    [[ -s signing-jwks.json ]] || { echo 'Signing key generation failed.' >&2; exit 1; }
+if [[ -z "${JWT_JWK_SET_LOCATION:-}" ]]; then
+    if [[ -f "$OUT_DIR/signing-jwks.json" ]]; then
+        if [[ ! -e signing-jwks.json ]]; then
+            cp -p -n -- "$OUT_DIR/signing-jwks.json" signing-jwks.json
+        fi
+        if ! cmp -s -- "$OUT_DIR/signing-jwks.json" signing-jwks.json; then
+            echo 'Signing keys in out and .run differ. Select the intended key with JWT_JWK_SET_LOCATION.' >&2
+            exit 1
+        fi
+    fi
+    if [[ ! -e signing-jwks.json ]]; then
+        java "$ROOT_DIR/scripts/GenerateSigningKey.java" signing-jwks.json
+    fi
+    [[ -f signing-jwks.json && -s signing-jwks.json ]] || { echo 'Signing key file is missing or empty.' >&2; exit 1; }
+    export JWT_JWK_SET_LOCATION='file:./signing-jwks.json'
 fi
 
-# All applications run from out, so this file resource resolves to out/signing-jwks.json.
-export JWT_JWK_SET_LOCATION='file:./signing-jwks.json'
-export DEFAULT_ADMIN_ENABLED='true'
-export DEFAULT_ADMIN_USERNAME='admin'
-export DEFAULT_ADMIN_PASSWORD='LocalAdmin123!'
+export DEFAULT_ADMIN_ENABLED="${DEFAULT_ADMIN_ENABLED:-true}"
+export DEFAULT_ADMIN_USERNAME="${DEFAULT_ADMIN_USERNAME:-admin}"
+export DEFAULT_ADMIN_PASSWORD="${DEFAULT_ADMIN_PASSWORD:-LocalAdmin123!}"
 
 pids=()
 cleanup() {
@@ -53,7 +65,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 for jar in "${jars[@]}"; do
-    echo "Starting ${jar#./}"
+    echo "Starting ${jar##*/}"
     java -jar "$jar" &
     pids+=("$!")
 done

@@ -34,13 +34,14 @@ class AccountTokenGeneratorTest {
         when(server.getIssuer()).thenReturn("https://issuer.example");
         var authorization = mock(OAuth2Authorization.class);
         when(context.getAuthorization()).thenReturn(authorization);
-        var subject = new TokenIssuer.AccessTokenSubject("100", "client", List.of("MGR"));
+        var subject = new TokenIssuer.AccessTokenSubject("100", 7L, "client", List.of("MGR"));
         when(subjects.resolve(authorization, "client")).thenReturn(subject);
         when(context.getTokenType()).thenReturn(OAuth2TokenType.ACCESS_TOKEN);
         var generator = new AccountTokenGenerator(issuer, subjects, java.time.Clock.systemUTC());
         var access = (Jwt) generator.generate(context);
         verify(issuer).issueAccessToken(eq("https://issuer.example"), eq(subject), any(), any());
-        assertThat(access.getClaims()).doesNotContainKey("scope").containsEntry("sub", "100");
+        assertThat(access.getClaims()).doesNotContainKey("scope").containsEntry("sub", "100")
+            .containsEntry(baosys.common.security.jwt.JwtConstants.ACCOUNT_ID_CLAIM, "7");
         assertThat(access.getExpiresAt()).isEqualTo(access.getIssuedAt().plus(client.getTokenSettings().getAccessTokenTimeToLive()));
 
         when(context.getTokenType()).thenReturn(OAuth2TokenType.REFRESH_TOKEN);

@@ -141,11 +141,21 @@ test('old account write is not replayed after another tab logs in', async ({ con
     await release.promise
     await route.fulfill({ status: 401, json: {} })
   })
-  const old = a.evaluate(() => window.api.post('/api/write', {}).catch((error) => error.message))
+  const old = a.evaluate(() =>
+    window.api.post('/api/write', {}).catch((error) => ({
+      message: error.message,
+      accountChanged: error instanceof window.coordination.AccountChangedError,
+      requestError: error instanceof window.api.RequestError
+    }))
+  )
   await arrived.promise
   await b.evaluate(() => window.api.login('new-account', 'password'))
   release.resolve()
-  expect(await old).toContain('账户已变更')
+  expect(await old).toEqual({
+    message: '登录账户已变更，请重新操作',
+    accountChanged: true,
+    requestError: false
+  })
   expect(writes).toBe(1)
   expect(state.refreshes).toBe(0)
 })
@@ -195,7 +205,13 @@ test('refresh server error retains epoch and does not emit logout', async ({ con
 test('invalid refresh marks login expired and emits login event once', async ({ context }) => {
   const state = await setup(context, { refreshStatus: 401 })
   const page = await pageFor(context)
-  await page.evaluate(() => window.api.get('/api/test').catch(() => null))
+  const failure = await page.evaluate(() =>
+    window.api.get('/api/test').catch((error) => ({
+      loginExpired: error instanceof window.coordination.LoginExpiredError,
+      requestError: error instanceof window.api.RequestError
+    }))
+  )
+  expect(failure).toEqual({ loginExpired: true, requestError: false })
   expect(await page.evaluate(() => window.coordination.authVersion().lastOperation)).toBe('invalid')
   expect(await page.evaluate(() => window.loginEvents)).toBe(1)
   expect(state.refreshes).toBe(1)
@@ -285,3 +301,95 @@ test('unavailable storage falls back to page-local coordination', async ({ conte
   ).toEqual(['ok', 'ok'])
   expect(state.refreshes).toBe(1)
 })
+
+for (const status of [200, 401, 503]) {
+  test(`identity recheck rejects a stale ${status} response without replaying the request`, async ({
+    context
+  }) => {
+    const state = await setup(context)
+    const page = await pageFor(context)
+    const arrived = deferred(),
+      release = deferred()
+    let writes = 0
+    await page.route('**/api/stale', async (route) => {
+      writes++
+      arrived.resolve()
+      await release.promise
+      return route.fulfill({ status, json: { code: 'SUCCESS', data: 'old-account' } })
+    })
+    const pending = page.evaluate(() =>
+      window.api
+        .post('/api/stale', {})
+        .catch((error) => error instanceof window.coordination.AccountChangedError)
+    )
+    await arrived.promise
+    await page.evaluate(() => window.api.invalidateRequests())
+    release.resolve()
+    expect(await pending).toBe(true)
+    expect(writes).toBe(1)
+    expect(state.refreshes).toBe(0)
+    await page.route('**/api/current', (route) =>
+      route.fulfill({ json: { code: 'SUCCESS', data: 'current-account' } })
+    )
+    expect(await page.evaluate(() => window.api.get('/api/current'))).toBe('current-account')
+  })
+}
+
+for (const status of [200, 503]) {
+  test(`identity recheck stops a write still waiting for CSRF (${status})`, async ({ context }) => {
+    const state = await setup(context)
+    const page = await pageFor(context)
+    const arrived = deferred(),
+      release = deferred()
+    await page.route('**/csrf', async (route) => {
+      arrived.resolve()
+      await release.promise
+      return route.fulfill({ status, json: { enabled: false } })
+    })
+    const pending = page.evaluate(() =>
+      window.api
+        .post('/api/write', {})
+        .catch((error) => error instanceof window.coordination.AccountChangedError)
+    )
+    await arrived.promise
+    await page.evaluate(() => window.api.invalidateRequests())
+    release.resolve()
+    expect(await pending).toBe(true)
+    expect(state.writes).toBe(0)
+    expect(state.refreshes).toBe(0)
+  })
+}
+
+for (const status of [200, 401]) {
+  test(`late refresh ${status} cannot change or expire a rechecked session`, async ({
+    context
+  }) => {
+    await setup(context)
+    const page = await pageFor(context)
+    const arrived = deferred(),
+      release = deferred()
+    const before = await page.evaluate(() => window.coordination.authVersion())
+    let writes = 0
+    await page.route('**/api/write', (route) => {
+      writes++
+      return route.fulfill({ status: 401, json: {} })
+    })
+    await page.route('**/browser-auth/refresh', async (route) => {
+      arrived.resolve()
+      await release.promise
+      return route.fulfill({ status, json: { code: 'SUCCESS', data: null } })
+    })
+    const pending = page.evaluate(() =>
+      window.api
+        .post('/api/write', {})
+        .catch((error) => error instanceof window.coordination.AccountChangedError)
+    )
+    await arrived.promise
+    await page.evaluate(() => window.api.invalidateRequests())
+    release.resolve()
+    expect(await pending).toBe(true)
+    expect(writes).toBe(1)
+    expect(await page.evaluate(() => window.loginEvents)).toBe(0)
+    expect(await page.evaluate(() => window.coordination.authVersion())).toEqual(before)
+  })
+}

@@ -14,14 +14,14 @@ The table omits the `baosys-` prefix:
 |---|---|
 | common | common-api, SLF4J, Jackson, base Spring beans/core/context/boot and spring-security-crypto; error codes, trace IDs, managed executors, the unified `PasswordEncoder` auto-configuration and shared resources; no Servlet/MVC/WebFlux/Reactor/Security-core dependency |
 | common-api | No third-party dependencies; provides `ApiResponse` and `PageResponse` |
-| common-security-core | Spring Boot configuration properties and Spring Security JWT/authority fundamentals; no common-api or Web starter dependency |
+| common-security-core | Spring Boot configuration properties, Spring Security JWT/authority fundamentals, shared token issuance and stable account ID reading; no Manager, common-api or Web starter dependency |
 | common-resource | security-core, common, common-api, MVC and Servlet security; Servlet error responses, tracing and MVC async configuration; Servlet API is provided |
 | common-gateway | security-core, common, common-api, Gateway/WebFlux/Reactor and OAuth2; reactive errors, tracing, context-propagation and SPA hosting |
 | manager-api | common-api; spring-web and jakarta.validation-api are optional |
 | manager-service | manager-api, common-api, core, resource; selects Servlet, authorization server, resource server, database, and Session JDBC runtime support |
 | manager-web | common, gateway; selects Gateway, OAuth2 Client/Resource Server, and Actuator runtime support; LoadBalancer and Caffeine are runtime dependencies |
 
-`baosys-common` provides shared errors, tracing and managed execution. Manager Service and Manager Web depend on it directly. There is no `baosys-common-security-issuer` module. JWT issuance and authorization server assembly live in Manager Service's `infra/security`.
+`baosys-common` provides shared errors, tracing and managed execution. Manager Service and Manager Web depend on it directly. There is no `baosys-common-security-issuer` module. Shared `TokenIssuer` and `JwtAccountId` live in security-core; account/session resolution and authorization server assembly live in Manager Service's `infra/security`.
 
 `baosys-manager-ui` is not part of the Maven reactor. Manager Web's `frontend-maven-plugin` installs Node/npm, runs `npm ci --no-audit --no-fund` and `npm run build`, and the resources plugin copies `dist` into the JAR's static resource directory.
 
@@ -47,7 +47,7 @@ DependencyIsolationTest checks that foreign framework and adapter classes are ab
 Use a clean build so stale target/classes cannot mask migration errors:
 
 ```powershell
-mvn -B clean verify -Pintegration-tests '-Dskip.frontend=true' '-Dmaven.antrun.skip=true'
+mvn -B clean verify -Pintegration-tests '-Dskip.frontend=true'
 ./scripts/check-dependency-isolation.ps1
 ```
 

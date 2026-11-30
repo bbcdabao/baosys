@@ -17,18 +17,27 @@ class TokenIssuerTest {
     @Test
     void accessTokenUsesBusinessContractAndCallerLifetime() {
         var now = Instant.now();
-        var subject = new TokenIssuer.AccessTokenSubject("100", "client", List.of("MGR:z", "MGR", "MGR"));
+        var subject = new TokenIssuer.AccessTokenSubject("100", Long.MAX_VALUE, "client", List.of("MGR:z", "MGR", "MGR"));
         var token = issuer.issueAccessToken("https://issuer.example", subject, now, now.plusSeconds(60));
         assertThat(token.getHeaders()).containsEntry("typ", "at+jwt")
             .containsEntry("alg", org.springframework.security.oauth2.jose.jws.SignatureAlgorithm.RS256);
         assertThat(token.getClaims()).doesNotContainKey("scope")
             .containsEntry("sub", "100").containsEntry("client_id", "client")
+            .containsEntry(JwtConstants.ACCOUNT_ID_CLAIM, Long.toString(Long.MAX_VALUE))
             .containsEntry("permissions", List.of("MGR", "MGR:z"));
         assertThat(token.getIssuer().toString()).isEqualTo("https://issuer.example");
         assertThat(token.getAudience()).containsExactly(JwtConstants.ACCESS_TOKEN_AUDIENCE);
         assertThat(token.getExpiresAt()).isEqualTo(now.plusSeconds(60));
         assertThat(issuer.issueAccessToken("https://issuer.example", subject, now, now.plusSeconds(60)).getId())
             .isNotEqualTo(token.getId());
+    }
+
+    @Test
+    void cannotIssueAnAccessTokenWithoutAValidAccount() {
+        for (long accountId : new long[] {0, -1, Long.MIN_VALUE}) {
+            assertThatThrownBy(() -> new TokenIssuer.AccessTokenSubject("100", accountId, "client", List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @Test

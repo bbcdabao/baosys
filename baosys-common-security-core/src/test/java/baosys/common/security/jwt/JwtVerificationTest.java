@@ -16,6 +16,13 @@ class JwtVerificationTest {
     );
 
     @Test
+    void acceptsLegacyAccessTokensWithoutAccountIdentity() {
+        Jwt legacy = token().build();
+        assertThat(legacy.getClaims()).doesNotContainKey(JwtConstants.ACCOUNT_ID_CLAIM);
+        assertThat(validator.validate(legacy).hasErrors()).isFalse();
+    }
+
+    @Test
     void rejectsWrongTokenIssuerAndAudience() {
         assertThat(
             validator.validate(token().issuer("other-issuer").build()).hasErrors()

@@ -1,4 +1,7 @@
 server:
+  # Scoped to Service so startup scripts can share an environment with Web.
+  # Behind the trusted Nginx entry point, set MANAGER_FORWARD_HEADERS_STRATEGY=framework.
+  forward-headers-strategy: ${MANAGER_FORWARD_HEADERS_STRATEGY:none}
   port: ${MANAGER_PORT:9090}
   servlet:
     context-path: ${MANAGER_CONTEXT_PATH:/baosys-manager}

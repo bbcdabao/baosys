@@ -64,6 +64,8 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
         var loginId = Long.valueOf(SignedJWT.parse(token).getJWTClaimsSet().getSubject());
         var accountId = jdbc.queryForObject("SELECT user_info_id FROM user_login WHERE id=?", Long.class, loginId);
         assertThat(loginId).isNotEqualTo(accountId);
+        assertThat(SignedJWT.parse(token).getJWTClaimsSet().getClaim(JwtConstants.ACCOUNT_ID_CLAIM))
+            .isEqualTo(accountId.toString());
         var response = mvc.perform(authorize().header("Authorization", "Bearer " + token))
             .andExpect(status().is3xxRedirection()).andReturn().getResponse();
         assertThat(response.getRedirectedUrl()).startsWith(CALLBACK + "?code=");
@@ -76,10 +78,15 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
         var json = new ObjectMapper().readTree(result.getContentAsString());
         var id = SignedJWT.parse(json.get("id_token").asText());
         assertThat(id.getJWTClaimsSet().getSubject()).isEqualTo(accountId.toString());
+        assertThat(id.getJWTClaimsSet().getClaims()).doesNotContainKey(JwtConstants.ACCOUNT_ID_CLAIM);
         var access = SignedJWT.parse(json.get("access_token").asText());
+        assertThat(access.getJWTClaimsSet().getClaim(JwtConstants.ACCOUNT_ID_CLAIM)).isEqualTo(accountId.toString());
+        assertThat(access.getJWTClaimsSet().getSubject()).isNotEqualTo(loginId.toString());
         assertThat(jdbc.queryForObject("SELECT user_info_id FROM user_login WHERE id=?", Long.class,
             Long.parseLong(access.getJWTClaimsSet().getSubject()))).isEqualTo(accountId);
-        assertThat(oauth.refresh(json.get("refresh_token").asText()).accessToken()).isNotBlank();
+        var refreshed = SignedJWT.parse(oauth.refresh(json.get("refresh_token").asText()).accessToken()).getJWTClaimsSet();
+        assertThat(refreshed.getClaim(JwtConstants.ACCOUNT_ID_CLAIM)).isEqualTo(accountId.toString());
+        assertThat(refreshed.getSubject()).isEqualTo(access.getJWTClaimsSet().getSubject());
 
         // 不把内部 Token 换成独立的长期认证 Session；撤销后不能靠本次响应 Cookie 绕过。
         jdbc.update("DELETE FROM user_login WHERE id=?", loginId);
@@ -97,9 +104,11 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
         mvc.perform(authorize().header("Authorization", "Bearer invalid").accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isUnauthorized());
         var token = internalLogin();
-        var subject = SignedJWT.parse(token).getJWTClaimsSet().getSubject();
+        var claims = SignedJWT.parse(token).getJWTClaimsSet();
         var expired = issuer.issueAccessToken("http://localhost:9090/baosys-manager",
-            new TokenIssuer.AccessTokenSubject(subject, JwtConstants.BROWSER_CLIENT_ID, List.of("MGR")),
+            new TokenIssuer.AccessTokenSubject(claims.getSubject(),
+                Long.parseLong(claims.getStringClaim(JwtConstants.ACCOUNT_ID_CLAIM)),
+                JwtConstants.BROWSER_CLIENT_ID, List.of("MGR")),
             Instant.now().minusSeconds(600), Instant.now().minusSeconds(300));
         mvc.perform(authorize().header("Authorization", "Bearer " + expired.getTokenValue()).accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isUnauthorized());

@@ -1,5 +1,3 @@
-// Generates persistent JWK material once. Never overwrite an existing signing key.
-// Usage: jshell -R-Dsigning.key.output=D:/baosys/keys/signing-jwks.json scripts/generate-signing-key.jsh
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -9,7 +7,14 @@ import java.security.*;
 import java.security.interfaces.RSAPrivateCrtKey;
 import java.util.*;
 
-class SigningKeyGenerator {
+/**
+ * Generates persistent JWK material once, without overwriting an existing key.
+ */
+class GenerateSigningKey {
+    public static void main(String[] args) {
+        System.exit(generate(args.length == 1 ? args[0] : null));
+    }
+
     static String base64url(byte[] bytes) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
@@ -19,11 +24,10 @@ class SigningKeyGenerator {
         return base64url(bytes[0] == 0 ? Arrays.copyOfRange(bytes, 1, bytes.length) : bytes);
     }
 
-    static int generate() {
+    static int generate(String output) {
         try {
-            String output = System.getProperty("signing.key.output");
             if (output == null || output.isEmpty()) {
-                throw new IllegalArgumentException("Usage: jshell -R-Dsigning.key.output=<output.json> scripts/generate-signing-key.jsh");
+                throw new IllegalArgumentException("Usage: java scripts/GenerateSigningKey.java <output.json>");
             }
             var generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(3072);
@@ -64,6 +68,3 @@ class SigningKeyGenerator {
         }
     }
 }
-
-int status = SigningKeyGenerator.generate();
-/exit status

@@ -265,9 +265,44 @@ test('create requires a default subsystem and edit preserves and changes it', as
   expect(state.saved[1]).toMatchObject({ id: 2, defaultSystemType: 'MGR' })
 })
 
+test('duplicate account failure is shown once and keeps the editor open', async ({ page }) => {
+  await setup(page, ['MGR', 'MGR:user:list', 'MGR:user:add'])
+  let saves = 0
+  await page.route(`**${prefix}/users`, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    saves++
+    return route.fulfill({
+      status: 409,
+      json: {
+        code: 'USER_409_001',
+        message: '账户名称已存在',
+        traceId: 'duplicate-user',
+        data: null
+      }
+    })
+  })
+  await page.goto('/baosys-manager/#/users-management')
+  await page.getByRole('button', { name: '新建', exact: true }).click()
+  const drawer = page.locator('.arco-drawer')
+  await drawer.locator('input').nth(0).fill('existing')
+  await drawer.locator('input[type=password]').fill('secure123')
+  await drawer
+    .locator('.arco-form-item')
+    .filter({ hasText: '默认登录子系统' })
+    .locator('.arco-select-view')
+    .click()
+  await page.getByText('后台管理 (MGR)', { exact: true }).click()
+  await drawer.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.locator('.arco-message-error')).toHaveCount(1)
+  await expect(page.locator('.arco-message-error')).toContainText('账户名称已存在')
+  await expect(drawer).toBeVisible()
+  expect(saves).toBe(1)
+})
+
 for (const loginPath of ['/baosys-manager/login', '/baosys-manager/#/login']) {
   test(`shared login preserves the complete deep link from ${loginPath}`, async ({ page }) => {
-    const target = 'http://localhost:8081/baosys-xxxx/xxxx/zzzz/yyy?task=123#detail'
+    const target =
+      'http://localhost:8081/baosys-xxxx/xxxx/zzzz/yyy?task=123&next=%2Ftasks%3Fstate%3Dopen%26page%3D2#detail?tab=one'
     await setup(page, ['CAT'])
     let submitted
     await page.route(`**${prefix}/browser-auth/login`, (route) => {
@@ -296,10 +331,20 @@ test('login navigation puts the return URL inside the hash query', async ({ page
   await page.evaluate(async () => {
     const { goToManagerLogin } = await import('/baosys-manager/src/utils/loginRedirect.ts')
     goToManagerLogin()
+    goToManagerLogin()
   })
   await expect(page).toHaveURL(
     `/baosys-manager/#/login?${new URLSearchParams({ redirect_url: target })}`
   )
+  await page.evaluate(async () => {
+    const { goToManagerLogin } = await import('/baosys-manager/src/utils/loginRedirect.ts')
+    goToManagerLogin()
+  })
+  await expect(page).toHaveURL(
+    `/baosys-manager/#/login?${new URLSearchParams({ redirect_url: target })}`
+  )
+  await page.goBack()
+  await expect(page).toHaveURL(target)
   await page.evaluate(async () => {
     const { goToManagerLogin } = await import('/baosys-manager/src/utils/loginRedirect.ts')
     goToManagerLogin()

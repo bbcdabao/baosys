@@ -1,30 +1,14 @@
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { MANAGER_API_PREFIX } from '@/constants/api'
-import { get } from '@/utils/request'
+import { useAuthStore } from '@/store/auth'
+import type { SystemDefinition } from '@/types/system'
 import { systemHomeUrl } from '@/utils/systemHomeUrl'
-
-interface LocalizedName {
-  [locale: string]: string
-}
-interface SystemDefinition {
-  uiBaseUrl: string
-  homePath: string
-  systemType: string
-  name: LocalizedName
-  permissions: Array<{ code: string; name: LocalizedName }>
-}
-
-const systems = ref<SystemDefinition[]>([])
-
-// 登录恢复时加载，失败向上抛出，避免以空目录继续编辑账号。
-export const loadSystemCatalog = async (): Promise<void> => {
-  systems.value = await get<SystemDefinition[]>(`${MANAGER_API_PREFIX}/v1/systems`)
-}
 
 export const useSystemCatalog = () => {
   const { locale } = useI18n()
-  const label = (names: LocalizedName | undefined, fallback: string): string =>
+  const auth = useAuthStore()
+  const systems = computed(() => auth.systems)
+  const label = (names: SystemDefinition['name'] | undefined, fallback: string): string =>
     names?.[locale.value] || fallback
   const systemOptions = computed(() =>
     systems.value.map((system) => ({

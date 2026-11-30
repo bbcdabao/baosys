@@ -1,4 +1,8 @@
 export default {
+  auth: {
+    checking: '正在确认登录状态',
+    checkFailed: '暂时无法确认登录状态，请重试'
+  },
   signOut: {
     navigationFailed: '退出跳转失败，请重试',
     brand: '统一账户中心',
@@ -26,6 +30,7 @@ export default {
     details: '详情',
     query: '查询',
     reset: '重置',
+    retry: '重试',
     create: '新建',
     edit: '编辑',
     delete: '删除',

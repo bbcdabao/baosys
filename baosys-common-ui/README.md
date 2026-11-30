@@ -16,6 +16,27 @@
 修改本包后在 Manager UI 目录运行 `npm ci`，再运行 `npm run build` 与 `npm run test:browser`。
 应用保留自己的登录恢复回调、事件总线和 UI 导航。
 
+## 请求与错误契约
+
+从 `@baosys/common-ui/request` 导入 `RequestError`，用 `instanceof RequestError` 识别业务请求失败。HTTP 非成功响应与 HTTP 200 中 `code !== 'SUCCESS'` 的业务失败使用同一转换入口。
+
+| 字段 | 含义 |
+| --- | --- |
+| `message` | 服务端合法的非空字符串消息，或请求层的失败提示 |
+| `status` | 实际 HTTP 状态；业务失败可能是 `200`，断网和超时没有状态 |
+| `code` | 可选的服务端业务错误码，如 `USER_409_001`；不使用 Axios 技术码代替 |
+| `traceId` | 可选的服务端追踪标识，供页面按需展示或复制 |
+
+原 `new RequestError(message, status)` 调用保持兼容，手工构造时可用第三个参数 `{ code, traceId }` 补充元数据。已有 `ApiResponse<T>` 契约不变；读取错误时只接受合法字符串字段，不将 HTML、空响应或异常字段类型拼接成错误消息。格式错误的成功响应也会抛出 `RequestError`，不会误当作业务成功。
+
+`perform(config, true)` 是认证内部通道，保留 Axios HTTP 错误供刷新协调器判断 401；应用的登录/退出边界通过 `reportFailure` 转换。普通请求最多恢复并重试一次。`AccountChangedError`、`LoginExpiredError` 和已有 `RequestError` 原样传递，未知异常也不被包装掩盖。
+
+请求实例的 `invalidate()` 使此前发起的普通请求失效，用于身份复核或清理会话。CSRF 等待后、响应返回时和 401 恢复前后都会检查版本，旧请求以 `AccountChangedError` 结束，不重放写请求。它不撤销已发送的服务端操作，也不直接改变跨标签认证标记。
+
+`recoverSession(sent, assertActive)` 的第二参数检查该次恢复是否仍有效。应用应在排队后的刷新发送前、成功或失败返回后调用它，再发布刷新/失效状态或触发登录；这样旧刷新响应不会误清理新身份。Manager 的回调是接入示例，原有只接收 `sent` 的回调仍兼容。
+
+请求层不弹窗、不自动上报。页面或路由边界决定如何展示一次失败；按 `code` 判断业务分支，不匹配 `message` 文本。没有服务端元数据时不生成虚假的业务码或 traceId。
+
 ## 单页应用布局
 
 ```vue
@@ -130,7 +151,7 @@ Manager 使用 layout 导出的 AdminLayout。应用仅传入菜单、面包屑�
 
 从 `@baosys/common-ui/layout` 导入组件。公共布局提供语言、主题、全屏、用户入口、退出、
 菜单与面包屑；`remountOnQuery` 为需要随 query 重新创建页面的旧页面提供兼容。
-导航不携带旧 query。权限菜单仅影响展示，应用路由守卫和后端鉴权继续保留。
+导航不携带旧 query。权限菜单仅影响展示，应用仍须在挂载受保护页面前检查访问权限，后端独立鉴权。
 
 菜单与路由只配置一次：
 

@@ -34,20 +34,49 @@ Manager Service 和 Manager Web的 `logback-spring.xml` 只包含公共片段 `b
 仍使用 `logging.file.*`、`logging.level.*` 和 `logging.logback.rollingpolicy.*` 覆盖。
 新增 logger 或其他应用专属配置可放在入口文件的 include 之后；公共策略只修改公共片段。
 
+## 稳定账户身份
+
+Access JWT 的 `sub` 保留登录记录 ID；`account_id` 表示稳定账户 ID。共享登录、OAuth 授权码与刷新均从 Manager 事务内读取的账户签发该声明，重登或换设备不会改变同一账户的标识。声明是 `1` 至 `9223372036854775807` 的十进制字符串，禁止正负号、前导零、空白及数字类型；JavaScript 消费方保留字符串，不使用 `Number()` 转换。现有 HTTP DTO 的 ID 类型不随之改变。
+
+需要业务归属、创建人或审计身份时，显式调用 common-security-core 的 [`JwtAccountId.require(jwt)`](../baosys-common-security-core/src/main/java/baosys/common/security/jwt/JwtAccountId.java)，返回可写入 BIGINT 的 `long`。参数必须来自资源服务器已经验签、校验标准声明的 `Jwt`；该方法不执行验签、会话查询或业务授权，也不接受客户端请求中的账户 ID。
+
+```java
+@PostMapping
+public ApiResponse<Void> create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateRecord request) {
+    long ownerId = JwtAccountId.require(jwt);
+    jdbc.update("INSERT INTO identity_example_record(owner_id, body) VALUES (?, ?)", ownerId, request.body());
+    return ApiResponse.success(TraceIds.current());
+}
+```
+
+完整的[可执行归属示例](../baosys-manager/baosys-manager-service/src/test/java/baosys/example/AccountOwnedRecordController.java)只操作自己的表，列表查询也以该账户 ID 过滤，不访问 Manager 账户或会话表。[身份集成测试](../baosys-manager/baosys-manager-service/src/test/java/baosys/manager/app/controllers/AccountIdentityIntegrationTest.java)使用真实 PostgreSQL 和签名令牌验证写入、重登后读取、换号隔离及旧令牌刷新。示例只在测试中导入，不进入生产 JAR；完整第二子系统在 T09 交付。实际业务仍按需配置操作权限。
+
+缺失或非法 `account_id` 抛出 `InvalidBearerTokenException`，经公共错误处理返回 HTTP 401、`UNAUTHORIZED` 和 `WWW-Authenticate: Bearer ... error="invalid_token"`，challenge 描述要求刷新或重登。绝不把 `sub` 当作账户 ID。`JwtVerification` 不全局强制新增声明，因此 Manager 现有接口继续兼容旧令牌；其 `/users/me`、审计操作和会话管理仍按登录记录解析账户并检查撤销。只依赖离线 JWT 的业务不会因此获得即时撤销能力。
+
+升级时先更新签发端，再启用依赖账户声明的业务。已有共享登录或 OAuth 刷新令牌可换取包含 `account_id` 的新 Access JWT；刷新失效时重新登录。自定义签发调用需要为 `TokenIssuer.AccessTokenSubject` 显式传入已验证的账户 ID，没有从 `sub` 推导的兼容构造器。MVC 与 WebFlux 共用同一 Core 读取方法，无须互相依赖；OIDC ID Token 的账户 `sub` 语义不变。
+
 ## 前端请求与认证
 
 `@baosys/common-ui/authCoordinator` 统一账号版本、页内队列、Web Locks、跨标签页通知和刷新合并。
 `@baosys/common-ui/request` 的 `createRequests` 统一 CSRF 获取、账号版本检查、最多一次 401 恢复重试、
 响应拆包与 `RequestError` 转换。业务响应类型统一为 `ApiResponse<T>`，原 `ApiResult` 已移除。
 
+`RequestError` 保留 `message`、HTTP `status` 和可选的服务端 `code`、`traceId`，HTTP 200 的业务失败同样保留真实状态。非 JSON、空响应或非法字段使用受类型检查的失败结果；超时和网络失败不虚构 HTTP 状态或业务码。旧的两参数构造方式兼容，元数据可通过第三个 `{ code, traceId }` 参数提供。页面按错误码处理业务分支，按需展示 traceId，请求层不弹窗或自动上报。
+
+认证内部通道保留 Axios HTTP 错误以判断刷新结果，业务边界再统一转换；`AccountChangedError`、`LoginExpiredError` 和已转换的 `RequestError` 保持原实例，避免丢失语义或重复包装。
+
 每个应用传入自己的 `csrfPath` 和 `recoverSession` 回调：Manager 使用 browser-auth 刷新，
 Manager 通过 `authPrefix` 排除认证端点的自动重试；
 登录、注销使用独立认证请求通道，仍受 CSRF 和认证操作协调保护。凭据不写入浏览器存储。
 
+`createRequests` 返回 `invalidate()`，在身份复核或清理会话时使既有普通请求失效，覆盖等待 CSRF、迟到响应及 401 恢复重试。`recoverSession(sent, assertActive)` 在刷新发送前、返回后调用 `assertActive()`，再发布刷新结果或登录失效，避免旧恢复影响新身份；这不会撤销已经发送到服务端的操作。
+
+Manager Store 用 `checking`、`ready`、`error`、`expired` 等明确状态协调身份，将用户与目录作为单个内存快照发布。复核失败保留旧快照仅供展示，受保护布局复用 `PageState` 提供重试；只有身份与路由权限确认后才挂载业务页。两个管理列表通过小型 `useLatestRequest` 处理乱序与离页，具体接入规则见[前端规范](frontend-conventions.md#认证-store-与角色边界)。
+
 公共包使用 TypeScript 源码导出，没有单独发布步骤。Manager UI 的 `.npmrc` 固定 `install-links=true`，
 将本地包打包安装到各自 `node_modules`，Axios 由应用提供。修改公共包后在Manager UI 目录重新执行 `npm ci`，
 避免继续使用旧安装副本。修改依赖清单时更新对应 `package-lock.json`，不要手改锁文件。
-Vite 显式预构建公共入口；浏览器测试在每个应用内部串行运行，避免共享开发服务器的依赖发现重载干扰认证用例。
+Vite 显式预构建公共入口及 Arco 自动导入的样式入口，避免首次访问懒加载页面时重新优化依赖、整页重载并丢失认证状态。浏览器测试在每个应用内部串行运行，冷缓存也应一次通过，不能依靠重跑掩盖首次加载问题。
 
 ## 构建
 
@@ -55,6 +84,16 @@ Vite 显式预构建公共入口；浏览器测试在每个应用内部串行运
 Manager Web 模块只指定 `ui.path` 并启用插件；均执行 `npm ci --no-audit --no-fund` 和 `npm run build`。
 UI 与公共 npm 包不加入 Maven Reactor，构建时需要保留仓库内的相对目录布局。
 `-Dskip.frontend=true` 可跳过前端安装和构建，发布构建不要使用此开关。
+
+根 POM 通过 `pluginManagement` 提供应用产物收集。可运行应用在 `build/plugins` 中显式启用以下插件，继续保留自身的 Spring Boot 打包插件；公共库不启用：
+
+```xml
+<plugin>
+  <artifactId>maven-antrun-plugin</artifactId>
+</plugin>
+```
+
+`verify` 将 `${project.build.finalName}.jar` 复制到根 `out/`；`clean` 只删除该同名文件，不扫描或删除其他内容。各应用的 `finalName` 必须唯一。新增应用无需修改根 POM 的应用白名单，根聚合列表仍按 Maven 模块关系登记；本地启动时显式选择应用组，见 [启动与部署](development.md)。运行目录为 `.run/`，构建生命周期不清理其中的密钥或日志。
 
 ## 运维
 

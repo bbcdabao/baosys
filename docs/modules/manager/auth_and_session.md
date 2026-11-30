@@ -71,12 +71,17 @@ PKCE 按客户端配置，默认不强制；携带 PKCE 时仍由框架校验 ve
 | alg / typ / kid | RS256 / at+jwt / 外部 JWK 的非空 key ID |
 | iss | AuthorizationServerSettings 中的 issuer |
 | sub | `user_login.id`，不是账户 ID |
+| account_id | `user_info.id` 的十进制字符串，供业务归属、创建人与审计使用 |
 | aud | 包含 `def` |
 | client_id | 注册客户端标识，内部为 `baosys-web` |
 | iat、exp、jti | 签发时间、到期时间、令牌 ID |
 | permissions | 当前目录过滤后的权限字符串列表，空列表合法 |
 
 公共签发器不写 scope；没有 system_type/systemType。权限转换仅使用 permissions。OIDC ID Token 仍由框架 JwtGenerator 签发，openid/profile 是协议 scope；ID Token 的 sub 保持稳定账户 ID，不等于业务 Access Token 的 sub。
+
+`account_id` 来自当前事务内读取的账户，不来自请求参数或旧令牌声明；同账户跨设备、重登、共享登录和 OAuth 均保持一致，刷新时重新从账户生成。现有 HTTP DTO 的 ID 类型保持不变。
+
+新增业务使用 `JwtAccountId.require(jwt)` 从已验签的 Access JWT 取得账户 ID；缺失或非法声明返回 401，要求刷新或重登，不回退到 sub。公共验签不全局要求该声明，旧令牌仍可访问 Manager 原有接口；已有刷新令牌会获得带声明的新 Access JWT。Manager 原有账户解析、审计和撤销检查继续依赖登录记录。接入示例与升级顺序见[公共基础设施](../../shared-infrastructure.md#稳定账户身份)。
 
 公共 `JwtVerification` 组合 Spring 标准校验器与平台契约校验，检查 issuer、audience、时效、at+jwt 类型、必需声明、非空 kid 和字符串列表 permissions；算法及签名由 decoder 校验。它不逐个查询目录或数据库。
 

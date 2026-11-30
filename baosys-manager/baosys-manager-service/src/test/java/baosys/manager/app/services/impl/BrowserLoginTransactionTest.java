@@ -34,7 +34,7 @@ class BrowserLoginTransactionTest {
         when(clients.findById("browser")).thenReturn(client);
         when(clock.instant()).thenReturn(expiry.minusSeconds(1), expiry);
         when(subjects.resolve(authorization, "browser"))
-            .thenReturn(new TokenIssuer.AccessTokenSubject("1", "browser", List.of()));
+            .thenReturn(new TokenIssuer.AccessTokenSubject("1", 7L, "browser", List.of()));
         var transaction = new BrowserLoginTransaction(mock(UserInfoMapper.class), store, clients, issuer,
             subjects, AuthorizationServerSettings.builder().issuer("https://issuer.example").build(), clock, mock(SharedLoginNavigation.class));
         assertThatThrownBy(() -> transaction.refresh("refresh")).isInstanceOf(BadCredentialsException.class);

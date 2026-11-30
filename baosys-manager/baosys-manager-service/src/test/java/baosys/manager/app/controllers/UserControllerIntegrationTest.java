@@ -34,6 +34,9 @@ class UserControllerIntegrationTest extends PostgreSqlIntegrationTest {
     OAuth2TestClient auth;
 
     @Autowired
+    BrowserAuthAppService browserAuth;
+
+    @Autowired
     UserAppService users;
 
     @Autowired
@@ -210,8 +213,9 @@ class UserControllerIntegrationTest extends PostgreSqlIntegrationTest {
             1L
         );
         try {
-            auth.login(new LoginRequest(plain.name(), "secure123", "test"));
-            auth.login(new LoginRequest(literal.name(), "secure123", "test"));
+            // 每个账户只建立一个会话；OAuth 辅助登录会额外建立共享登录会话。
+            browserAuth.login(plain.name(), "secure123", null, null);
+            browserAuth.login(literal.name(), "secure123", null, null);
 
             for (String query : List.of("_a", "%b", "\\c", "_a%b\\c")) {
                 mvc.perform(

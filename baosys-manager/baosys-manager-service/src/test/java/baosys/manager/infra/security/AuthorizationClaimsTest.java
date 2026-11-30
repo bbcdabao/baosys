@@ -10,7 +10,6 @@ import baosys.manager.infra.database.mapper.UserInfoMapper;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 
@@ -23,6 +22,7 @@ class AuthorizationClaimsTest {
         var authorization = mock(OAuth2Authorization.class);
         var client = mock(RegisteredClient.class);
         var user = new UserInfoEntity();
+        user.setId(1L);
         user.setEnabled(true);
         user.setUserPermissions("MGR,MGR:user:list");
 
@@ -37,6 +37,7 @@ class AuthorizationClaimsTest {
 
         assertThat(subject.permissions()).containsExactly("MGR", "MGR:user:list");
         assertThat(subject.subject()).isEqualTo("100");
+        assertThat(subject.accountId()).isEqualTo(1L);
         assertThat(subject.clientId()).isEqualTo(JwtConstants.BROWSER_CLIENT_ID);
     }
 }

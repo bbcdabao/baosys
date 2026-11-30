@@ -11,6 +11,9 @@ public final class JwtConstants {
      */
     public static final String PERMISSIONS_CLAIM = "permissions";
 
+    /** 稳定账户 ID，使用正整数的十进制字符串传输。 */
+    public static final String ACCOUNT_ID_CLAIM = "account_id";
+
     /**
      * 平台访问令牌的受众。
      */

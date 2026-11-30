@@ -81,9 +81,9 @@ ManagedBackgroundTask 将阻塞后台服务的启动和停止回调接入 Spring
 根目录执行：
 
 ```powershell
-mvn test '-Dskip.frontend=true' '-Dmaven.antrun.skip=true'
-mvn -pl baosys-manager-web -am verify -Pintegration-tests '-Dskip.frontend=true' '-Dmaven.antrun.skip=true'
-mvn -pl baosys-manager/baosys-manager-service -am test-compile failsafe:integration-test failsafe:verify -Pintegration-tests '-Dskip.frontend=true' '-Dmaven.antrun.skip=true'
+mvn test '-Dskip.frontend=true'
+mvn -pl baosys-manager-web -am verify -Pintegration-tests '-Dskip.frontend=true'
+mvn -pl baosys-manager/baosys-manager-service -am test-compile failsafe:integration-test failsafe:verify -Pintegration-tests '-Dskip.frontend=true'
 ```
 
 第一条覆盖公共组件和资源服务单元测试；第二条覆盖 Manager 网关集成测试。

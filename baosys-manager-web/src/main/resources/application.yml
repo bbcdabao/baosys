@@ -1,4 +1,7 @@
 server:
+  # Gateway 4.3.3 uses its trusted-proxies Netty customizer for inbound headers.
+  # Do not combine it with Boot's framework/native parsing; see docs/development.md.
+  forward-headers-strategy: none
   port: ${GATEWAY_PORT:8080}
   compression:
     enabled: true
@@ -34,6 +37,13 @@ spring:
     gateway:
       server:
         webflux:
+          trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
+          # Nginx supplies sanitized headers. Preserve them for Service instead of
+          # regenerating them (or adding StripPrefix's /api as X-Forwarded-Prefix).
+          forwarded:
+            enabled: false
+          x-forwarded:
+            enabled: false
           routes:
             - id: baosys-manager
               uri: ${MANAGER_SERVICE_URL:http://localhost:9090}

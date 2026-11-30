@@ -73,12 +73,17 @@ Internal application services delegate to `BrowserLoginTransaction`; both it and
 | alg / typ / kid | RS256 / at+jwt / nonempty key ID from the external JWK |
 | iss | Issuer from AuthorizationServerSettings |
 | sub | `user_login.id`, not the account ID |
+| account_id | Decimal string of `user_info.id`, for ownership, creator identity, and auditing |
 | aud | Includes `def` |
 | client_id | Registered client identifier; `baosys-web` internally |
 | iat, exp, jti | Issued-at time, expiry, token ID |
 | permissions | Permission string list filtered through the current catalog; an empty list is valid |
 
 The shared issuer does not write scope, system_type, or systemType. Permission conversion uses only permissions. Framework JwtGenerator still issues OIDC ID Tokens; openid/profile are protocol scopes. ID Token sub remains a stable account ID, distinct from business Access Token sub.
+
+`account_id` comes from the account read in the current transaction, never from request parameters or old token claims. It remains stable across devices, repeated sign-ins, shared login, and OAuth, and is read from the account again on refresh. Existing HTTP DTO ID types remain unchanged.
+
+New business endpoints use `JwtAccountId.require(jwt)` with a verified Access JWT. Missing or malformed claims produce 401 and require refresh or sign-in, with no fallback to sub. Shared JWT validation does not globally require this claim: legacy tokens remain usable at existing Manager endpoints, and existing refresh tokens obtain new Access JWTs with the claim. Manager's account resolution, auditing, and revocation checks continue using login records. See [shared infrastructure](../../shared-infrastructure.en.md#stable-account-identity) for the consumption example and upgrade order.
 
 Shared `JwtVerification` combines standard Spring validators with platform contract validation: issuer, audience, temporal validity, at+jwt type, required claims, nonempty kid, and a string-list permissions claim. The decoder validates algorithm and signature. Validation does not query the catalog or database for each token.
 

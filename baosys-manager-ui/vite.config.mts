@@ -7,7 +7,14 @@ import { ArcoResolver } from 'unplugin-vue-components/resolvers'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  optimizeDeps: { include: ['@baosys/common-ui/request', '@baosys/common-ui/authCoordinator'] },
+  optimizeDeps: {
+    include: [
+      '@baosys/common-ui/request',
+      '@baosys/common-ui/authCoordinator',
+      // Auto-imported styles escape the initial scan; bundle them before a live session starts.
+      '@arco-design/web-vue/es/**/style/css.js'
+    ]
+  },
   base: '/baosys-manager/',
   plugins: [
     vue(),
