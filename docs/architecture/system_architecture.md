@@ -70,7 +70,7 @@ flowchart TD
 
 内部浏览器通过 Manager 登录页提交用户名和密码，由 `/v1/browser-auth/login` 下发同主机共享的 HttpOnly Access/Refresh Cookie。Cookie 不区分端口；允许返回的来源由系统目录的 `ui-base-url` 和 `home-path` 共同校验。
 
-网关从显式 Authorization 头或 Access Cookie 建立 JWT 身份。显式头优先，即使无效也不回退到 Cookie。随后根据 `spring.security.gateway.access-rules` 按顺序首次匹配授权：
+网关从显式 Authorization 头或 Access Cookie 建立 JWT 身份。显式头优先，即使无效也不回退到 Cookie。随后根据 `baosys.security.gateway.access-rules` 按顺序首次匹配授权：
 
 1. `/api/baosys-manager/v1/users/me` 和 `/api/baosys-manager/v1/systems` 仅要求登录。
 2. `/api/baosys-manager/**` 要求 `MGR` authority。

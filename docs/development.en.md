@@ -280,7 +280,7 @@ See the [Subsystem Integration Guide (Chinese)](subsystem-integration-guide.md) 
 
 Key points:
 
-- Gateway CSRF is controlled by `spring.security.gateway.csrf-enabled` (defaults to `false`; enable via `CSRF_ENABLED=true`). Each gateway defines its own `csrf-path=/api/baosys-xxxx/csrf` and `csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`.
+- Gateway CSRF is controlled by `baosys.security.gateway.csrf-enabled` (defaults to `false`; enable via `CSRF_ENABLED=true`). Each gateway defines its own `csrf-path=/api/baosys-xxxx/csrf` and `csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`.
 - Frontend `createRequests` points `csrfPath` to the subsystem's own gateway and `authCsrfPath` to Manager's `/api/baosys-manager/csrf` for `/browser-auth/refresh`, with `VITE_MANAGER_UI_BASE_URL` set at build time.
 - Local cross-port development shares cookies only (not `localStorage`, `BroadcastChannel`, or Web Locks); production-equivalent deployments use same-origin path-based routing.
 

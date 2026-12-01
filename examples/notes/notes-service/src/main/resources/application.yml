@@ -10,10 +10,6 @@ spring:
     import:
       - classpath:baosys/operations.yml
   security:
-    resource:
-      permit-all-paths:
-        - /actuator/health/**
-        - /actuator/info
     oauth2:
       resourceserver:
         jwt:
@@ -34,3 +30,10 @@ spring:
     schemas: ${NOTES_DB_SCHEMA:notes}
     locations: classpath:db/migration
     table: flyway_schema_history_notes
+
+baosys:
+  security:
+    resource:
+      permit-all-paths:
+        - /actuator/health/**
+        - /actuator/info

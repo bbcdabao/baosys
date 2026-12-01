@@ -13,12 +13,6 @@ spring:
       - classpath:baosys/operations.yml
       - ${BAOSYS_SYSTEMS_CONFIG:classpath:baosys-systems.yml}
   security:
-    resource:
-      permit-all-paths:
-        - /actuator/health/**
-        - /actuator/info
-        - /swagger-ui/**
-        - /v3/api-docs/**
     oauth2:
       authorizationserver:
         issuer: ${JWT_ISSUER:http://localhost:9090/baosys-manager}
@@ -71,6 +65,13 @@ common:
     enabled: true
     strength: 10
 baosys:
+  security:
+    resource:
+      permit-all-paths:
+        - /actuator/health/**
+        - /actuator/info
+        - /swagger-ui/**
+        - /v3/api-docs/**
   shared-login:
     manager-origin: ${MANAGER_PUBLIC_ORIGIN:http://localhost:8080}
   authorization:

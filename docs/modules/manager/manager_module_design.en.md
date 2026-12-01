@@ -1,6 +1,6 @@
 # Manager module design
 
-Gateway CSRF validation is disabled by default (`spring.security.gateway.csrf-enabled=false`). The CSRF validation rules below apply when explicitly enabled. When disabled, the CSRF endpoint returns `{"enabled":false}` and the UI omits the CSRF header.
+Gateway CSRF validation is disabled by default (`baosys.security.gateway.csrf-enabled=false`). The CSRF validation rules below apply when explicitly enabled. When disabled, the CSRF endpoint returns `{"enabled":false}` and the UI omits the CSRF header.
 
 [简体中文](manager_module_design.md) | **English**
 
@@ -83,7 +83,7 @@ Paths below omit the common browser prefix `/api/baosys-manager`. The gateway fo
 
 “Public” does not mean CSRF-exempt: browser writes through the gateway still carry the token returned by /api/baosys-manager/csrf. Shared login requests use application/json. The framework provides OAuth2/OIDC protocol endpoints with their own protocol responses. See [Authentication and sessions](auth_and_session.en.md).
 
-The default gateway requires only login for /users/me and /systems; other management APIs additionally require MGR access. Ordered spring.security.gateway.access-rules declare this behavior.
+The default gateway requires only login for /users/me and /systems; other management APIs additionally require MGR access. Ordered baosys.security.gateway.access-rules declare this behavior.
 
 User pagination supports fuzzy name search, systemType access filtering, page (default 0), and size (default 20, range 1–200). Unknown systemType returns USER_400_002. Session pagination supports userId (at least 1) or userName, with userId taking precedence and the same pagination rules.
 

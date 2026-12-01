@@ -6,7 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import baosys.common.security.config.SecurityProperties;
 import baosys.common.security.resource.JwtPermissionConverter;
-import baosys.common.security.resource.ResourceServerSecurityConfig;
+import baosys.common.resource.security.ResourceServerSecurityConfig;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,7 +31,7 @@ import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 @SpringJUnitWebConfig(ResourceApiSecurityTest.Config.class)
-@TestPropertySource(properties = "spring.security.resource.permit-all-paths[0]=/public")
+@TestPropertySource(properties = "baosys.security.resource.permit-all-paths[0]=/public")
 class ResourceApiSecurityTest {
 
     @Autowired
@@ -42,7 +42,7 @@ class ResourceApiSecurityTest {
     @BeforeEach
     void setup() {
         mvc = MockMvcBuilders.webAppContextSetup(context)
-            .addFilters(new baosys.common.web.TraceIdFilter())
+            .addFilters(new baosys.common.resource.web.TraceIdFilter())
             .apply(
                 org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()
             )

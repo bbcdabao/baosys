@@ -1,6 +1,6 @@
 # BrowserAuthApi 接口实现时序
 
-网关 CSRF 校验默认关闭（`spring.security.gateway.csrf-enabled=false`）。下文的 CSRF 校验规则在显式开启后生效；关闭时 CSRF 端点返回 `{"enabled":false}`，前端不发送 CSRF 请求头。
+网关 CSRF 校验默认关闭（`baosys.security.gateway.csrf-enabled=false`）。下文的 CSRF 校验规则在显式开启后生效；关闭时 CSRF 端点返回 `{"enabled":false}`，前端不发送 CSRF 请求头。
 
 **简体中文** | [English](browser_auth_sequence.en.md)
 

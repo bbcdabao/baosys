@@ -51,7 +51,7 @@ API 的账户和当前用户响应只提供 `permissions`，不额外返回 `sys
 默认网关配置：
 
 ```yaml
-spring:
+baosys:
   security:
     gateway:
       access-rules:

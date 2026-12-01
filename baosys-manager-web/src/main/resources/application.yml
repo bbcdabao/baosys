@@ -10,20 +10,6 @@ spring:
   config:
     import: classpath:baosys/operations.yml
   security:
-    gateway:
-      csrf-enabled: ${CSRF_ENABLED:false}
-      csrf-path: /api/baosys-manager/csrf
-      csrf-cookie-name: BAOSYS-MGR-XSRF-TOKEN
-      access-rules:
-        # 全局共享接口：省略 permission 表示仅要求登录，须放在子系统规则之前。
-        - path: /api/baosys-manager/v1/users/me
-        - path: /api/baosys-manager/v1/systems
-        - path: /api/baosys-manager/**
-          permission: MGR
-      permit-all-paths:
-        - /api/baosys-manager/v1/browser-auth/**
-        - /actuator/health/**
-        - /actuator/info
     oauth2:
       resourceserver:
         jwt:
@@ -69,6 +55,23 @@ spring:
         cachecontrol:
           max-age: 1h
           cache-public: true
+
+baosys:
+  security:
+    gateway:
+      csrf-enabled: ${CSRF_ENABLED:false}
+      csrf-path: /api/baosys-manager/csrf
+      csrf-cookie-name: BAOSYS-MGR-XSRF-TOKEN
+      access-rules:
+        # 全局共享接口：省略 permission 表示仅要求登录，须放在子系统规则之前。
+        - path: /api/baosys-manager/v1/users/me
+        - path: /api/baosys-manager/v1/systems
+        - path: /api/baosys-manager/**
+          permission: MGR
+      permit-all-paths:
+        - /api/baosys-manager/v1/browser-auth/**
+        - /actuator/health/**
+        - /actuator/info
 
 common:
   spa:

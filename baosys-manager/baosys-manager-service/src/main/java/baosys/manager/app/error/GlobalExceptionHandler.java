@@ -1,7 +1,7 @@
 package baosys.manager.app.error;
 
 import baosys.common.api.ApiResponse;
-import baosys.common.web.ApiExceptionHandler;
+import baosys.common.resource.web.ApiExceptionHandler;
 import baosys.common.web.TraceIds;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;

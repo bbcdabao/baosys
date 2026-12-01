@@ -1,6 +1,6 @@
 # Manager 模块设计
 
-网关 CSRF 校验默认关闭（`spring.security.gateway.csrf-enabled=false`）。下文的 CSRF 校验规则在显式开启后生效；关闭时 CSRF 端点返回 `{"enabled":false}`，前端不发送 CSRF 请求头。
+网关 CSRF 校验默认关闭（`baosys.security.gateway.csrf-enabled=false`）。下文的 CSRF 校验规则在显式开启后生效；关闭时 CSRF 端点返回 `{"enabled":false}`，前端不发送 CSRF 请求头。
 
 **简体中文** | [English](manager_module_design.en.md)
 
@@ -83,7 +83,7 @@ Controller 调用应用服务，应用服务直接编排 Mapper、Assembler 和�
 
 “公开入口”不代表免 CSRF：通过网关的浏览器写请求还要携带 /api/baosys-manager/csrf 返回的 token。共享登录请求均使用 application/json。OAuth2/OIDC 的协议端点由框架提供，使用自己的协议响应，详见 [认证与会话](auth_and_session.md)。
 
-默认网关对 /users/me、/systems 仅要求登录，其余管理 API 额外要求 MGR 入口。该规则由有序的 spring.security.gateway.access-rules 声明。
+默认网关对 /users/me、/systems 仅要求登录，其余管理 API 额外要求 MGR 入口。该规则由有序的 baosys.security.gateway.access-rules 声明。
 
 用户分页支持 name 模糊查询、systemType 入口权限筛选、page（默认 0）和 size（默认 20，1～200）。未知 systemType 返回 USER_400_002。会话分页支持 userId（至少 1）或 userName，其中 userId 优先，分页规则相同。
 

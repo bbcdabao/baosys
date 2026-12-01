@@ -1,6 +1,6 @@
 # 认证与会话
 
-网关 CSRF 校验默认关闭（`spring.security.gateway.csrf-enabled=false`）。下文的 CSRF 校验规则在显式开启后生效；关闭时 CSRF 端点返回 `{"enabled":false}`，前端不发送 CSRF 请求头。
+网关 CSRF 校验默认关闭（`baosys.security.gateway.csrf-enabled=false`）。下文的 CSRF 校验规则在显式开启后生效；关闭时 CSRF 端点返回 `{"enabled":false}`，前端不发送 CSRF 请求头。
 
 **简体中文** | [English](auth_and_session.en.md)
 
@@ -125,8 +125,8 @@ OAuth 投影有 Refresh Token 时使用其到期时间；尚未兑换的授权�
 | spring.security.oauth2.resourceserver.jwt | 验签 issuer、JWKS、算法与受众 |
 | baosys.authorization.jwk-set-location | 持久化 JWK 文件，环境变量 JWT_JWK_SET_LOCATION |
 | baosys.shared-login.manager-origin | Manager 公开来源，默认 http://localhost:8080 |
-| spring.security.gateway.access-rules | 有序路径授权规则 |
-| spring.security.gateway.permit-all-paths | 公开入口路径 |
+| baosys.security.gateway.access-rules | 有序路径授权规则 |
+| baosys.security.gateway.permit-all-paths | 公开入口路径 |
 
 两端 JWT_ISSUER 默认统一为 `http://localhost:9090/baosys-manager`；覆盖时保持一致。必须提供签名 JWK，正式部署覆盖 OAUTH2_CLIENT_SECRET_HASH，并使 JWKS URL 对验签服务可达。
 

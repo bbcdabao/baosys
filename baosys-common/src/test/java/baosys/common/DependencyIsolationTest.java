@@ -13,8 +13,8 @@ class DependencyIsolationTest {
             "jakarta/servlet/Servlet.class", "reactor/core/publisher/Mono.class",
             "org/springframework/security/core/Authentication.class",
             "io/micrometer/context/ContextRegistry.class",
-            "baosys/common/web/TraceIdFilter.class", "baosys/common/web/TraceWebFilter.class",
-            "baosys/common/web/SpaWebConfiguration.class"
+            "baosys/common/resource/web/TraceIdFilter.class", "baosys/common/gateway/web/TraceWebFilter.class",
+            "baosys/common/gateway/web/SpaWebConfiguration.class"
         }) {
             assertThat(loader.getResource(resource)).as(resource).isNull();
         }

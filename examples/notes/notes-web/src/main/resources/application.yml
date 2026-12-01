@@ -10,16 +10,6 @@ spring:
   config:
     import: classpath:baosys/operations.yml
   security:
-    gateway:
-      csrf-enabled: ${CSRF_ENABLED:false}
-      csrf-path: /api/baosys-notes/csrf
-      csrf-cookie-name: BAOSYS-NOTES-XSRF-TOKEN
-      access-rules:
-        - path: /api/baosys-notes/**
-          permission: DEMO
-      permit-all-paths:
-        - /actuator/health/**
-        - /actuator/info
     oauth2:
       resourceserver:
         jwt:
@@ -49,6 +39,19 @@ spring:
         cachecontrol:
           max-age: 1h
           cache-public: true
+
+baosys:
+  security:
+    gateway:
+      csrf-enabled: ${CSRF_ENABLED:false}
+      csrf-path: /api/baosys-notes/csrf
+      csrf-cookie-name: BAOSYS-NOTES-XSRF-TOKEN
+      access-rules:
+        - path: /api/baosys-notes/**
+          permission: DEMO
+      permit-all-paths:
+        - /actuator/health/**
+        - /actuator/info
 
 common:
   spa:

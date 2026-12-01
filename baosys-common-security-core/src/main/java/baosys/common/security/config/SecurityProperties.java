@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.StringUtils;
 
 /**
- * 网关与资源服务的安全策略配置，绑定 {@code spring.security} 下的项目扩展属性。
+ * 网关与资源服务的安全策略配置，绑定 {@code baosys.security} 下的项目扩展属性。
  *
  * <p>网关使用 {@code gateway}，资源服务使用 {@code resource}，由各自的安全配置类明确读取，
  * 不根据配置内容自动选择角色。两个对象都会初始化，未配置的字段保留默认值。
@@ -15,16 +15,16 @@ import org.springframework.util.StringUtils;
  * 资源服务对非公开路径要求有效认证，并通过接口上的 {@code @PreAuthorize} 校验具体 API 权限，
  * 不再统一检查系统入口权限。接口内部仍需执行数据归属和业务权限校验。</p>
  */
-@ConfigurationProperties("spring.security")
+@ConfigurationProperties("baosys.security")
 public class SecurityProperties {
 
     /**
-     * 网关入口策略，对应 {@code spring.security.gateway}。
+     * 网关入口策略，对应 {@code baosys.security.gateway}。
      * 路径使用网关接收到的对外请求路径，例如 {@code /api/baosys-manager/v1/users/me}。
      */
     private Gateway gateway = new Gateway();
     /**
-     * 资源服务入口策略，对应 {@code spring.security.resource}。
+     * 资源服务入口策略，对应 {@code baosys.security.resource}。
      * 路径使用服务内部路径，不包含 Servlet context-path，例如 {@code /v1/users/me}。
      */
     private Resource resource = new Resource();
@@ -131,7 +131,7 @@ public class SecurityProperties {
 
 
         /**
-         * 路径与登录/系统入口权限要求的映射，对应 {@code spring.security.gateway.access-rules}，默认空列表。
+         * 路径与登录/系统入口权限要求的映射，对应 {@code baosys.security.gateway.access-rules}，默认空列表。
          * 在公开路径之后按列表顺序匹配，首次命中的规则生效。
          * 共享接口的具体路径应放在子系统的宽泛路径之前；permission 为空时仍要求登录。
          * 未匹配任何规则的 {@code /api/**} 请求被拒绝，其他未匹配路径由当前网关安全配置放行。
@@ -149,7 +149,7 @@ public class SecurityProperties {
     }
 
     /**
-     * 一条网关路径授权规则，对应 {@code spring.security.gateway.access-rules} 中的一个列表项。
+     * 一条网关路径授权规则，对应 {@code baosys.security.gateway.access-rules} 中的一个列表项。
      */
     public static class RoutePermission {
 

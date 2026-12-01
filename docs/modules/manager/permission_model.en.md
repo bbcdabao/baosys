@@ -51,7 +51,7 @@ Read behavior differs by context:
 Default gateway configuration:
 
 ```yaml
-spring:
+baosys:
   security:
     gateway:
       access-rules:

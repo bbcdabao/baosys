@@ -26,7 +26,7 @@ import reactor.netty.http.server.HttpServer;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = { "baosys.browser-oauth2.enabled=true", "spring.security.gateway.csrf-enabled=true" }
+    properties = { "baosys.browser-oauth2.enabled=true", "baosys.security.gateway.csrf-enabled=true" }
 )
 @Import(GatewaySecurityIntegrationTest.JwtTestConfiguration.class)
 @ActiveProfiles("test")
@@ -74,7 +74,7 @@ class GatewaySecurityIntegrationTest {
     static void managerServiceProperties(DynamicPropertyRegistry registry) {
         registry.add("MANAGER_SERVICE_URL", () -> "http://127.0.0.1:" + MANAGER_SERVICE.port());
         // 覆盖完整规则列表，验证缺省、空字符串、纯空白及系统权限规则的真实配置绑定。
-        String prefix = "spring.security.gateway.access-rules";
+        String prefix = "baosys.security.gateway.access-rules";
         registry.add(prefix + "[0].path", () -> "/api/baosys-manager/v1/users/me");
         registry.add(prefix + "[1].path", () -> "/api/baosys-manager/v1/systems");
         registry.add(prefix + "[2].path", () -> "/api/baosys-manager/v1/shared-empty");

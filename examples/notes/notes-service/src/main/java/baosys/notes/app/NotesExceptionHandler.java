@@ -1,7 +1,7 @@
 package baosys.notes.app;
 
 import baosys.common.api.ApiResponse;
-import baosys.common.web.ApiExceptionHandler;
+import baosys.common.resource.web.ApiExceptionHandler;
 import baosys.common.web.TraceIds;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;

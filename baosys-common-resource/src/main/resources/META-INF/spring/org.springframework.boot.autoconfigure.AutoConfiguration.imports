@@ -1,3 +1,3 @@
-baosys.common.autoconfigure.TraceAutoConfiguration
-baosys.common.autoconfigure.MvcAsyncAutoConfiguration
-baosys.common.autoconfigure.ServletApiAutoConfiguration
+baosys.common.resource.autoconfigure.TraceAutoConfiguration
+baosys.common.resource.autoconfigure.MvcAsyncAutoConfiguration
+baosys.common.resource.autoconfigure.ServletApiAutoConfiguration

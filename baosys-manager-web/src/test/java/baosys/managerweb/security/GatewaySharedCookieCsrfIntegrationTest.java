@@ -29,7 +29,7 @@ import reactor.netty.http.server.HttpServer;
  */
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = { "spring.security.gateway.csrf-enabled=true" }
+    properties = { "baosys.security.gateway.csrf-enabled=true" }
 )
 @Import(GatewaySharedCookieCsrfIntegrationTest.Tokens.class)
 class GatewaySharedCookieCsrfIntegrationTest {

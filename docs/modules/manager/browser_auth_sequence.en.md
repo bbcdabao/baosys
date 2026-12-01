@@ -1,6 +1,6 @@
 # BrowserAuthApi implementation sequences
 
-Gateway CSRF validation is disabled by default (`spring.security.gateway.csrf-enabled=false`). The CSRF validation rules below apply when explicitly enabled. When disabled, the CSRF endpoint returns `{"enabled":false}` and the UI omits the CSRF header.
+Gateway CSRF validation is disabled by default (`baosys.security.gateway.csrf-enabled=false`). The CSRF validation rules below apply when explicitly enabled. When disabled, the CSRF endpoint returns `{"enabled":false}` and the UI omits the CSRF header.
 
 [简体中文](browser_auth_sequence.md) | **English**
 

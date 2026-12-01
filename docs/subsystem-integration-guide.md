@@ -122,10 +122,6 @@ BaoSys 支持两类接入形态，接入前先明确归属：
        import:
          - classpath:baosys/operations.yml
      security:
-       resource:
-         permit-all-paths:
-           - /actuator/health/**
-           - /actuator/info
        oauth2:
          resourceserver:
            jwt:
@@ -146,6 +142,13 @@ BaoSys 支持两类接入形态，接入前先明确归属：
        schemas: ${<UPPER_SLUG>_DB_SCHEMA:<slug>}
        locations: classpath:db/migration
        table: flyway_schema_history_<slug>
+
+   baosys:
+     security:
+       resource:
+         permit-all-paths:
+           - /actuator/health/**
+           - /actuator/info
    ```
 
 ---
@@ -174,16 +177,6 @@ BaoSys 支持两类接入形态，接入前先明确归属：
      config:
        import: classpath:baosys/operations.yml
      security:
-       gateway:
-         csrf-enabled: ${CSRF_ENABLED:false}
-         csrf-path: /api/baosys-<slug>/csrf
-         csrf-cookie-name: BAOSYS-<SYS_CODE>-XSRF-TOKEN
-         access-rules:
-           - path: /api/baosys-<slug>/**
-             permission: <SYS_CODE>
-         permit-all-paths:
-           - /actuator/health/**
-           - /actuator/info
        oauth2:
          resourceserver:
            jwt:
@@ -207,6 +200,19 @@ BaoSys 支持两类接入形态，接入前先明确归属：
                    - Path=/api/baosys-<slug>/**
                  filters:
                    - StripPrefix=1
+
+   baosys:
+     security:
+       gateway:
+         csrf-enabled: ${CSRF_ENABLED:false}
+         csrf-path: /api/baosys-<slug>/csrf
+         csrf-cookie-name: BAOSYS-<SYS_CODE>-XSRF-TOKEN
+         access-rules:
+           - path: /api/baosys-<slug>/**
+             permission: <SYS_CODE>
+         permit-all-paths:
+           - /actuator/health/**
+           - /actuator/info
 
    common:
      spa:

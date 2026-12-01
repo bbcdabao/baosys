@@ -1,6 +1,6 @@
 # Authentication and sessions
 
-Gateway CSRF validation is disabled by default (`spring.security.gateway.csrf-enabled=false`). The CSRF validation rules below apply when explicitly enabled. When disabled, the CSRF endpoint returns `{"enabled":false}` and the UI omits the CSRF header.
+Gateway CSRF validation is disabled by default (`baosys.security.gateway.csrf-enabled=false`). The CSRF validation rules below apply when explicitly enabled. When disabled, the CSRF endpoint returns `{"enabled":false}` and the UI omits the CSRF header.
 
 [简体中文](auth_and_session.md) | **English**
 
@@ -127,8 +127,8 @@ See [Manager application.yml](../../../baosys-manager/baosys-manager-service/src
 | spring.security.oauth2.resourceserver.jwt | Verification issuer, JWKS, algorithms, audiences |
 | baosys.authorization.jwk-set-location | Persistent JWK file; environment variable JWT_JWK_SET_LOCATION |
 | baosys.shared-login.manager-origin | Public Manager origin; defaults to http://localhost:8080 |
-| spring.security.gateway.access-rules | Ordered path authorization rules |
-| spring.security.gateway.permit-all-paths | Public entry paths |
+| baosys.security.gateway.access-rules | Ordered path authorization rules |
+| baosys.security.gateway.permit-all-paths | Public entry paths |
 
 Both JWT_ISSUER defaults are `http://localhost:9090/baosys-manager`; keep overrides consistent. Signing JWKs are required. Override OAUTH2_CLIENT_SECRET_HASH for production and make the JWKS URL reachable by verifying services.
 
