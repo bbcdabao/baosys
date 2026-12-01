@@ -55,6 +55,7 @@ const servlet = [
     'jakarta.servlet-api',
     'tomcat-embed-core',
     'spring-boot-starter-web',
+    'spring-boot-starter-webmvc',
     'baosys-common-resource',
 ];
 const retired = [

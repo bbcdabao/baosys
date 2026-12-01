@@ -6,7 +6,7 @@ The system has not yet been deployed; initialize it against an empty database. C
 
 ## Environment and build
 
-Requires JDK 17, Maven 3.9+, Node.js 22.4+ (pinned to `v22.4.0` / npm `10.8.1` to match the locked `vue-i18n` and root POM), and PostgreSQL 17. Database integration tests and E2E proxy tests require Docker.
+Requires JDK 25, Maven 3.9+, Node.js 22.4+ (pinned to `v22.4.0` / npm `10.8.1` to match the locked `vue-i18n` and root POM), and PostgreSQL 17. Database integration tests and E2E proxy tests require Docker.
 
 ```powershell
 docker run --name baosys-postgres -e POSTGRES_DB=app_db -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres123456 -p 5432:5432 -d postgres:17-alpine
@@ -22,7 +22,7 @@ After `mvn verify` (or `mvn install`), run `bash startup.sh` on Linux (Bash 4.3+
 
 Pass JAR filenames from `out` to replace the default group, for example `bash startup.sh baosys-manager.jar "custom app.jar"` or `.\startup.bat baosys-manager.jar "custom app.jar"`. Filenames support spaces but cannot contain directory paths. All selected files are checked before runtime files are created. Unselected stale artifacts and samples are not started.
 
-When `JWT_JWK_SET_LOCATION` is unset, the scripts use `.run/signing-jwks.json`. An existing `out/signing-jwks.json` is copied and compared byte for byte, leaving the old file intact. Different contents at the two locations stop startup and require an explicit key selection; neither file is overwritten. Only when both files are absent does JDK 17+ `java` on PATH run `scripts/GenerateSigningKey.java` to generate a key. Later starts reuse it; an empty file fails instead of being regenerated.
+When `JWT_JWK_SET_LOCATION` is unset, the scripts use `.run/signing-jwks.json`. An existing `out/signing-jwks.json` is copied and compared byte for byte, leaving the old file intact. Different contents at the two locations stop startup and require an explicit key selection; neither file is overwritten. Only when both files are absent does JDK 25+ `java` on PATH run `scripts/GenerateSigningKey.java` to generate a key. Later starts reuse it; an empty file fails instead of being regenerated.
 
 An explicit `JWT_JWK_SET_LOCATION` is passed through unchanged and skips local key migration and generation. `DEFAULT_ADMIN_ENABLED`, `DEFAULT_ADMIN_USERNAME`, and `DEFAULT_ADMIN_PASSWORD` use local defaults `true`, `admin`, and `LocalAdmin123!` only when unset or empty. Database and logging settings retain their environment values. Relative file paths resolve from `.run/`; use absolute paths or complete file URIs for external configuration.
 
@@ -123,12 +123,12 @@ mvn clean verify
 node --test scripts/tests/lifecycle.test.cjs
 ```
 
-The repository GitHub Actions workflow lives in [ci.yml](../.github/workflows/ci.yml), pinned to Temurin JDK 17, Node `22.4.0`, and Playwright Chromium, organized by cost:
+The repository GitHub Actions workflow lives in [ci.yml](../.github/workflows/ci.yml), pinned to Temurin JDK 25, Node `22.4.0`, and Playwright Chromium, organized by cost:
 
 - Required on every PR: core and `examples/notes` unit + PostgreSQL integration tests, cross-platform dependency isolation check, `lifecycle.test.cjs`, `npm ci` + build for Manager UI and Notes UI, and the mocked-API browser regression suite (`mvn test` never substitutes for full verification).
 - On pushes to `main`, release tags, manual `workflow_dispatch`, or PRs labeled `run-e2e`: full packaged build including frontends (`mvn -B -Pexamples verify -DskipTests`) followed by real Nginx TLS single-system and dual-system E2E smoke tests (`proxy.test.cjs` and `dual-system.test.cjs`).
 
-Lifecycle tests require JDK 17, Maven, and Node on PATH. Maven runs offline, so complete a normal build first to cache plugins. Windows tests BAT/PowerShell by default; Linux tests Bash. To also test Git Bash on Windows, set `BAOSYS_TEST_BASH` to the full path of `bash.exe`. Fixtures use isolated directories with spaces under `.run/lifecycle-tests/` and are removed afterwards.
+Lifecycle tests require JDK 25, Maven, and Node on PATH. Maven runs offline, so complete a normal build first to cache plugins. Windows tests BAT/PowerShell by default; Linux tests Bash. To also test Git Bash on Windows, set `BAOSYS_TEST_BASH` to the full path of `bash.exe`. Fixtures use isolated directories with spaces under `.run/lifecycle-tests/` and are removed afterwards.
 
 Artifacts:
 
@@ -210,15 +210,15 @@ Tokens, discovery documents and clients use the public issuer. Internal validato
 
 Nginx overwrites `X-Forwarded-For/Host/Proto/Port` and clears client-supplied `Forwarded`, `X-Forwarded-Prefix` and `X-Forwarded-Ssl`. All locations inherit the same set. Adding a `proxy_set_header` inside a location replaces the entire inherited set, so repeat all headers there if necessary. The template assumes Nginx listens on the public port; when an extra port mapping exists, set `X-Forwarded-Port` to the actual public port.
 
-With the pinned **Spring Cloud Gateway 4.3.3**:
+With the pinned **Spring Cloud Gateway 5.1.0**:
 
 - Service uses Spring's `ForwardedHeaderFilter` and accepts requests only from its trusted network.
-- Web keeps `server.forward-headers-strategy=none`. A nonempty `GATEWAY_TRUSTED_PROXIES` enables Gateway's own Netty customizer, which checks the connecting peer before restoring the inbound address. Do not additionally enable Boot's `native` or `framework` parser.
-- Gateway's outbound `forwarded` and `x-forwarded` generators are disabled. Nginx's sanitized headers remain available to Service, without duplicate parsing, removal or an extra `/api` context prefix generated from `StripPrefix`.
+- Web keeps `server.forward-headers-strategy=none` and enables `spring.cloud.gateway.server.webflux.httpserver.customizer-enabled=true`. A nonempty `GATEWAY_TRUSTED_PROXIES` activates Gateway's own Netty customizer, which checks the connecting peer before restoring the inbound address. Do not additionally enable Boot's `native` or `framework` parser.
+- Gateway's outbound `forwarded` filter is disabled while `x-forwarded` is enabled with `prefix-enabled: false` and `*-append: false`: Gateway 5 registers `RemoveXForwardedHeadersFilter` when `x-forwarded` is disabled, so enabling it without append or prefix re-emits the restored single-value headers cleanly to Service without generating an extra `/api` prefix from `StripPrefix`.
 
 For Nginx connecting over IPv4 loopback, use `GATEWAY_TRUSTED_PROXIES=127\.0\.0\.1`. In containers, match the actual proxy source IP seen by Web; use explicit regex alternatives for multiple addresses. The default is empty, never `.*`. This controls header interpretation, not network access.
 
-These choices were checked against the [Gateway 4.3.3 implementation](https://github.com/spring-cloud/spring-cloud-gateway/blob/v4.3.3/spring-cloud-gateway-server/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java). Recheck both the inbound customizer and outbound filters on upgrades. See also [Boot 3.5 proxy configuration](https://docs.spring.io/spring-boot/3.5/how-to/webserver.html#howto.webserver.use-behind-a-proxy-server) and [Nginx header inheritance](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header).
+These choices were checked against Spring Cloud Gateway 5.1.0. Recheck both the inbound customizer and outbound filters on upgrades. See also [Spring Boot proxy configuration](https://docs.spring.io/spring-boot/how-to/webserver.html#howto.webserver.use-behind-a-proxy-server) and [Nginx header inheritance](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header).
 
 ### Independent OAuth clients
 
@@ -251,7 +251,7 @@ Use the OAuth Access Token for UserInfo. OIDC logout uses the current authorizat
 
 ### Reproducible integration test
 
-Requires JDK 17, Maven 3.9+, Node 22.4+, Docker, installed UI dependencies, and Edge (or an installed Chromium selected through `PLAYWRIGHT_CHANNEL=chromium`). From the repository root:
+Requires JDK 25, Maven 3.9+, Node 22.4+, Docker, installed UI dependencies, and Edge (or an installed Chromium selected through `PLAYWRIGHT_CHANNEL=chromium`). From the repository root:
 
 ```sh
 docker pull nginx:1.28-alpine

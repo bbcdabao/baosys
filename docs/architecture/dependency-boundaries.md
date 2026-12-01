@@ -6,7 +6,7 @@
 
 ## 1. 模块与依赖方向
 
-根项目使用 Java 17、Spring Boot 3.5.7 和 Spring Cloud 2025.0.1。根 POM 聚合模块并管理版本，不通过自身的 `dependencies` 向所有模块注入依赖。`baosys-manager` 是聚合 POM，其 API 和 Service 的 Maven parent 均直接指向根项目。
+根项目使用 Java 25、Spring Boot 4.2.0 和 Spring Cloud 2026.0.0。根 POM 聚合模块并管理版本，不通过自身的 `dependencies` 向所有模块注入依赖。`baosys-manager` 是聚合 POM，其 API 和 Service 的 Maven parent 均直接指向根项目。
 
 下表省略模块名的 `baosys-` 前缀：
 

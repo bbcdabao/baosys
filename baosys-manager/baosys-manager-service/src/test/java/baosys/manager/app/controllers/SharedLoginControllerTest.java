@@ -7,7 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import baosys.common.security.resource.SharedTokenCookies;
 import baosys.manager.app.error.GlobalExceptionHandler;
 import baosys.manager.app.services.BrowserAuthAppService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.List;
@@ -54,7 +54,7 @@ class SharedLoginControllerTest {
 
     @Test
     void rejectsInvalidRequestBeforeCallingService() throws Exception {
-        var mapper = new ObjectMapper();
+        var mapper = JsonMapper.builder().build();
         for (var request : List.of(
             Map.of("username", "", "password", "password"),
             Map.of("username", "admin", "password", " "),

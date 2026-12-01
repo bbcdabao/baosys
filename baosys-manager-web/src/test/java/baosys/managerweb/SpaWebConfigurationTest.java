@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import baosys.common.gateway.web.SpaWebConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -15,6 +16,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
     classes = ManagerWebApplication.class,
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
+@AutoConfigureWebTestClient
 @ActiveProfiles("test")
 class SpaWebConfigurationTest {
 

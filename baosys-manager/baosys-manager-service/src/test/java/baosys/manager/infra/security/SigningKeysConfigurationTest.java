@@ -57,13 +57,16 @@ class SigningKeysConfigurationTest {
                     )
                 );
             assertThat(jwt.getHeaders().get("kid")).isEqualTo("active");
-            assertThat(
-                NimbusJwtDecoder.withPublicKey(active.toRSAPublicKey())
-                    .validateType(false)
-                    .build()
-                    .decode(jwt.getTokenValue())
-                    .getSubject()
-            ).isEqualTo("1");
+            var decoder = NimbusJwtDecoder.withPublicKey(active.toRSAPublicKey())
+                .validateType(false)
+                .build();
+            decoder.setJwtValidator(
+                new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
+                    new JwtTimestampValidator(),
+                    new JwtTypeValidator("at+jwt")
+                )
+            );
+            assertThat(decoder.decode(jwt.getTokenValue()).getSubject()).isEqualTo("1");
         });
     }
 

@@ -20,7 +20,7 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
-import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
+import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.oauth2.server.authorization.token.*;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
@@ -52,7 +52,7 @@ public class AuthorizationServerConfiguration {
         SharedLoginNavigation navigation,
         org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings settings
     ) throws Exception {
-        var server = OAuth2AuthorizationServerConfigurer.authorizationServer();
+        var server = new OAuth2AuthorizationServerConfigurer();
         return http
             .securityMatcher(server.getEndpointsMatcher())
             .with(server, config ->

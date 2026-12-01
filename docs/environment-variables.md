@@ -48,7 +48,7 @@
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
 | `GATEWAY_PORT` | `8080` | Manager Web 网关端口 |
-| `GATEWAY_TRUSTED_PROXIES` | 空 | Nginx 到 Web 的连接源 IP 的精确 Java 正则；非空时启用 Gateway 4.3.3 入站代理解析，不能使用任意来源可信的默认值 |
+| `GATEWAY_TRUSTED_PROXIES` | 空 | Nginx 到 Web 的连接源 IP 的精确 Java 正则；非空时启用 Gateway 5.1.0 入站代理解析，不能使用任意来源可信的默认值 |
 | `CSRF_ENABLED` | `false` | 是否启用网关浏览器 CSRF 校验 |
 | `MANAGER_SERVICE_URL` | `http://localhost:9090` | Manager Service 上游地址；容器部署时使用可达网络地址 |
 | `JWT_ISSUER` | `http://localhost:9090/baosys-manager` | 网关验签 issuer，必须与 Service 一致 |

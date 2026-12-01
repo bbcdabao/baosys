@@ -1,11 +1,16 @@
 package baosys.manager.infra.security;
 import baosys.common.security.jwt.JwtConstants;
 import baosys.manager.infra.database.mapper.UserLoginMapper;
-import org.springframework.stereotype.Component;
+import java.time.Instant;
+import java.util.List;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.stereotype.Component;
 
 /**
  * 已验签内部 JWT 到认证中心账户身份的适配。
@@ -27,8 +32,15 @@ public class InternalLoginAuthenticator {
         var accounts = logins.findInternalAccountIds(loginId, jwt.getClaimAsString("client_id"),
             JwtConstants.BROWSER_CLIENT_ID, SharedLoginGrant.TYPE.getValue());
         if (accounts.size() != 1) throw new InvalidBearerTokenException("Invalid internal login");
+        Instant issuedAt = jwt.getIssuedAt() != null ? jwt.getIssuedAt() : Instant.now();
+        List<GrantedAuthority> authorities = List.of(
+            new SimpleGrantedAuthority("ACCOUNT"),
+            FactorGrantedAuthority.withAuthority(FactorGrantedAuthority.BEARER_AUTHORITY)
+                .issuedAt(issuedAt)
+                .build()
+        );
         var principal = User.withUsername(Long.toString(accounts.get(0)))
-            .password("").authorities("ACCOUNT").build();
+            .password("").authorities(authorities).build();
         return UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities());
     }
 }

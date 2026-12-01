@@ -6,7 +6,7 @@ This document follows the current module POMs. See the [root POM](../../pom.xml)
 
 ## 1. Modules and dependency direction
 
-The root project uses Java 17, Spring Boot 3.5.7, and Spring Cloud 2025.0.1. The root POM aggregates modules and manages versions; it does not inject dependencies into every module through its own `dependencies` section. `baosys-manager` is an aggregator POM; both its API and Service modules use the root project directly as their Maven parent.
+The root project uses Java 25, Spring Boot 4.2.0, and Spring Cloud 2026.0.0. The root POM aggregates modules and manages versions; it does not inject dependencies into every module through its own `dependencies` section. `baosys-manager` is an aggregator POM; both its API and Service modules use the root project directly as their Maven parent.
 
 The table omits the `baosys-` prefix:
 

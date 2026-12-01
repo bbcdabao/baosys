@@ -84,7 +84,9 @@ public final class JwtTokenRelayFilter implements GlobalFilter, Ordered {
             .mutate()
             .request(builder ->
                 builder.headers(headers -> {
-                    headers.keySet().removeIf(this::isForgedIdentityHeader);
+                    List.copyOf(headers.headerNames()).stream()
+                        .filter(this::isForgedIdentityHeader)
+                        .forEach(headers::remove);
                     if (bearerToken != null) {
                         headers.setBearerAuth(bearerToken);
                     }

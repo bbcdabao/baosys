@@ -189,10 +189,17 @@ BaoSys 支持两类接入形态，接入前先明确归属：
          server:
            webflux:
              trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
+             httpserver:
+               customizer-enabled: true
              forwarded:
                enabled: false
              x-forwarded:
-               enabled: false
+               enabled: true
+               prefix-enabled: false
+               for-append: false
+               host-append: false
+               port-append: false
+               proto-append: false
              routes:
                - id: baosys-<slug>
                  uri: ${<UPPER_SLUG>_SERVICE_URL:http://localhost:9091}
@@ -224,7 +231,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
          excluded-prefixes:
            - baosys-
    ```
-   > 代理头红线：网关必须保持 `server.forward-headers-strategy: none` 并关闭 `forwarded` / `x-forwarded` 出站生成器，通过 `GATEWAY_TRUSTED_PROXIES`（精确 Java 正则，默认空、严禁 `.*`）还原公网入站地址并透传 Nginx 清洗后的代理头给下游 Service。
+   > 代理头红线：网关必须保持 `server.forward-headers-strategy: none`、启用 `httpserver.customizer-enabled: true`、关闭 `forwarded` 并开启无前缀无追加的 `x-forwarded`（`prefix-enabled: false` 与 `*-append: false`），通过 `GATEWAY_TRUSTED_PROXIES`（精确 Java 正则，默认空、严禁 `.*`）还原公网入站地址并干净透传代理头给下游 Service。
 
 ---
 

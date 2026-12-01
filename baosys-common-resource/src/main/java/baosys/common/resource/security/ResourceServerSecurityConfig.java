@@ -2,7 +2,6 @@ package baosys.common.resource.security;
 
 import baosys.common.security.config.SecurityProperties;
 import baosys.common.resource.web.ServletApiSecurityHandler;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -11,11 +10,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 资源服务负责 JWT 认证，具体 API 权限由方法级鉴权校验；子系统入口权限由网关校验。
@@ -43,7 +43,7 @@ public class ResourceServerSecurityConfig {
             ? List.<String>of()
             : resource.normalizedPermitAllPaths("baosys.security.resource.permit-all-paths");
         var errors = new ServletApiSecurityHandler(
-            mappers.getIfAvailable(() -> Jackson2ObjectMapperBuilder.json().build())
+            mappers.getIfAvailable(() -> JsonMapper.builder().build())
         );
         return http
             .csrf(csrf -> csrf.disable())

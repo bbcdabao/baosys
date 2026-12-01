@@ -2,7 +2,6 @@ package baosys.common.gateway.security;
 
 import baosys.common.security.resource.JwtPermissionConverter;
 import baosys.common.gateway.web.ReactiveApiResponses;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.netty.channel.ChannelOption;
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
@@ -15,7 +14,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.Authentication;
@@ -122,7 +122,7 @@ public class BrowserOAuth2Configuration {
         this.registrations = registrations;
         this.decoder = decoder;
         this.mapper = mappers.getIfAvailable(
-            () -> Jackson2ObjectMapperBuilder.json().build());
+            () -> JsonMapper.builder().build());
         HttpClient httpClient = HttpClient.create()
             .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Math.toIntExact(REVOCATION_CONNECT_TIMEOUT.toMillis()))
             .responseTimeout(REVOCATION_RESPONSE_TIMEOUT);
@@ -209,7 +209,7 @@ public class BrowserOAuth2Configuration {
         // 仅处理无显式 Authorization 头的 API 请求；显式令牌请求交由资源服务器认证。
         if (
             !exchange.getRequest().getPath().value().startsWith("/api/") ||
-            exchange.getRequest().getHeaders().containsKey("Authorization")
+            exchange.getRequest().getHeaders().containsHeader("Authorization")
         ) {
             return chain.filter(exchange);
         }

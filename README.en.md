@@ -50,7 +50,7 @@ The project keeps its scope small. Permissions are currently assigned directly t
 | `baosys-manager-ui` | Vue administration frontend; development server on port 5173 by default |
 | `examples/notes` | Optional (`-Pexamples`) minimal second-subsystem example (API/Service/Web/UI), system code `DEMO` |
 
-The stack includes Java 17, Spring Boot, Spring Cloud Gateway, MyBatis Plus, PostgreSQL, Flyway, Vue 3, TypeScript, Vite, Pinia, and Arco Design. See [pom.xml](pom.xml) and [package.json](baosys-manager-ui/package.json) for exact versions.
+The stack includes Java 25, Spring Boot, Spring Cloud Gateway, MyBatis Plus, PostgreSQL, Flyway, Vue 3, TypeScript, Vite, Pinia, and Arco Design. See [pom.xml](pom.xml) and [package.json](baosys-manager-ui/package.json) for exact versions.
 
 ## Getting started
 
@@ -63,7 +63,7 @@ Detailed guides are available in both Chinese and English:
 - [System design](docs/system.en.md): request flow, authentication and permissions, APIs, and the database.
 - [Development conventions](docs/conventions.en.md): layering, dependencies, APIs, database conventions, and documentation maintenance.
 
-To get started, you need Java 17 and PostgreSQL. Frontend development also requires Node.js; see the frontend `package.json` for the version requirement. Use an empty database or a new schema and let Flyway initialize it. Follow the setup guide to prepare signing keys and explicitly enable administrator initialization.
+To get started, you need Java 25 and PostgreSQL. Frontend development also requires Node.js; see the frontend `package.json` for the version requirement. Use an empty database or a new schema and let Flyway initialize it. Follow the setup guide to prepare signing keys and explicitly enable administrator initialization.
 
 The packaged Manager UI is served at `/baosys-manager/`. During frontend development, use `http://localhost:5173/baosys-manager/`. To add a subsystem, start by registering it in the system catalog and configuring its frontend base URL and API prefix, then integrate shared login and API authorization. See [Setup and deployment](docs/development.en.md) for configuration details and steps.
 

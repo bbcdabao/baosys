@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 class JwtPermissionConverterTest {
@@ -18,6 +20,16 @@ class JwtPermissionConverterTest {
         "MGR:user:session:list",
         "MGR:user:session:kick"
     );
+
+    private static List<String> businessPermissions(
+        java.util.Collection<? extends GrantedAuthority> authorities
+    ) {
+        return authorities
+            .stream()
+            .filter(authority -> !(authority instanceof FactorGrantedAuthority))
+            .map(GrantedAuthority::getAuthority)
+            .toList();
+    }
 
     @Test
     void shouldUseSubjectAsPrincipalNameAndIgnoreScope() {
@@ -34,9 +46,8 @@ class JwtPermissionConverterTest {
 
         assertThat(authentication).isNotNull();
         assertThat(authentication.getName()).isEqualTo("1001");
-        assertThat(authentication.getAuthorities())
-            .extracting("authority")
-            .containsExactly("MGR", "MGR:user:list");
+        assertThat(businessPermissions(authentication.getAuthorities()))
+            .containsExactlyInAnyOrder("MGR", "MGR:user:list");
     }
 
     @Test
@@ -49,7 +60,9 @@ class JwtPermissionConverterTest {
             .claim(JwtConstants.PERMISSIONS_CLAIM, List.of())
             .build();
 
-        assertThat(JwtPermissionConverter.create().convert(jwt).getAuthorities()).isEmpty();
+        assertThat(
+            businessPermissions(JwtPermissionConverter.create().convert(jwt).getAuthorities())
+        ).isEmpty();
     }
 
     @Test
@@ -65,8 +78,7 @@ class JwtPermissionConverterTest {
         var authentication = JwtPermissionConverter.create().convert(jwt);
 
         assertThat(authentication).isNotNull();
-        assertThat(authentication.getAuthorities())
-            .extracting("authority")
-            .containsExactlyElementsOf(MANAGER_PERMISSIONS);
+        assertThat(businessPermissions(authentication.getAuthorities()))
+            .containsExactlyInAnyOrderElementsOf(MANAGER_PERMISSIONS);
     }
 }

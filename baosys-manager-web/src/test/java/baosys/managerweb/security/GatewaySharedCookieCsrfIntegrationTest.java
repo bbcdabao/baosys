@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
@@ -31,6 +32,7 @@ import reactor.netty.http.server.HttpServer;
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = { "baosys.security.gateway.csrf-enabled=true" }
 )
+@AutoConfigureWebTestClient
 @Import(GatewaySharedCookieCsrfIntegrationTest.Tokens.class)
 class GatewaySharedCookieCsrfIntegrationTest {
 

@@ -36,7 +36,7 @@ class JwtTokenRelayFilterTest {
 
         var headers = filter(new SecurityProperties(), exchange);
 
-        assertThat(headers.keySet()).containsExactlyInAnyOrder("X-Username", "Authorization", "Cookie");
+        assertThat(headers.headerNames()).containsExactlyInAnyOrder("X-Username", "Authorization", "Cookie");
         assertThat(headers.getFirst("Authorization")).isEqualTo("Bearer original");
         assertThat(exchange.getRequest().getHeaders().get("uSeRiD")).containsExactly("forged", "another");
     }
@@ -56,7 +56,7 @@ class JwtTokenRelayFilterTest {
             .header("X-Internal", "keep")
             .header("UserId", "keep"));
 
-        assertThat(filter(properties, exchange).keySet())
+        assertThat(filter(properties, exchange).headerNames())
             .containsExactlyInAnyOrder("X-Account-Other", "X-Internal", "UserId");
     }
 
@@ -85,7 +85,7 @@ class JwtTokenRelayFilterTest {
 
         var headers = filter(properties, exchange);
 
-        assertThat(headers.keySet()).containsExactlyInAnyOrder("Authorization", "X-Trace");
+        assertThat(headers.headerNames()).containsExactlyInAnyOrder("Authorization", "X-Trace");
         assertThat(headers.getFirst("Authorization")).isEqualTo("Bearer trusted-token");
     }
 

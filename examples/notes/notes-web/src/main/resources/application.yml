@@ -22,10 +22,17 @@ spring:
       server:
         webflux:
           trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
+          httpserver:
+            customizer-enabled: true
           forwarded:
             enabled: false
           x-forwarded:
-            enabled: false
+            enabled: true
+            prefix-enabled: false
+            for-append: false
+            host-append: false
+            port-append: false
+            proto-append: false
           routes:
             - id: baosys-notes
               uri: ${NOTES_SERVICE_URL:http://localhost:9091}

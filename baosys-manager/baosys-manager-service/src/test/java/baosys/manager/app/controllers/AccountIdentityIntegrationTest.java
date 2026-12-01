@@ -135,7 +135,7 @@ class AccountIdentityIntegrationTest extends PostgreSqlIntegrationTest {
         // 请求中的账户 ID 不作为归属依据；只有已验签声明决定 owner_id。
         mvc.perform(post(RECORDS).header("Authorization", "Bearer " + token)
             .queryParam("account_id", Long.toString(suppliedOwner)).contentType(MediaType.APPLICATION_JSON)
-            .content(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of("body", body))))
+            .content(tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(Map.of("body", body))))
             .andExpect(status().isOk());
     }
 

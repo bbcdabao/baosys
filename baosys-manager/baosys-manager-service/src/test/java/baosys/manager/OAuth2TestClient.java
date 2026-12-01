@@ -5,7 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import java.util.UUID;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.test.web.servlet.MockMvc;
@@ -52,7 +52,7 @@ public class OAuth2TestClient {
             var login = mvc.perform(post("/v1/browser-auth/login")
                 .header("Origin", "http://localhost:8080")
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                .content(new ObjectMapper().writeValueAsString(java.util.Map.of(
+                .content(JsonMapper.builder().build().writeValueAsString(java.util.Map.of(
                     "username", request.username(), "password", request.password()))))
                 .andReturn();
             if (login.getResponse().getStatus() != 200) {
@@ -138,19 +138,19 @@ public class OAuth2TestClient {
     }
 
     private Tokens tokens(org.springframework.test.web.servlet.MvcResult result) throws Exception {
-        var json = new ObjectMapper().readTree(result.getResponse().getContentAsString());
+        var json = JsonMapper.builder().build().readTree(result.getResponse().getContentAsString());
         if (result.getResponse().getStatus() != 200) {
-            throw new OAuth2AuthenticationException(json.path("error").asText("invalid_grant"));
+            throw new OAuth2AuthenticationException(json.path("error").asString("invalid_grant"));
         }
         if ("authorization_code".equals(result.getRequest().getParameter("grant_type"))) {
             org.assertj.core.api.Assertions.assertThat(json.hasNonNull("id_token")).isTrue();
-            var idToken = com.nimbusds.jwt.SignedJWT.parse(json.get("id_token").asText());
+            var idToken = com.nimbusds.jwt.SignedJWT.parse(json.get("id_token").asString());
             org.assertj.core.api.Assertions.assertThat(idToken.getJWTClaimsSet().getAudience())
                 .containsExactly(JwtConstants.BROWSER_CLIENT_ID);
             org.assertj.core.api.Assertions.assertThat(idToken.getJWTClaimsSet().getClaims())
                 .doesNotContainKey(JwtConstants.PERMISSIONS_CLAIM);
         }
-        return new Tokens(json.get("access_token").asText(), json.get("refresh_token").asText());
+        return new Tokens(json.get("access_token").asString(), json.get("refresh_token").asString());
     }
 
     @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)

@@ -2,7 +2,7 @@ package baosys.common.resource.web;
 
 import baosys.common.web.ApiErrors;
 import baosys.common.web.TraceIds;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.*;
 import java.io.IOException;

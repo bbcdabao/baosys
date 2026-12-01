@@ -4,7 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
-import org.springframework.lang.NonNull;
+import org.jspecify.annotations.NonNull;
 
 /**
  * 权限命名约定：大写字母开头的系统编码（如 MGR、CRM2、ERP_V2），或带系统前缀的接口权限（如 MGR:user:list）。

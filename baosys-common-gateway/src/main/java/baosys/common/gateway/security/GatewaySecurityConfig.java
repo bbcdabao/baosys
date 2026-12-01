@@ -5,7 +5,6 @@ import baosys.common.security.resource.JwtPermissionConverter;
 import baosys.common.security.resource.SharedTokenCookies;
 import baosys.common.gateway.web.ReactiveApiResponses;
 import baosys.common.gateway.web.ReactiveApiSecurityHandler;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
@@ -13,7 +12,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtAuthenticationConverterAdapter;
@@ -61,7 +61,7 @@ public class GatewaySecurityConfig {
     ) {
         var gateway = properties.getGateway();
         var mapper = mappers.getIfAvailable(
-            () -> Jackson2ObjectMapperBuilder.json().build());
+            () -> JsonMapper.builder().build());
 
         var errors = new ReactiveApiSecurityHandler(mapper);
         if (gateway.isCsrfEnabled() && (!StringUtils.hasText(gateway.getCsrfPath()) ||
@@ -152,7 +152,7 @@ public class GatewaySecurityConfig {
                         protectedApi.matches(exchange).flatMap(match ->
                             !match.isMatch()
                                 ? Mono.empty()
-                                : exchange.getRequest().getHeaders().containsKey("Authorization")
+                                : exchange.getRequest().getHeaders().containsHeader("Authorization")
                                   ? bearerConverter.convert(exchange)
                                   : browserOAuth2Enabled
                                     ? Mono.empty()

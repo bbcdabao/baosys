@@ -48,7 +48,7 @@ Configuration: [application.yml](../baosys-manager-web/src/main/resources/applic
 | Variable | Default | Description |
 |---|---|---|
 | `GATEWAY_PORT` | `8080` | Manager Web gateway port |
-| `GATEWAY_TRUSTED_PROXIES` | Empty | Exact Java regex for Nginx's connection source IP as seen by Web; a nonempty value enables Gateway 4.3.3 inbound proxy parsing |
+| `GATEWAY_TRUSTED_PROXIES` | Empty | Exact Java regex for Nginx's connection source IP as seen by Web; a nonempty value enables Gateway 5.1.0 inbound proxy parsing |
 | `CSRF_ENABLED` | `false` | Enable gateway browser CSRF validation |
 | `MANAGER_SERVICE_URL` | `http://localhost:9090` | Manager Service upstream URL |
 | `JWT_ISSUER` | `http://localhost:9090/baosys-manager` | Gateway JWT issuer |

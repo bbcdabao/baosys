@@ -1,6 +1,6 @@
 server:
-  # Gateway 4.3.3 uses its trusted-proxies Netty customizer for inbound headers.
-  # Do not combine it with Boot's framework/native parsing; see docs/development.md.
+  # Gateway 5 uses its trusted-proxies Netty customizer (httpserver.customizer-enabled)
+  # for inbound headers. Do not combine it with Boot's framework/native parsing; see docs/development.md.
   forward-headers-strategy: none
   port: ${GATEWAY_PORT:8080}
   compression:
@@ -24,12 +24,20 @@ spring:
       server:
         webflux:
           trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
-          # Nginx supplies sanitized headers. Preserve them for Service instead of
-          # regenerating them (or adding StripPrefix's /api as X-Forwarded-Prefix).
+          httpserver:
+            customizer-enabled: true
+          # Gateway 5 removes X-Forwarded-* headers when x-forwarded is disabled.
+          # Re-emit restored inbound headers cleanly for Service without adding
+          # StripPrefix's /api as X-Forwarded-Prefix.
           forwarded:
             enabled: false
           x-forwarded:
-            enabled: false
+            enabled: true
+            prefix-enabled: false
+            for-append: false
+            host-append: false
+            port-append: false
+            proto-append: false
           routes:
             - id: baosys-manager
               uri: ${MANAGER_SERVICE_URL:http://localhost:9090}

@@ -8,7 +8,7 @@
 
 ## 环境与构建
 
-需要 JDK 17、Maven 3.9+、Node.js 22.4+（仓库锁定 `v22.4.0` / npm `10.8.1`，以匹配锁定的 `vue-i18n` 与根 POM）和 PostgreSQL 17。数据库集成测试与端到端代理测试需要 Docker。
+需要 JDK 25、Maven 3.9+、Node.js 22.4+（仓库锁定 `v22.4.0` / npm `10.8.1`，以匹配锁定的 `vue-i18n` 与根 POM）和 PostgreSQL 17。数据库集成测试与端到端代理测试需要 Docker。
 
 ```powershell
 docker run --name baosys-postgres -e POSTGRES_DB=app_db -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres123456 -p 5432:5432 -d postgres:17-alpine
@@ -24,7 +24,7 @@ npm --prefix baosys-manager-ui ci
 
 可在脚本后列出 `out` 下的 JAR 文件名以替换默认启动组，例如 `bash startup.sh baosys-manager.jar "custom app.jar"` 或 `.\startup.bat baosys-manager.jar "custom app.jar"`。文件名支持空格，不接受目录路径；全部文件检查通过后才创建运行文件。未选中的旧产物或样例不会自动启动。
 
-未设置 `JWT_JWK_SET_LOCATION` 时，脚本使用 `.run/signing-jwks.json`。若存在旧 `out/signing-jwks.json`，先复制并逐字节校验，保留旧文件；两处内容不同则停止并提示明确选择密钥，不自动覆盖。只有两处都不存在时，才用 PATH 中 JDK 17+ 的 `java` 运行 `scripts/GenerateSigningKey.java` 生成，后续启动复用；空文件报错，不重新生成。
+未设置 `JWT_JWK_SET_LOCATION` 时，脚本使用 `.run/signing-jwks.json`。若存在旧 `out/signing-jwks.json`，先复制并逐字节校验，保留旧文件；两处内容不同则停止并提示明确选择密钥，不自动覆盖。只有两处都不存在时，才用 PATH 中 JDK 25+ 的 `java` 运行 `scripts/GenerateSigningKey.java` 生成，后续启动复用；空文件报错，不重新生成。
 
 显式设置 `JWT_JWK_SET_LOCATION` 时原样传入，跳过本地密钥迁移与生成。`DEFAULT_ADMIN_ENABLED`、`DEFAULT_ADMIN_USERNAME`、`DEFAULT_ADMIN_PASSWORD` 未设置或为空时才分别使用本地默认值 `true`、`admin`、`LocalAdmin123!`；数据库与日志配置沿用当前环境。相对文件路径以 `.run/` 为基准，外部配置建议使用绝对路径或完整文件 URI。
 
@@ -124,12 +124,12 @@ mvn clean verify
 node --test scripts/tests/lifecycle.test.cjs
 ```
 
-仓内 GitHub Actions 流水线见 [ci.yml](../.github/workflows/ci.yml)，固定使用 Temurin JDK 17、Node `22.4.0` 与 Playwright Chromium，并按成本分层：
+仓内 GitHub Actions 流水线见 [ci.yml](../.github/workflows/ci.yml)，固定使用 Temurin JDK 25、Node `22.4.0` 与 Playwright Chromium，并按成本分层：
 
 - PR 必跑：核心后端及 `examples/notes` 单元与 PostgreSQL 集成测试、跨平台依赖隔离检查、`lifecycle.test.cjs`、Manager UI 与 Notes UI 的 `npm ci`/构建以及模拟 API 浏览器回归（不以 `mvn test` 替代完整验证）。
 - `main` 分支推送、tag 及手动 `workflow_dispatch`（或带 `run-e2e` 标签的 PR）：执行包含前端在内的完整打包（`mvn -B -Pexamples verify -DskipTests`），再运行真实 Nginx TLS 单系统与双系统端到端烟测（`proxy.test.cjs` 与 `dual-system.test.cjs`）。
 
-生命周期回归需要 PATH 中的 JDK 17、Maven 和 Node；Maven 使用离线模式，先完成一次正常构建以缓存插件。Windows 默认验证 BAT/PowerShell，Linux 验证 Bash；Windows 如需同时验证 Git Bash，先设置 `BAOSYS_TEST_BASH` 为 `bash.exe` 的完整路径。测试在 `.run/lifecycle-tests/` 内创建带空格的隔离目录，结束后清理。
+生命周期回归需要 PATH 中的 JDK 25、Maven 和 Node；Maven 使用离线模式，先完成一次正常构建以缓存插件。Windows 默认验证 BAT/PowerShell，Linux 验证 Bash；Windows 如需同时验证 Git Bash，先设置 `BAOSYS_TEST_BASH` 为 `bash.exe` 的完整路径。测试在 `.run/lifecycle-tests/` 内创建带空格的隔离目录，结束后清理。
 
 产物：
 
@@ -228,15 +228,15 @@ Manager 前端默认从当前 Origin 和 Vite base 推导登录/退出基址，�
 
 Nginx 模板覆盖 `X-Forwarded-For/Host/Proto/Port`，清除客户端的 `Forwarded`、`X-Forwarded-Prefix` 和 `X-Forwarded-Ssl`。所有 location 继承同一组头；若在某个 location 新增 `proxy_set_header`，需要完整重复这一组，因为 Nginx 不会逐项合并父级配置。模板假设 Nginx 监听端口就是公开端口；存在额外端口映射时，将 `X-Forwarded-Port` 改为真实公开端口。
 
-当前依赖为 **Spring Cloud Gateway 4.3.3**，处理方式如下：
+当前依赖为 **Spring Cloud Gateway 5.1.0**，处理方式如下：
 
 - Service 使用 Spring 的 `ForwardedHeaderFilter` 还原公开请求地址，且只从可信网络接收请求。
-- Web 保留 `server.forward-headers-strategy=none`。设置非空 `GATEWAY_TRUSTED_PROXIES` 后，由 Gateway 自己的 Netty customizer 检查连接源，再还原入站地址；无须另开 Boot 的 `native` 或 `framework`。
-- Web 关闭 Gateway 的 `forwarded` 和 `x-forwarded` 出站生成器，保留 Nginx 已清洗的头供 Service 使用。这样不会重复解析、丢失代理头，也不会把 `StripPrefix` 产生的 `/api` 作为新的上下文前缀。
+- Web 保留 `server.forward-headers-strategy=none`，并开启 `spring.cloud.gateway.server.webflux.httpserver.customizer-enabled=true`。设置非空 `GATEWAY_TRUSTED_PROXIES` 后，由 Gateway 自己的 Netty customizer 检查连接源，再还原入站地址；无须另开 Boot 的 `native` 或 `framework`。
+- Web 关闭 Gateway 的 `forwarded` 过滤器，并启用 `x-forwarded`（同时设置 `prefix-enabled: false` 与 `*-append: false`）：Gateway 5 在关闭 `x-forwarded` 时会注册 `RemoveXForwardedHeadersFilter` 剥离全部 `X-Forwarded-*` 头；启用后则可将 Netty 还原后的单值代理头干净透传给 Service，且不会把 `StripPrefix` 产生的 `/api` 作为 `X-Forwarded-Prefix`。
 
 同机 Nginx 通过 IPv4 loopback 连接 Web 时，可以设置 `GATEWAY_TRUSTED_PROXIES=127\.0\.0\.1`。容器部署填写 Web 实际看到的代理源 IP；多个地址使用明确的正则分支。默认值为空，不使用 `.*`。该配置控制代理头解析，不能代替网络访问边界。
 
-以上按 [Gateway 4.3.3 实现](https://github.com/spring-cloud/spring-cloud-gateway/blob/v4.3.3/spring-cloud-gateway-server/src/main/java/org/springframework/cloud/gateway/config/GatewayAutoConfiguration.java) 核对；升级 Gateway 后重新验证入站 customizer 和出站过滤器的行为。Spring Boot 的通用解析选项见 [3.5 文档](https://docs.spring.io/spring-boot/3.5/how-to/webserver.html#howto.webserver.use-behind-a-proxy-server)，Nginx 头继承规则见 [官方说明](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)。
+以上按 Spring Cloud Gateway 5.1.0 实现核对；升级 Gateway 后重新验证入站 customizer 和出站过滤器的行为。Spring Boot 的通用解析选项见 [Spring Boot 代理配置文档](https://docs.spring.io/spring-boot/how-to/webserver.html#howto.webserver.use-behind-a-proxy-server)，Nginx 头继承规则见 [官方说明](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)。
 
 ### 独立 OAuth 客户端
 
@@ -269,7 +269,7 @@ UserInfo 使用该 OAuth 授权签发的 Access Token。OIDC 登出使用当前�
 
 ### 可重复的真实链路验证
 
-前置条件：JDK 17、Maven 3.9+、Node 22.4+、Docker、已安装的 UI 依赖，以及 Edge（或通过 `PLAYWRIGHT_CHANNEL=chromium` 选择已安装的 Chromium）。在仓库根目录执行：
+前置条件：JDK 25、Maven 3.9+、Node 22.4+、Docker、已安装的 UI 依赖，以及 Edge（或通过 `PLAYWRIGHT_CHANNEL=chromium` 选择已安装的 Chromium）。在仓库根目录执行：
 
 ```sh
 docker pull nginx:1.28-alpine

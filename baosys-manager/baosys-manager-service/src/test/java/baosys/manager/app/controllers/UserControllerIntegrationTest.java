@@ -16,7 +16,7 @@ import com.nimbusds.jwt.SignedJWT;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -185,7 +185,7 @@ class UserControllerIntegrationTest extends PostgreSqlIntegrationTest {
                 body.put("pass", "secure123");
                 body.put("permissions", List.of("MGR"));
                 if (value != null) body.put("defaultSystemType", value);
-                var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
                 mvc.perform(post("/v1/users").header("Authorization", "Bearer " + token)
                     .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)))
                     .andExpect(status().isBadRequest());
@@ -245,7 +245,7 @@ class UserControllerIntegrationTest extends PostgreSqlIntegrationTest {
     @Test
     void passwordUtf8ByteBoundariesReturnBusinessErrorOnCreateAndUpdate() throws Exception {
         String token = adminToken();
-        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
         String name = "pw" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         String valid72Multibyte = "密".repeat(24);
         String valid72Ascii = "a".repeat(72);

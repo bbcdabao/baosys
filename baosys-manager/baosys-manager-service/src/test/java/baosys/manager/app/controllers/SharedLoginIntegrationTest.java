@@ -90,7 +90,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
         body.put("password", "secure123");
         if (target != null) body.put("redirectUrl", target);
         return mvc.perform(post(PREFIX + "/login")
-            .contentType(MediaType.APPLICATION_JSON).content(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(body)))
+            .contentType(MediaType.APPLICATION_JSON).content(tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(body)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data.redirectUrl").value(expected))
             .andExpect(cookie().httpOnly(SharedTokenCookies.ACCESS, true)).andReturn();
     }

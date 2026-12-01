@@ -11,17 +11,17 @@ import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.MethodNotAllowedException;
 import reactor.netty.http.client.PrematureCloseException;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.*;
 
 class ReactiveApiExceptionHandlerTest {
     private final ReactiveApiExceptionHandler handler = new ReactiveApiExceptionHandler(
-        Jackson2ObjectMapperBuilder.json().build());
+        JsonMapper.builder().build());
 
     @Test
     void preservesMethodAllowHeaderAndTrace() {

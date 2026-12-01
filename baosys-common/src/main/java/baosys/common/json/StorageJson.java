@@ -1,7 +1,8 @@
 package baosys.common.json;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Legacy storage JSON contract, deliberately independent of Spring HTTP Jackson customization.
@@ -9,7 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  */
 public final class StorageJson {
     private static final StorageJson INSTANCE = new StorageJson();
-    private final ObjectMapper mapper = new ObjectMapper();
+    private final ObjectMapper mapper = JsonMapper.builder().build();
     private StorageJson() {}
     public static StorageJson legacy() { return INSTANCE; }
     public <T> T read(String json, Class<T> type) throws java.io.IOException {

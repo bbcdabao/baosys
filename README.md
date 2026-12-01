@@ -52,7 +52,7 @@ BaoSys 适合作为个人项目、小团队内部平台、多个后台工具的�
 | `baosys-manager-ui` | Vue 管理端，开发服务器默认 5173 |
 | `examples/notes` | 可选构建（`-Pexamples`）的最小第二子系统样例（API/Service/Web/UI），系统编码 `DEMO` |
 
-技术栈为 Java 17、Spring Boot、Spring Cloud Gateway、MyBatis Plus、PostgreSQL、Flyway，以及 Vue 3、TypeScript、Vite、Pinia、Arco Design。具体版本以 [pom.xml](pom.xml) 和 [package.json](baosys-manager-ui/package.json) 为准。
+技术栈为 Java 25、Spring Boot、Spring Cloud Gateway、MyBatis Plus、PostgreSQL、Flyway，以及 Vue 3、TypeScript、Vite、Pinia、Arco Design。具体版本以 [pom.xml](pom.xml) 和 [package.json](baosys-manager-ui/package.json) 为准。
 
 ## 从这里开始
 
@@ -63,7 +63,7 @@ BaoSys 适合作为个人项目、小团队内部平台、多个后台工具的�
 - [系统设计](docs/system.md)：请求链路、认证权限、接口和数据库。
 - [开发约定](docs/conventions.md)：分层、依赖、接口、数据库与文档维护规则。
 
-首次启动需要 Java 17、PostgreSQL；开发前端还需要 Node.js，版本要求见前端 `package.json`。使用空数据库或新 schema，由 Flyway 初始化结构，并按启动文档准备签名密钥、显式启用管理员初始化。
+首次启动需要 Java 25、PostgreSQL；开发前端还需要 Node.js，版本要求见前端 `package.json`。使用空数据库或新 schema，由 Flyway 初始化结构，并按启动文档准备签名密钥、显式启用管理员初始化。
 
 Manager 的打包访问入口为 `/baosys-manager/`，前端开发入口为 `http://localhost:5173/baosys-manager/`。新增子系统时，从登记系统目录、配置前端基址和 API 前缀开始，再接入共享登录与接口授权。具体配置和步骤见 [启动与部署](docs/development.md)。
 

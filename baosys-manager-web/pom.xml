@@ -34,7 +34,7 @@
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-oauth2-client</artifactId>
+      <artifactId>spring-boot-starter-security-oauth2-client</artifactId>
     </dependency>
     <dependency>
       <groupId>baosys</groupId>
@@ -94,7 +94,7 @@
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+      <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
     </dependency>
     <dependency>
       <groupId>org.springframework.cloud</groupId>
@@ -141,16 +141,20 @@
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webflux-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-test</artifactId>
       <scope>test</scope>
     </dependency>
     <!--
-      启用 Nacos 服务发现时放开此依赖。
-      2025.0.0.0 对应 Spring Boot 3.5.x / Spring Cloud 2025.0.x。
+      启用 Nacos 服务发现时放开此依赖，并选择与 Spring Boot 4.2.x / Spring Cloud 2026.0.x 兼容的 Spring Cloud Alibaba 版本。
     <dependency>
       <groupId>com.alibaba.cloud</groupId>
       <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
-      <version>2025.0.0.0</version>
+      <version>...</version>
     </dependency>
     -->
   </dependencies>

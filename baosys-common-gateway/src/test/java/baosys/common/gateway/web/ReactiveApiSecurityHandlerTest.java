@@ -1,9 +1,7 @@
 package baosys.common.gateway.web;
 
 import baosys.common.web.TraceIds;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.security.access.AccessDeniedException;
@@ -14,11 +12,13 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import java.time.Instant;
 import java.util.*;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ReactiveApiSecurityHandlerTest {
-    private final ObjectMapper mapper = Jackson2ObjectMapperBuilder.json().build();
+    private final ObjectMapper mapper = JsonMapper.builder().build();
 
     private BearerTokenAuthentication principal() {
         List<org.springframework.security.core.GrantedAuthority> authorities = List.of(new SimpleGrantedAuthority("CAT"));
@@ -43,8 +43,8 @@ class ReactiveApiSecurityHandlerTest {
 
     private void assertBody(String body, String code, String trace) throws Exception {
         var json = mapper.readTree(body);
-        assertThat(json.get("code").asText()).isEqualTo(code);
-        assertThat(json.get("traceId").asText()).isEqualTo(trace);
+        assertThat(json.get("code").asString()).isEqualTo(code);
+        assertThat(json.get("traceId").asString()).isEqualTo(trace);
         assertThat(json.hasNonNull("timestamp")).isTrue();
         assertThat(body).doesNotContain("secret");
     }

@@ -10,7 +10,7 @@ import baosys.common.security.jwt.TokenIssuer;
 import baosys.common.security.resource.SharedTokenCookies;
 import baosys.manager.PostgreSqlIntegrationTest;
 import baosys.manager.OAuth2TestClient;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.nimbusds.jwt.SignedJWT;
 import java.time.Instant;
 import java.util.List;
@@ -75,16 +75,16 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
             .param("grant_type", "authorization_code").param("code", code)
             .param("redirect_uri", CALLBACK).param("code_verifier", VERIFIER))
             .andExpect(status().isOk()).andReturn().getResponse();
-        var json = new ObjectMapper().readTree(result.getContentAsString());
-        var id = SignedJWT.parse(json.get("id_token").asText());
+        var json = JsonMapper.builder().build().readTree(result.getContentAsString());
+        var id = SignedJWT.parse(json.get("id_token").asString());
         assertThat(id.getJWTClaimsSet().getSubject()).isEqualTo(accountId.toString());
         assertThat(id.getJWTClaimsSet().getClaims()).doesNotContainKey(JwtConstants.ACCOUNT_ID_CLAIM);
-        var access = SignedJWT.parse(json.get("access_token").asText());
+        var access = SignedJWT.parse(json.get("access_token").asString());
         assertThat(access.getJWTClaimsSet().getClaim(JwtConstants.ACCOUNT_ID_CLAIM)).isEqualTo(accountId.toString());
         assertThat(access.getJWTClaimsSet().getSubject()).isNotEqualTo(loginId.toString());
         assertThat(jdbc.queryForObject("SELECT user_info_id FROM user_login WHERE id=?", Long.class,
             Long.parseLong(access.getJWTClaimsSet().getSubject()))).isEqualTo(accountId);
-        var refreshed = SignedJWT.parse(oauth.refresh(json.get("refresh_token").asText()).accessToken()).getJWTClaimsSet();
+        var refreshed = SignedJWT.parse(oauth.refresh(json.get("refresh_token").asString()).accessToken()).getJWTClaimsSet();
         assertThat(refreshed.getClaim(JwtConstants.ACCOUNT_ID_CLAIM)).isEqualTo(accountId.toString());
         assertThat(refreshed.getSubject()).isEqualTo(access.getJWTClaimsSet().getSubject());
 
@@ -149,7 +149,7 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
         String encodedTarget = UriComponentsBuilder.fromUriString(java.net.URI.create(location).getRawFragment()).build().getQueryParams().getFirst("redirect_url");
         String target = java.net.URLDecoder.decode(encodedTarget, java.nio.charset.StandardCharsets.UTF_8);
         assertThat(target).startsWith("http://localhost:9090/baosys-manager/oauth2/authorize?");
-        var body = new ObjectMapper().writeValueAsString(java.util.Map.of(
+        var body = JsonMapper.builder().build().writeValueAsString(java.util.Map.of(
             "username", "admin", "password", "Admin123!test", "redirectUrl", target));
         var login = mvc.perform(post("/v1/browser-auth/login")
             .header("Origin", "http://localhost:8080").contentType(MediaType.APPLICATION_JSON).content(body))
@@ -166,8 +166,8 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
             .param("grant_type", "authorization_code").param("code", params.getFirst("code"))
             .param("redirect_uri", CALLBACK).param("code_verifier", VERIFIER))
             .andExpect(status().isOk()).andReturn().getResponse();
-        var json = new ObjectMapper().readTree(result.getContentAsString());
-        assertThat(SignedJWT.parse(json.get("id_token").asText()).getJWTClaimsSet().getStringClaim("nonce"))
+        var json = JsonMapper.builder().build().readTree(result.getContentAsString());
+        assertThat(SignedJWT.parse(json.get("id_token").asString()).getJWTClaimsSet().getStringClaim("nonce"))
             .isEqualTo("nonce-value");
         mvc.perform(get("/login").accept(MediaType.TEXT_HTML)).andExpect(status().is3xxRedirection())
             .andExpect(header().string("Location", org.hamcrest.Matchers.startsWith("http://localhost:8080/baosys-manager/#/login?")));
@@ -182,7 +182,7 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
             "http://localhost:9090/baosys-manager/oauth2/authorize#fragment")) {
             mvc.perform(post("/v1/browser-auth/login").header("Origin", "http://localhost:8080")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(new ObjectMapper().writeValueAsString(java.util.Map.of(
+                .content(JsonMapper.builder().build().writeValueAsString(java.util.Map.of(
                     "username", "admin", "password", "Admin123!test", "redirectUrl", target))))
                 .andExpect(status().isBadRequest());
         }
