@@ -4,7 +4,8 @@
 
 - `./api`：统一 `ApiResponse<T>`。
 - `./authCoordinator`：账号版本、Web Locks、跨标签页通知、认证操作排队。
-- `./request`：`createRequests({ csrfPath, authPrefix?, recoverSession })`、`RequestError`。
+- `./request`：`createRequests({ csrfPath, authCsrfPath?, authPrefix?, recoverSession })`、`RequestError`。
+  其中 `csrfPath` 指向本子系统网关的 CSRF 端点，`authCsrfPath` 可选（默认回退 `csrfPath`），非 Manager 子系统应设为 Manager 网关的 `/api/baosys-manager/csrf`，避免刷新令牌时误用业务网关的 CSRF Cookie。
 - `./layout`：`AppSpaLayout`、`Sidebar`、`Header`、`Breadcrumb` 及其配置类型。
 - `./pages`：`AuthorizedSystems` 当前用户已授权子系统及权限页面。
 - `./preferences`：公共主题、全屏偏好及安全存储工具。

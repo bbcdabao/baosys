@@ -8,6 +8,7 @@ export const useSystemCatalog = () => {
   const { locale } = useI18n()
   const auth = useAuthStore()
   const systems = computed(() => auth.systems)
+  const systemTypes = computed(() => systems.value.map((system) => system.systemType))
   const label = (names: SystemDefinition['name'] | undefined, fallback: string): string =>
     names?.[locale.value] || fallback
   const systemOptions = computed(() =>
@@ -24,13 +25,14 @@ export const useSystemCatalog = () => {
       (permission) => ({ code: permission.code, label: label(permission.name, permission.code) })
     )
   const permissionLabel = (code: string): string => {
-    if (/^[A-Z]+$/.test(code)) {
-      return systemLabel(code)
+    const system = systems.value.find((item) => item.systemType === code)
+    if (system) {
+      return label(system.name, code)
     }
     const permission = systems.value
       .flatMap((system) => system.permissions)
       .find((permission) => permission.code === code)
     return permission ? label(permission.name, code) : code
   }
-  return { systemOptions, systemLabel, permissionOptionsFor, permissionLabel }
+  return { systemTypes, systemOptions, systemLabel, permissionOptionsFor, permissionLabel }
 }

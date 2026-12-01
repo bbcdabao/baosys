@@ -10,7 +10,15 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import java.time.Clock;
 import baosys.manager.infra.database.mapper.UserLoginMapper;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.core.endpoint.PkceParameterNames;
 import org.springframework.security.oauth2.server.authorization.*;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationContext;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationException;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.oauth2.server.authorization.token.*;
@@ -18,6 +26,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
+import org.springframework.util.StringUtils;
 
 /**
  * 配置标准 OAuth2/OIDC 端点、账户认证和平台访问令牌声明。
@@ -46,7 +55,25 @@ public class AuthorizationServerConfiguration {
         var server = OAuth2AuthorizationServerConfigurer.authorizationServer();
         return http
             .securityMatcher(server.getEndpointsMatcher())
-            .with(server, config -> config.oidc(Customizer.withDefaults()))
+            .with(server, config ->
+                config
+                    .authorizationEndpoint(endpoint ->
+                        endpoint.authenticationProviders(providers ->
+                            providers.forEach(provider -> {
+                                if (
+                                    provider instanceof
+                                    OAuth2AuthorizationCodeRequestAuthenticationProvider codeProvider
+                                ) {
+                                    codeProvider.setAuthenticationValidator(
+                                        new OAuth2AuthorizationCodeRequestAuthenticationValidator()
+                                            .andThen(AuthorizationServerConfiguration::requireOAuth21Pkce)
+                                    );
+                                }
+                            })
+                        )
+                    )
+                    .oidc(Customizer.withDefaults())
+            )
             .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
             .exceptionHandling(errors ->
                 errors.defaultAuthenticationEntryPointFor(
@@ -117,5 +144,28 @@ public class AuthorizationServerConfiguration {
             new AccountTokenGenerator(issuer, subjects, clock),
             new JwtGenerator(encoder)
         );
+    }
+
+    /**
+     * OAuth 2.1 强制要求所有授权码客户端携带 PKCE（S256），不依赖单个客户端配置遗漏。
+     */
+    private static void requireOAuth21Pkce(OAuth2AuthorizationCodeRequestAuthenticationContext context) {
+        OAuth2AuthorizationCodeRequestAuthenticationToken request = context.getAuthentication();
+        Object challenge = request.getAdditionalParameters().get(PkceParameterNames.CODE_CHALLENGE);
+        Object method = request.getAdditionalParameters().get(PkceParameterNames.CODE_CHALLENGE_METHOD);
+        if (
+            !(challenge instanceof String value) ||
+            !StringUtils.hasText(value) ||
+            !"S256".equals(method)
+        ) {
+            throw new OAuth2AuthorizationCodeRequestAuthenticationException(
+                new OAuth2Error(
+                    OAuth2ErrorCodes.INVALID_REQUEST,
+                    "OAuth 2.1 requires PKCE with S256 code_challenge_method",
+                    null
+                ),
+                request
+            );
+        }
     }
 }

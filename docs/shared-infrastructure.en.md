@@ -2,8 +2,8 @@
 
 [中文](shared-infrastructure.md)
 
-Base utilities, logging and operations resources live in `baosys-common`. WebFlux, SPA hosting and gateway security live in `baosys-common-gateway`; MVC and resource-server security live in `baosys-common-resource`. HTTP models remain in `baosys-common-api`; security-core and password remain separate.
-Frontend implementations live in `baosys-common-ui`, consumed by Manager UI as the local npm package `@baosys/common-ui`.
+Base utilities, password encoding, logging and operations resources live in `baosys-common`. WebFlux, SPA hosting and gateway security live in `baosys-common-gateway`; MVC and resource-server security live in `baosys-common-resource`. HTTP models remain in `baosys-common-api`; `baosys-common-security-core` remains separate.
+Frontend implementations live in `baosys-common-ui`, consumed by Manager UI and the minimal second-subsystem example `examples/notes/notes-ui` as the local npm package `@baosys/common-ui`.
 
 ## Stable account identity
 
@@ -20,7 +20,7 @@ public ApiResponse<Void> create(@AuthenticationPrincipal Jwt jwt, @Valid @Reques
 }
 ```
 
-The complete [executable ownership example](../baosys-manager/baosys-manager-service/src/test/java/baosys/example/AccountOwnedRecordController.java) writes to its own table and filters reads by the same account ID, without querying Manager's account or session tables. The [identity integration test](../baosys-manager/baosys-manager-service/src/test/java/baosys/manager/app/controllers/AccountIdentityIntegrationTest.java) uses real PostgreSQL and signed tokens to verify writes, reads after signing in again, account isolation, and legacy-token refresh. The example is imported only by tests and is excluded from production JARs; T09 delivers the complete second subsystem. Applications still configure operation permissions as needed.
+The complete [executable ownership example](../baosys-manager/baosys-manager-service/src/test/java/baosys/example/AccountOwnedRecordController.java) writes to its own table and filters reads by the same account ID, without querying Manager's account or session tables. The [identity integration test](../baosys-manager/baosys-manager-service/src/test/java/baosys/manager/app/controllers/AccountIdentityIntegrationTest.java) uses real PostgreSQL and signed tokens to verify writes, reads after signing in again, account isolation, and legacy-token refresh. The test-only example is excluded from production JARs; for the runnable minimal second subsystem, see [examples/notes/](../examples/notes/README.md) (built optionally via `-Pexamples`). Applications still configure operation permissions as needed.
 
 A missing or invalid `account_id` raises `InvalidBearerTokenException`. Shared error handling returns HTTP 401, `UNAUTHORIZED`, and a `WWW-Authenticate: Bearer ... error="invalid_token"` challenge whose description requests refresh or sign-in. The helper never falls back to `sub`. `JwtVerification` does not globally require the new claim, so existing Manager endpoints remain compatible with legacy tokens. `/users/me`, auditing operations, and session management continue resolving accounts through login records and checking revocation. Offline JWT consumers do not gain immediate revocation checks.
 
@@ -55,7 +55,7 @@ response unwrapping and `RequestError` conversion. Applications use `ApiResponse
 
 The internal authentication channel preserves Axios HTTP errors for refresh decisions, with normalization at the application boundary. `AccountChangedError`, `LoginExpiredError` and existing `RequestError` instances pass through unchanged, preserving their meaning and avoiding repeated wrapping.
 
-Applications provide `csrfPath` and `recoverSession`: Manager uses browser-auth refresh.
+Applications provide `csrfPath` (and optionally `authCsrfPath`, defaulting to `csrfPath`) and `recoverSession`: Manager shares one gateway for business and refresh calls, while other subsystems point `csrfPath` to their own gateway and `authCsrfPath` to Manager's `/api/baosys-manager/csrf` for `/browser-auth/refresh`.
 Manager's `authPrefix` excludes authentication endpoints from automatic retries. Login/logout use a separate request channel,
 with CSRF protection and coordinated authentication operations. Credentials are never stored in browser storage.
 
@@ -63,18 +63,19 @@ with CSRF protection and coordinated authentication operations. Credentials are 
 
 Manager's store distinguishes checking, ready, recoverable error and confirmed expiry, publishing the user and catalog as one in-memory snapshot. An old snapshot is display-only during rechecks or failures. The protected layout uses `PageState` for retry and mounts business pages only after confirming identity and route permissions. The two management lists use `useLatestRequest` to ignore out-of-order and disposed responses. See the [frontend conventions](frontend-conventions.md#认证-store-与角色边界) for integration details.
 
-The package exports TypeScript sources and has no publishing step. Each UI's `.npmrc` sets `install-links=true`,
+The package exports TypeScript sources and has no publishing step. Each consuming UI's `.npmrc` sets `install-links=true`,
 so the local package is packed into that UI's `node_modules`; the application supplies Axios.
-After editing the common package, run `npm ci` in Manager UI to refresh installed copies.
+After editing the common package, run `npm ci` in each consuming UI (`baosys-manager-ui`, `examples/notes/notes-ui`) to refresh installed copies.
 Update the corresponding lockfiles when changing dependencies; do not edit them manually.
 Vite explicitly prebundles the shared entries and automatically imported Arco style entries, preventing dependency optimization from reloading a live session when a lazy page is first visited. Browser tests run serially within each application and must also pass with a cold cache rather than relying on reruns.
 
 ## Build
 
-The root POM manages Node `v22.4.0`, npm `10.8.1`, frontend-maven-plugin `1.15.1` and its executions.
-Manager Web supplies `ui.path` and activates the plugin. It runs `npm ci --no-audit --no-fund` followed by `npm run build`.
+The root POM manages Node `v22.4.0`, npm `10.8.1`, `frontend-maven-plugin 1.15.1` and its executions, aligned with frontend `engines.node` (`>=22.4.0`) and CI.
+Manager Web (and `examples/notes/notes-web` under `-Pexamples`) supplies `ui.path` and activates the plugin. It runs `npm ci --no-audit --no-fund` followed by `npm run build`.
 UI/npm modules are outside the Maven reactor; preserve their relative repository layout.
 `-Dskip.frontend=true` skips frontend installation/build and should not be used for release builds.
+Backend modules using Mockito bind `byte-buddy-agent` portably via `maven-dependency-plugin:properties` managed by the root POM, without hard-coded local cache paths.
 
 The root POM provides application artifact collection through `pluginManagement`. Runnable applications opt in under `build/plugins`, alongside their Spring Boot packaging plugin; libraries do not enable it:
 
@@ -111,17 +112,11 @@ Its mapper is configured once, never exposed or mutated, and shared safely acros
 
 Storage intentionally retains the old `new ObjectMapper()` behavior: field names, annotations, enums, nulls, numbers and dates.
 Unknown fields still fail. HTTP modules and naming strategies are not inherited. UTF-8 conversion and non-JSON formats such as Properties remain unchanged.
-The platform includes no business storage service and performs no data migration.
-
-`StorageJsonCompatibilityTest` uses frozen legacy-format examples for probe results, master nodes, robot groups, system/Redis configuration,
-missing fields, generic lists, UTF-8, unknown fields, enum errors and concurrent access.
-It checks that old data is readable, new output is readable by the old mapper, and output remains identical.
-These are contract samples, not production data exports. Future format changes require versioning, migration and anonymized historical fixtures.
+The current repository includes no business storage service consuming `StorageJson.legacy()` and performs no data migration, so no business storage compatibility test suite is pre-packaged. Future consumers or format changes must introduce versioning, migration, and compatibility/concurrency tests backed by anonymized historical fixtures.
 
 ## Verification
 
-Run `mvn verify -Pintegration-tests` at the root for frontend install/build, default backend tests, Manager gateway tests and PostgreSQL integration tests.
+Run `mvn verify -Pintegration-tests` at the root for frontend install/build, default backend tests, Manager gateway tests and PostgreSQL integration tests, and run `node scripts/check-dependency-isolation.cjs --examples` to verify runtime dependency boundaries.
 Docker is required for database tests; local HTTP tests need loopback ports.
-Run `npm run test:browser` in Manager UI.
-Browser tests default to Edge and support `PLAYWRIGHT_CHANNEL`.
-Coverage includes custom SPA resources and route exclusions, storage compatibility, shared logging/operations imports and management endpoint authorization.
+Run `npm run test:browser` in Manager UI for the mocked-API browser suite; tests default to Edge locally and Chromium in CI, overridable via `PLAYWRIGHT_CHANNEL`. For real packaged Nginx TLS single-system and dual-system E2E verification, see [Setup and deployment](development.en.md#reproducible-integration-test).
+Backend tests cover custom SPA resources and route exclusions, shared logging/operations imports, and management endpoint authorization.

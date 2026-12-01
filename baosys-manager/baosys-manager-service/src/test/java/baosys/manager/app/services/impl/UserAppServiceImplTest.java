@@ -242,6 +242,89 @@ class UserAppServiceImplTest {
     }
 
     @Test
+    void shouldEnforcePasswordUtf8ByteBoundariesWithRealBcryptOnCreateUpdateAndAdminBootstrap() {
+        var bcrypt = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4);
+        var realService = new UserAppServiceImpl(
+            userMapper,
+            loginMapper,
+            auditMapper,
+            bcrypt,
+            baosys.manager.app.config.CatalogFixture.load(),
+            transactions
+        );
+        UserInfoEntity existing = user("MGR", "MGR:user:list");
+        when(userMapper.findByIdForUpdate(1001L)).thenReturn(Optional.of(existing));
+        when(userMapper.insert(any(UserInfoEntity.class))).thenAnswer(invocation -> {
+            invocation.<UserInfoEntity>getArgument(0).setId(2002L);
+            return 1;
+        });
+
+        for (String validPassword : java.util.List.of("a".repeat(72), "密".repeat(24))) {
+            realService.create(
+                new UserCreateRequest("validuser", validPassword, Set.of("MGR"), true, "MGR"),
+                9001L
+            );
+            realService.update(
+                new UserUpdateRequest(1001L, "test-user", validPassword, Set.of("MGR"), true, "MGR"),
+                9001L
+            );
+            assertThat(bcrypt.matches(validPassword, existing.getUserPass())).isTrue();
+            assertThat(bcrypt.matches("x" + validPassword.substring(1), existing.getUserPass())).isFalse();
+            assertThat(bcrypt.matches("z".repeat(73), existing.getUserPass())).isFalse();
+        }
+        assertThatThrownBy(() -> bcrypt.encode("a".repeat(73)))
+            .isInstanceOf(IllegalArgumentException.class);
+
+        for (String invalidPassword : java.util.List.of(
+            "1234567",
+            "a".repeat(73),
+            "密".repeat(25),
+            "a".repeat(71) + "é"
+        )) {
+            assertThatThrownBy(() ->
+                realService.create(
+                    new UserCreateRequest("baduser", invalidPassword, Set.of("MGR"), true, "MGR"),
+                    9001L
+                )
+            )
+                .as("create password bytes=%d", invalidPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo("USER_400_003"))
+                .hasMessageContaining("72 个 UTF-8 字节");
+
+            assertThatThrownBy(() ->
+                realService.update(
+                    new UserUpdateRequest(1001L, "test-user", invalidPassword, Set.of("MGR"), true, "MGR"),
+                    9001L
+                )
+            )
+                .as("update password bytes=%d", invalidPassword.getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).getCode()).isEqualTo("USER_400_003"))
+                .hasMessageContaining("72 个 UTF-8 字节");
+        }
+
+        var props = new baosys.manager.app.config.AuthProperties();
+        props.setDefaultAdminUsername("bootadmin");
+        var initializer = new baosys.manager.app.config.DefaultAdminInitializer(
+            userMapper,
+            auditMapper,
+            bcrypt,
+            props,
+            baosys.manager.app.config.CatalogFixture.load()
+        );
+        for (String tooLongAdmin : java.util.List.of("A".repeat(73), "密".repeat(25))) {
+            props.setDefaultAdminPassword(tooLongAdmin);
+            assertThatThrownBy(() -> initializer.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("72 UTF-8 bytes");
+        }
+        props.setDefaultAdminPassword("密".repeat(24));
+        when(userMapper.existsByUserName("bootadmin")).thenReturn(false);
+        initializer.run(null);
+    }
+
+    @Test
     void shouldDeleteSessionsAndRetainDeletionAudit() {
         UserInfoEntity user = user("MGR", "MGR:user:list");
         when(userMapper.findByIdForUpdate(1001L)).thenReturn(Optional.of(user));

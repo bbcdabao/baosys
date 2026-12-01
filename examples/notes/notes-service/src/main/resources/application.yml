@@ -1,0 +1,36 @@
+server:
+  forward-headers-strategy: ${NOTES_FORWARD_HEADERS_STRATEGY:none}
+  port: ${NOTES_PORT:9091}
+  servlet:
+    context-path: ${NOTES_CONTEXT_PATH:/baosys-notes}
+spring:
+  application:
+    name: baosys-notes
+  config:
+    import:
+      - classpath:baosys/operations.yml
+  security:
+    resource:
+      permit-all-paths:
+        - /actuator/health/**
+        - /actuator/info
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER:http://localhost:9090/baosys-manager}
+          jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:9090/baosys-manager/oauth2/jwks}
+          jws-algorithms: [RS256]
+          audiences: [def]
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/app_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres123456}
+    hikari:
+      schema: ${NOTES_DB_SCHEMA:notes}
+  flyway:
+    enabled: true
+    create-schemas: true
+    default-schema: ${NOTES_DB_SCHEMA:notes}
+    schemas: ${NOTES_DB_SCHEMA:notes}
+    locations: classpath:db/migration
+    table: flyway_schema_history_notes

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>baosys</groupId>
+    <artifactId>baosys</artifactId>
+    <version>1.0.0</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>baosys-notes-parent</artifactId>
+  <packaging>pom</packaging>
+
+  <name>BaoSys Notes Example</name>
+  <description>Minimal second subsystem example (DEMO) reusing BaoSys shared infrastructure</description>
+
+  <modules>
+    <module>notes-api</module>
+    <module>notes-service</module>
+    <module>notes-web</module>
+  </modules>
+</project>

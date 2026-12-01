@@ -13,6 +13,10 @@
 
   <artifactId>baosys-common-resource</artifactId>
 
+  <properties>
+    <baosys.test.argLine>"-javaagent:${net.bytebuddy:byte-buddy-agent:jar}"</baosys.test.argLine>
+  </properties>
+
   <dependencies>
     <dependency>
       <groupId>baosys</groupId>
@@ -137,4 +141,13 @@
       <artifactId>baosys-common-api</artifactId>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
 </project>

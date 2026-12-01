@@ -7,14 +7,14 @@ import java.util.regex.Pattern;
 import org.springframework.lang.NonNull;
 
 /**
- * 权限命名约定（不做格式校验）：大写字母系统缩写（MGR），或带系统前缀的接口权限（MGR:user:list）
- * （1）系统权限：仅由大写字母组成
- * （2）接口权限：系统权限 + 冒号 + 接口标识符
- * 提供系统权限提取、去重和排序；命名规范由开发维护。
+ * 权限命名约定：大写字母开头的系统编码（如 MGR、CRM2、ERP_V2），或带系统前缀的接口权限（如 MGR:user:list）。
+ * （1）系统权限：匹配 {@code [A-Z][A-Z0-9_]*}
+ * （2）接口权限：系统权限 + 冒号 + 分段标识符
+ * 提供系统权限提取、去重和排序；目录合法性由 Manager 启动时统一校验。
  */
 public final class PermissionSet {
 
-    private static final Pattern SYSTEM_CODE_PATTERN = Pattern.compile("[A-Z]+");
+    private static final Pattern SYSTEM_CODE_PATTERN = Pattern.compile("[A-Z][A-Z0-9_]*");
 
     private PermissionSet() {}
 

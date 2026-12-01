@@ -8,12 +8,12 @@
 
 ## 环境与构建
 
-需要 JDK 17、Maven 3.9+、Node.js 20.19+ 和 PostgreSQL 17。数据库集成测试需要 Docker。
+需要 JDK 17、Maven 3.9+、Node.js 22.4+（仓库锁定 `v22.4.0` / npm `10.8.1`，以匹配锁定的 `vue-i18n` 与根 POM）和 PostgreSQL 17。数据库集成测试与端到端代理测试需要 Docker。
 
 ```powershell
 docker run --name baosys-postgres -e POSTGRES_DB=app_db -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres123456 -p 5432:5432 -d postgres:17-alpine
 mvn install -DskipTests "-Dskip.frontend=true"
-npm --prefix baosys-manager-ui install
+npm --prefix baosys-manager-ui ci
 ```
 
 已有 PostgreSQL 时直接创建 `app_db` 并配置连接参数，无需启动容器。Windows 若阻止 `npm.ps1`，用 `npm.cmd` 替代。
@@ -107,19 +107,27 @@ npm --prefix baosys-manager-ui run dev
 ## 测试与打包
 
 ```powershell
-# 默认测试不含 *IntegrationTest，不需要 Docker
+# 默认单元测试（不含 *IntegrationTest，不需要 Docker；含 Mockito 的模块自动可移植挂载 byte-buddy-agent）
 mvn test "-Dskip.frontend=true"
-# 完整后端测试：Manager 数据库测试使用 Testcontainers 独立数据库
+# 完整核心后端测试：单元 + 网关 + Testcontainers PostgreSQL 集成测试
 mvn -Pintegration-tests verify "-Dskip.frontend=true"
-# 前端类型检查和生产构建
+# 跨平台运行时依赖边界检查（加 --examples 同时检查 examples/notes 三模块）
+node scripts/check-dependency-isolation.cjs --examples
+# 前端类型检查和生产构建（格式检查按变更文件范围执行，不改写无关文件）
 npm --prefix baosys-manager-ui run build
-# 登录回跳、默认系统表单、兜底页及同源双标签页认证测试（默认本机 Edge，HTTP 接口使用测试替身）
+# 模拟 API 浏览器行为测试：登录回跳、默认系统表单、兜底页及同源双标签页认证
+# 本地默认 Edge，CI 默认 Chromium，可通过 PLAYWRIGHT_CHANNEL 覆盖
 npm --prefix baosys-manager-ui run test:browser
-# 包含前端的完整打包；verify 同时复制应用 Jar 到 out
+# 包含前端的完整打包（核心模块）；加 -Pexamples 同时打包最小第二子系统；verify 同时复制应用 Jar 到 out
 mvn clean verify
 # 构建/启动生命周期回归：临时应用、测试密钥，不连接数据库
 node --test scripts/tests/lifecycle.test.cjs
 ```
+
+仓内 GitHub Actions 流水线见 [ci.yml](../.github/workflows/ci.yml)，固定使用 Temurin JDK 17、Node `22.4.0` 与 Playwright Chromium，并按成本分层：
+
+- PR 必跑：核心后端及 `examples/notes` 单元与 PostgreSQL 集成测试、跨平台依赖隔离检查、`lifecycle.test.cjs`、Manager UI 与 Notes UI 的 `npm ci`/构建以及模拟 API 浏览器回归（不以 `mvn test` 替代完整验证）。
+- `main` 分支推送、tag 及手动 `workflow_dispatch`（或带 `run-e2e` 标签的 PR）：执行包含前端在内的完整打包（`mvn -B -Pexamples verify -DskipTests`），再运行真实 Nginx TLS 单系统与双系统端到端烟测（`proxy.test.cjs` 与 `dual-system.test.cjs`）。
 
 生命周期回归需要 PATH 中的 JDK 17、Maven 和 Node；Maven 使用离线模式，先完成一次正常构建以缓存插件。Windows 默认验证 BAT/PowerShell，Linux 验证 Bash；Windows 如需同时验证 Git Bash，先设置 `BAOSYS_TEST_BASH` 为 `bash.exe` 的完整路径。测试在 `.run/lifecycle-tests/` 内创建带空格的隔离目录，结束后清理。
 
@@ -128,7 +136,7 @@ node --test scripts/tests/lifecycle.test.cjs
 - `baosys-manager/baosys-manager-service/target/baosys-manager.jar`
 - `baosys-manager-web/target/baosys-manager-web.jar`
 
-部署时分别运行 `java -jar <应用Jar路径>`，Web Jar 已包含前端资源，无需 Vite。本地打包运行时把 `MANAGER_PUBLIC_ORIGIN` 改回 `http://localhost:8080`；正式环境设为浏览器实际 HTTPS Origin。当前共享登录 Cookie 仍为 HttpOnly、SameSite=Lax，且实现未设置 `Secure`；正式 HTTPS 部署接入前需要在共享 Cookie 实现中增加可配置的 `Secure` 属性，并由实际部署配置启用。两个进程配置相同 issuer 和可访问的 JWKS 地址；容器中将数据库、Service 和 JWKS 地址改为实际网络地址。
+部署时分别运行 `java -jar <应用Jar路径>`，Web Jar 已包含前端资源，无需 Vite。本地打包运行时把 `MANAGER_PUBLIC_ORIGIN` 改回 `http://localhost:8080`；正式环境设为浏览器实际 HTTPS Origin。当前共享登录 Cookie 为 HttpOnly、SameSite=Lax 且未设置 `Secure`（本项目当前定位为测试节点，演进计划 T04 已按确认保持跳过；若未来接入正式 HTTPS 生产部署，须补充可配置的 `Secure` 属性并在生产配置启用）。两个进程配置相同 issuer 和可访问的 JWKS 地址；容器中将数据库、Service 和 JWKS 地址改为实际网络地址。
 
 首次部署只执行 V1；部署后结构变更新增 V2 及后续迁移，不再改已执行的 V1。
 
@@ -163,7 +171,7 @@ V1 创建 `cleanup_inactive_user_login_sessions()`，但不自动安排执行。
 
 本地数据库容器用 `docker stop baosys-postgres` 停止、`docker start baosys-postgres` 恢复。
 
-浏览器测试默认使用已安装的 Edge；其他环境可设置 `PLAYWRIGHT_CHANNEL=chromium` 并在 UI 目录执行 `npx playwright install chromium`。测试在本机 5178 端口启动独立 Vite 服务，覆盖真实 Cookie、Web Locks、跨标签页通知和自动重试；不替代后端 PostgreSQL 集成测试。生产协调依赖同源和浏览器能力，无 Web Locks/可用存储时降级为单页协调。
+浏览器测试在本机默认使用已安装的 Edge，CI 环境默认使用 Chromium；其他环境可设置 `PLAYWRIGHT_CHANNEL=chromium` 并在 UI 目录执行 `npx playwright install chromium`。测试在本机 5178 端口启动独立 Vite 服务，覆盖真实 Cookie、Web Locks、跨标签页通知和自动重试；该套件使用模拟 API，不替代后端 PostgreSQL 集成测试或真实 Nginx/双系统端到端烟测。生产协调依赖同源和浏览器能力，无 Web Locks/可用存储时降级为单页协调。
 
 生产导航回归另在 `.run/manager-navigation/` 构建默认与显式 Manager 地址两份产物，通过浏览器请求拦截将默认产物加载到两个测试域名，验证 Hash 登录回跳、连续退出和嵌套返回地址。它使用真实前端产物与模拟 API，不验证真实 TLS、Nginx 或后端登录链路。
 
@@ -253,7 +261,7 @@ spring:
             require-authorization-consent: false
 ```
 
-客户端从公开 Discovery 读取协议端点，使用 `state`、PKCE S256 和 OIDC `nonce` 发起授权，服务端使用自己的密钥兑换 code。密钥摘要遵循 Spring 的 `{bcrypt}…` 等编码格式，是否需要同意页由接入约定决定。这里没有开启动态客户端注册，也不要求 Web 启用 OAuth 登录。
+客户端从公开 Discovery 读取协议端点，使用 `state`、PKCE S256 和 OIDC `nonce` 发起授权，服务端使用自己的密钥兑换 code。认证中心全局强制所有授权码请求携带 PKCE `S256`（拒绝无 PKCE 或 `plain` 方式）。密钥摘要遵循 Spring 的 `{bcrypt}…` 等编码格式，是否需要同意页由接入约定决定。这里没有开启动态客户端注册，也不要求内部 Web 网关启用 OAuth 登录。若某个业务网关显式启用 `baosys.browser-oauth2.enabled=true`，该网关发起授权时自动附加 PKCE `S256`，且资源服务器鉴权仅读取显式 `Authorization` 头与自身 OAuth2 WebSession，不再回退读取共享 `BAOSYS_ACCESS_TOKEN` Cookie，与内部默认共享 Cookie 模式严格互斥。
 
 未登录时，授权端点跳到同一公开来源的 Vue 登录页；登录完成返回授权端点，再由授权服务器校验注册的 `redirect_uri` 并跳往第三方域名。共享登录接口本身仍拒绝异主机返回地址；它只额外允许返回本平台的精确授权端点。异域 OAuth 回调不依赖跨域 Cookie。
 
@@ -261,38 +269,42 @@ UserInfo 使用该 OAuth 授权签发的 Access Token。OIDC 登出使用当前�
 
 ### 可重复的真实链路验证
 
-前置条件：JDK 17、Maven、Node、Docker、已安装的 UI 依赖，以及 Edge（或通过 `PLAYWRIGHT_CHANNEL` 选择已安装的 Chromium）。在仓库根目录执行：
+前置条件：JDK 17、Maven 3.9+、Node 22.4+、Docker、已安装的 UI 依赖，以及 Edge（或通过 `PLAYWRIGHT_CHANNEL=chromium` 选择已安装的 Chromium）。在仓库根目录执行：
 
 ```sh
 docker pull nginx:1.28-alpine
 docker pull postgres:17-alpine
+# 1. 单系统反代 + TLS + OAuth 2.1/OIDC 端到端烟测
 mvn -pl baosys-manager/baosys-manager-service,baosys-manager-web -am package -DskipTests
 node --test scripts/tests/proxy.test.cjs
+# 2. 双系统（Manager + DEMO Notes、双网关 CSRF、同源多标签并发刷新/换号/登出）端到端烟测
+mvn -Pexamples verify -DskipTests
+node --test scripts/tests/dual-system.test.cjs
 ```
 
-[测试脚本](../scripts/tests/proxy.test.cjs) 启动独立 PostgreSQL、真实 Nginx TLS、打包后的 Service/Web 和浏览器；使用临时签名密钥、自签证书与两个 `.test` 域名，不改系统 hosts 或全局证书信任。它直接加载上述 Nginx 模板，只替换测试上游端口。日志与临时文件在 `.run/proxy-tests/`，退出时清理本次创建的容器和进程。
+[单系统代理脚本](../scripts/tests/proxy.test.cjs) 与 [双系统端到端脚本](../scripts/tests/dual-system.test.cjs) 均启动隔离 PostgreSQL 17、真实 Nginx 1.28 TLS、实际打包产物和浏览器；使用临时签名密钥、自签证书与 `.test` 域名，不改系统 hosts 或全局证书信任。日志与临时文件分别位于 `.run/proxy-tests/` 和 `.run/dual-system-tests/`，退出时清理本次创建的容器和进程。
 
 [Gateway 代理头回归](../baosys-manager-web/src/test/java/baosys/managerweb/security/GatewayForwardingIntegrationTest.java) 使用真实 Netty 连接，分别检查入站 HTTPS 主机/端口与客户端地址还原、下游头保持单值且不附加 `/api` 前缀，以及无代理头时本地 HTTP 行为。
 
-脚本还将 `tests/request-harness.html` 单独构建到临时目录，由测试 Nginx 托管，调用真实新增账户 API 制造重名冲突，核对前端 `RequestError` 与后端 409 响应中的业务码和 traceId 一致。此测试页面不会打入正常 `dist/` 或 Web 包。
+代理脚本还将 `tests/request-harness.html` 单独构建到临时目录，由测试 Nginx 托管，调用真实新增账户 API 制造重名冲突，核对前端 `RequestError` 与后端 409 响应中的业务码和 traceId 一致。此测试页面不会打入正常 `dist/` 或 Web 包。
 
 OAuth 浏览器用例失败时输出当前地址、页面 JavaScript 异常及正文，并在本次临时目录保留 `oauth-failure.zip`，可用 Playwright trace viewer 排查；测试不自动重试失败用例。
 
-覆盖公开 Discovery/JWKS、伪造代理头、普通共享登录/退出、授权码与刷新、异域回调、UserInfo、OIDC 登出以及共享登录返回地址约束。HTTPS Cookie 的显式 Secure 配置由演进计划 T04 单独完成；此测试不将代理路由通过等同于 Cookie 属性验收。
+以上脚本覆盖公开 Discovery/JWKS、伪造代理头、普通共享登录/退出、PKCE S256 授权码与刷新、异域回调、UserInfo、OIDC 登出、共享登录返回地址约束，以及 Manager + `DEMO` Notes 的真实双系统入口/操作权限、稳定 `account_id`、双网关 CSRF 隔离、同源多标签并发刷新与统一退出。HTTPS Cookie 的显式 `Secure` 属性（演进计划 T04）当前按测试节点定位保持跳过；上述测试不将代理路由通过等同于 Cookie `Secure` 属性验收。
 
 ### 子系统接入
 
 其他子系统需要自己的 Vite base、Router base 和静态宿主前缀，并在构建时设置
 `VITE_MANAGER_UI_BASE_URL=https://example.com/baosys-manager/`。
-网关 CSRF 开关为 `spring.security.gateway.csrf-enabled`，默认 `false`；Manager Web 均可通过环境变量 `CSRF_ENABLED=true` 开启。关闭时不校验 CSRF、不设置 CSRF Cookie，令牌端点返回 `{"enabled":false}`，前端跳过 CSRF 请求头。开启后使用原有令牌校验和 Bearer 豁免规则。
+网关 CSRF 开关为 `spring.security.gateway.csrf-enabled`，默认 `false`；各业务网关可通过环境变量 `CSRF_ENABLED=true` 开启。关闭时不校验 CSRF、不设置 CSRF Cookie，令牌端点返回 `{"enabled":false}`，前端跳过 CSRF 请求头。开启后使用原有令牌校验和 Bearer 豁免规则。
 
 网关必须配置 `spring.security.gateway.csrf-path=/api/baosys-xxxx/csrf` 和独立的
-`spring.security.gateway.csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`，前端请求相同 CSRF 地址。
-公共安全模块自动放行此精确路径，控制器在网关本地处理。CSRF Cookie 为 HttpOnly、Path=/，
+`spring.security.gateway.csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`；前端调用 `createRequests` 时将业务写请求的 `csrfPath` 指向自身网关，并将 `authCsrfPath` 指向 Manager 网关的 `/api/baosys-manager/csrf`（用于 `/browser-auth/refresh`）。
+公共安全模块自动放行各网关自身的精确 CSRF 路径，控制器在网关本地处理。CSRF Cookie 为 HttpOnly、Path=/，
 各网关名称不同；认证 Cookie 的共享范围与刷新 Cookie 路径保持不变。
 
-本地跨端口仅共享 Cookie，不共享 localStorage、BroadcastChannel 或 Web Locks；不能视为跨端口刷新协调。
-当前平台底座仅包含 Manager；仓内已有单 Manager 的真实 Nginx/TLS 回归。新接入子系统的双系统切换账户、退出、并发刷新及实际部署网络仍需另行验收。
+本地跨端口仅共享 Cookie，不共享 localStorage、BroadcastChannel 或 Web Locks；不能视为跨端口刷新协调，也不提供跨端口协调桥。
+仓内提供可完整运行的最小第二子系统样例 [examples/notes/](../examples/notes/README.md)（系统编码 `DEMO`，仅在 `-Pexamples` 下参与构建，不进入默认生产目录与默认启动组），可直接参考其 API、Service、Web、UI、Nginx 双系统路由模板与真实双系统回归脚本。实际业务子系统接入生产网络时，仍需按目标域名、代理与权限目录完成最终环境验收。
 
 
 公共 SPA、前端请求包、Logback 片段、构建和运维基线及 存储 JSON 序列化兼容性见 [公共基础设施](shared-infrastructure.md)。

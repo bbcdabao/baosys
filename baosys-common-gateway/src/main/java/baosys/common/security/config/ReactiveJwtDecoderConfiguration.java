@@ -1,5 +1,6 @@
 package baosys.common.security.config;
 
+import baosys.common.security.jwt.JwtConstants;
 import baosys.common.security.jwt.JwtKeyLoader;
 import baosys.common.security.jwt.JwtVerification;
 import io.netty.channel.ChannelOption;
@@ -60,6 +61,15 @@ public class ReactiveJwtDecoderConfiguration {
 
         if (!List.of("RS256").equals(jwt.getJwsAlgorithms())) {
             throw new IllegalArgumentException("Only RS256 is supported");
+        }
+        if (
+            jwt.getAudiences() != null &&
+            !jwt.getAudiences().isEmpty() &&
+            !List.of(JwtConstants.ACCESS_TOKEN_AUDIENCE).equals(jwt.getAudiences())
+        ) {
+            throw new IllegalArgumentException(
+                "Only audience '" + JwtConstants.ACCESS_TOKEN_AUDIENCE + "' is supported"
+            );
         }
 
         NimbusReactiveJwtDecoder decoder;

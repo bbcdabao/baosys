@@ -19,6 +19,7 @@
 
   <properties>
     <ui.path>${project.parent.basedir}/baosys-manager-ui</ui.path>
+    <baosys.test.argLine>"-javaagent:${net.bytebuddy:byte-buddy-agent:jar}"</baosys.test.argLine>
   </properties>
 
   <dependencies>
@@ -157,6 +158,10 @@
   <build>
     <finalName>baosys-manager-web</finalName>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+      </plugin>
       <plugin>
         <groupId>com.github.eirslett</groupId>
         <artifactId>frontend-maven-plugin</artifactId>

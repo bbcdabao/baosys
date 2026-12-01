@@ -63,6 +63,24 @@ class DecoderWiringTest {
             );
     }
 
+    @Test
+    void rejectsUnsupportedAudienceAtStartup() {
+        runner
+            .withUserConfiguration(Enabled.class)
+            .withPropertyValues(
+                "spring.security.oauth2.resourceserver.jwt.jwk-set-uri=http://127.0.0.1:1/jwks",
+                "spring.security.oauth2.resourceserver.jwt.issuer-uri=auth-server",
+                "spring.security.oauth2.resourceserver.jwt.audiences[0]=other"
+            )
+            .run(context ->
+                assertThat(context)
+                    .hasFailed()
+                    .getFailure()
+                    .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                    .hasStackTraceContaining("Only audience 'def' is supported")
+            );
+    }
+
     @Configuration(proxyBeanMethods = false)
     @baosys.common.security.annotation.EnableAuthenticationCheck
     static class Enabled {}

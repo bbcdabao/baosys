@@ -20,6 +20,13 @@ public final class PermissionPersistenceConverter {
     }
 
     public static String encode(Set<String> permissions) {
-        return permissions.stream().sorted().collect(Collectors.joining(","));
+        return permissions.stream()
+            .peek(permission -> {
+                if (!StringUtils.hasText(permission) || permission.contains(",") || !permission.equals(permission.trim())) {
+                    throw new IllegalArgumentException("Illegal persisted permission code: " + permission);
+                }
+            })
+            .sorted()
+            .collect(Collectors.joining(","));
     }
 }

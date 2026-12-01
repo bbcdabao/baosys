@@ -99,6 +99,7 @@ public class GatewaySecurityConfig {
             }
         }
 
+        boolean browserOAuth2Enabled = browser.getIfAvailable() != null;
         browser.ifAvailable(config -> config.configure(http));
 
         return http
@@ -145,26 +146,30 @@ public class GatewaySecurityConfig {
                     .authenticationEntryPoint(errors)
                     .accessDeniedHandler(errors)
                     // 显式 Authorization 请求头优先；即使无效，也不回退到 Cookie 认证。
+                    // 仅默认内部共享登录模式回退读取 BAOSYS_ACCESS_TOKEN Cookie；
+                    // 开启 OAuth2.1 BFF 模式时（baosys.browser-oauth2.enabled=true）严格互斥，交由 WebSession 处理。
                     .bearerTokenConverter(exchange ->
                         protectedApi.matches(exchange).flatMap(match ->
                             !match.isMatch()
                                 ? Mono.empty()
                                 : exchange.getRequest().getHeaders().containsKey("Authorization")
                                   ? bearerConverter.convert(exchange)
-                                  : Mono.justOrEmpty(
-                                        exchange
-                                            .getRequest()
-                                            .getCookies()
-                                            .getFirst(
-                                                SharedTokenCookies.ACCESS
-                                            )
-                                    )
-                                        .filter(cookie -> !cookie.getValue().isBlank())
-                                        .map(cookie ->
-                                            new BearerTokenAuthenticationToken(
-                                                cookie.getValue()
-                                            )
-                                        )
+                                  : browserOAuth2Enabled
+                                    ? Mono.empty()
+                                    : Mono.justOrEmpty(
+                                          exchange
+                                              .getRequest()
+                                              .getCookies()
+                                              .getFirst(
+                                                  SharedTokenCookies.ACCESS
+                                              )
+                                      )
+                                          .filter(cookie -> !cookie.getValue().isBlank())
+                                          .map(cookie ->
+                                              new BearerTokenAuthenticationToken(
+                                                  cookie.getValue()
+                                              )
+                                          )
                         )
                     )
                     .jwt(jwt ->

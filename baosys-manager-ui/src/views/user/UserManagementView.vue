@@ -91,7 +91,7 @@
         </template>
         <template #systemType="{ record }">
           <a-tag
-            v-for="type in systemTypesFromPermissions(record.permissions)"
+            v-for="type in systemTypesFromPermissions(record.permissions, systemTypes)"
             :key="type"
             color="arcoblue"
           >
@@ -124,7 +124,7 @@
           <a-descriptions-item :label="t('user.systemType')"
             ><a-space wrap
               ><a-tag
-                v-for="type in systemTypesFromPermissions(selectedUser.permissions)"
+                v-for="type in systemTypesFromPermissions(selectedUser.permissions, systemTypes)"
                 :key="type"
                 >{{ systemLabel(type) }}</a-tag
               ></a-space
@@ -318,13 +318,19 @@ import { useRouter } from 'vue-router'
 import { createUser, deleteUser, listUsers, updateUser } from '@/api/user'
 import { useSystemCatalog } from '@/composables/useSystemCatalog'
 import { useLatestRequest } from '@/composables/useLatestRequest'
-import { systemTypesFromPermissions } from '@/utils/permissions'
+import {
+  MAX_PASSWORD_UTF8_BYTES,
+  MIN_PASSWORD_LENGTH,
+  systemTypesFromPermissions,
+  utf8ByteLength
+} from '@/utils/permissions'
 
 import { useAuthStore } from '@/store/auth'
 import type { SystemType, UserSummary } from '@/types/user'
 
 const { t } = useI18n()
-const { systemOptions, systemLabel, permissionOptionsFor, permissionLabel } = useSystemCatalog()
+const { systemTypes, systemOptions, systemLabel, permissionOptionsFor, permissionLabel } =
+  useSystemCatalog()
 const router = useRouter()
 const authStore = useAuthStore()
 let active = true
@@ -394,10 +400,30 @@ const formRules = computed(() => ({
     { required: true, message: t('user.nameRequired') },
     { maxLength: 32, message: t('user.nameTooLong') }
   ],
-  pass:
-    editingId.value === null
-      ? [{ required: true, minLength: 8, message: t('user.passwordRequired') }]
-      : [{ minLength: 8, message: t('user.passwordRequired') }],
+  pass: [
+    ...(editingId.value === null ? [{ required: true, message: t('user.passwordRequired') }] : []),
+    {
+      validator: (value: string | undefined, callback: (error?: string) => void) => {
+        if (!value || !value.trim()) {
+          if (editingId.value === null) {
+            callback(t('user.passwordRequired'))
+          } else {
+            callback()
+          }
+          return
+        }
+        if (value.length < MIN_PASSWORD_LENGTH) {
+          callback(t('user.passwordRequired'))
+          return
+        }
+        if (utf8ByteLength(value) > MAX_PASSWORD_UTF8_BYTES) {
+          callback(t('user.passwordTooLong'))
+          return
+        }
+        callback()
+      }
+    }
+  ],
   defaultSystemType: [{ required: true, message: t('user.defaultSystemRequired') }],
   permissions: []
 }))
@@ -444,10 +470,7 @@ const openEdit = (user: UserSummary): void => {
   detailsVisible.value = false
   editingId.value = user.id
   originalUser.value = { ...user, permissions: [...user.permissions] }
-  const availableSystems = new Set(systemOptions.value.map((option) => option.value))
-  const selectedSystems = systemTypesFromPermissions(user.permissions).filter((type) =>
-    availableSystems.has(type)
-  )
+  const selectedSystems = systemTypesFromPermissions(user.permissions, systemTypes.value)
   const availablePermissionCodes = new Set(
     selectedSystems
       .flatMap((type) => permissionOptionsFor(type))

@@ -8,7 +8,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5178',
     headless: true,
-    channel: process.env.PLAYWRIGHT_CHANNEL || 'msedge'
+    channel: process.env.PLAYWRIGHT_CHANNEL || (process.env.CI ? 'chromium' : 'msedge')
   },
   webServer: {
     command: 'npm run dev -- --host localhost --port 5178 --strictPort',

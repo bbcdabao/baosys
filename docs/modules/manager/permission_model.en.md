@@ -12,13 +12,11 @@ The root [baosys-systems.yml](../../../baosys-systems.yml) currently defines:
 |---|---|---|
 | MGR | Management | user:list, user:add, user:update, user:delete, user:session:list, user:session:kick, all prefixed with `MGR:` |
 
-At startup, `SystemCatalog` validates that the catalog is nonempty; system codes are nonempty and unique; MGR is present; API codes are nonempty and globally unique across systems; and system/API names contain nonempty `zh-CN` and `en-US` values. Display names may repeat.
+At startup, `SystemCatalog` validates that the catalog is nonempty; every `system-type` matches `[A-Z][A-Z0-9_]*` (for example `MGR`, `CRM2`, `ERP_V2`) and is unique; `MGR` is present; every API permission code starts with its owning `<system-type>:`, has nonempty colon-separated segments using only `[A-Za-z0-9._-]` (forbidding commas and whitespace while supporting multi-segment codes such as `MGR:user:session:list`), and is globally unique; and system/API names contain nonempty `zh-CN` and `en-US` values. Invalid entries fail startup with the offending system and field. Display names may repeat.
 
 The default catalog contains only MGR. CAT below is an example for an extended catalog.
 
-System access uses codes such as `MGR` and `CAT` directly; do not add them to the API permission list. Catalog grouping determines which system owns an API permission. Code does not validate ownership from the permission string's prefix.
-
-Naming conventions use uppercase-letter system abbreviations and `<system>:<resource>:<operation>` API codes. Runtime code does not currently validate code format, length, or prefix; `PermissionSet.systems` extracts system entries only with `[A-Z]+`. Maintain this convention to avoid conflicts with frontend classification and comma-separated storage.
+System access uses codes such as `MGR`, `CAT`, or `CRM2` directly; do not add them to the API permission list. The frontend derives system entries and labels from catalog membership instead of an uppercase-letter-only regex; `PermissionSet.isSystem` uses the same `[A-Z][A-Z0-9_]*` rule, and `PermissionPersistenceConverter.encode` also rejects codes containing commas or surrounding whitespace.
 
 ## 2. Writes and reads
 
@@ -75,7 +73,7 @@ Account creation, deletion, and permission/enabled-state changes write `permissi
 
 When an account's username, password, permissions, or enabled state changes, or the account is deleted, database triggers revoke its authorizations and authorization-server sessions. Application services also explicitly delete login records for permission, enabled-state, or password changes. Already issued JWTs may remain valid until expiry on services using offline verification; identity lookups relying on login records become invalid immediately.
 
-Default administrator initialization runs only with `DEFAULT_ADMIN_ENABLED=true`. A new account receives MGR access and every MGR API permission in the catalog. An existing account with the same name is preserved without automatic privilege elevation. The initialization password must be at least 12 characters.
+Default administrator initialization runs only with `DEFAULT_ADMIN_ENABLED=true`. A new account receives MGR access and every MGR API permission in the catalog. An existing account with the same name is preserved without automatic privilege elevation. The initialization password must be at least 12 characters and at most 72 UTF-8 bytes.
 
 Implementation references:
 

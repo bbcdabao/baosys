@@ -47,11 +47,11 @@ DependencyIsolationTest checks that foreign framework and adapter classes are ab
 Use a clean build so stale target/classes cannot mask migration errors:
 
 ```powershell
-mvn -B clean verify -Pintegration-tests '-Dskip.frontend=true'
-./scripts/check-dependency-isolation.ps1
+mvn -B clean verify -Pintegration-tests "-Dskip.frontend=true"
+node scripts/check-dependency-isolation.cjs --examples
 ```
 
-The script checks actual runtime dependency trees for common, both adapters, the Manager gateway and MVC service.
+The cross-platform script [check-dependency-isolation.cjs](../../scripts/check-dependency-isolation.cjs) (which `./scripts/check-dependency-isolation.ps1` delegates to) inspects actual runtime dependency trees for common, both adapters, the Manager gateway, and the MVC service. Passing `--examples` activates `-Pexamples` and additionally verifies `examples/notes/` (`notes-api`, `notes-service`, `notes-web`), forbidding any dependency on Manager modules.
 common-api must have no runtime dependencies. MVC exclude WebFlux, Reactor and context-propagation;
 gateways exclude MVC, Servlet API and the Tomcat container. The validator's tomcat-embed-el is not forbidden.
 
@@ -71,4 +71,4 @@ This is the verification command for dependency changes, not a claim that it pas
 
 `skip.frontend=true` skips frontend plugin execution. A complete release build should generate up-to-date frontend static resources.
 
-Manager UI depend on the local npm package `baosys-common-ui`. SPA hosting lives in `baosys-common-gateway`; Logback, operations defaults and storage JSON live in `baosys-common`; the root POM manages frontend builds. See [shared infrastructure](../shared-infrastructure.en.md).
+`baosys-manager-ui` and the optional example `examples/notes/notes-ui` both depend on the local npm package `baosys-common-ui`. SPA hosting lives in `baosys-common-gateway`; Logback, operations defaults and storage JSON live in `baosys-common`; the root POM manages frontend builds. See [shared infrastructure](../shared-infrastructure.en.md).

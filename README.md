@@ -30,12 +30,12 @@ BaoSys 适合作为个人项目、小团队内部平台、多个后台工具的�
 |---|---|
 | 账号管理 | 用户增删改查、账号启停、权限分配、默认子系统设置 |
 | 登录导航 | 共享登录页、目标页面回跳、默认首页、已授权系统列表 |
-| 认证与授权 | JWT、HttpOnly Cookie、浏览器请求 CSRF 校验、系统入口及接口权限检查 |
+| 认证与授权 | JWT、HttpOnly Cookie、OAuth 2.1 授权码（强制 PKCE S256）、浏览器请求 CSRF 校验、系统入口及接口权限检查 |
 | 会话管理 | 登录会话查询与撤销、退出登录、授权变更审计 |
 | 管理界面 | Vue 管理端、中英文、主题切换 |
-| 接入约定 | 系统与权限目录、独立前端路径、独立 API 前缀、公共网关与资源服务安全模块 |
+| 接入约定 | 系统与权限目录、独立前端路径、独立 API 前缀、公共网关与资源服务安全模块、最小第二子系统样例 |
 
-**当前仓库包含 Manager 管理系统和公共模块。** 其他业务子系统需要自行开发和接入；默认系统目录目前仅登记 MGR。系统配置页目前为界面骨架。
+**当前仓库包含 Manager 管理系统、公共模块，以及通过 `-Pexamples` 可选构建的最小第二子系统样例 [examples/notes/](examples/notes/README.md)（系统编码 `DEMO`）。** 默认系统目录仅登记 `MGR`，默认构建与启动组不包含示例模块。系统配置页目前为界面骨架。
 
 ## 工程组成
 
@@ -50,6 +50,7 @@ BaoSys 适合作为个人项目、小团队内部平台、多个后台工具的�
 | `baosys-manager/baosys-manager-service` | 业务、认证中心和数据库访问，默认 9090 |
 | `baosys-manager-web` | API 网关与前端静态资源宿主，默认 8080 |
 | `baosys-manager-ui` | Vue 管理端，开发服务器默认 5173 |
+| `examples/notes` | 可选构建（`-Pexamples`）的最小第二子系统样例（API/Service/Web/UI），系统编码 `DEMO` |
 
 技术栈为 Java 17、Spring Boot、Spring Cloud Gateway、MyBatis Plus、PostgreSQL、Flyway，以及 Vue 3、TypeScript、Vite、Pinia、Arco Design。具体版本以 [pom.xml](pom.xml) 和 [package.json](baosys-manager-ui/package.json) 为准。
 

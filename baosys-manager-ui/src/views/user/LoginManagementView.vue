@@ -95,7 +95,7 @@
           <a-descriptions-item :label="t('user.systemType')"
             ><a-space wrap
               ><a-tag
-                v-for="type in systemTypesFromPermissions(selectedSession.permissions)"
+                v-for="type in systemTypesFromPermissions(selectedSession.permissions, systemTypes)"
                 :key="type"
                 >{{ systemLabel(type) }}</a-tag
               ></a-space
@@ -156,7 +156,7 @@ import { useAuthStore } from '@/store/auth'
 import type { LoginSession } from '@/types/loginSession'
 
 const { t } = useI18n()
-const { systemLabel } = useSystemCatalog()
+const { systemTypes, systemLabel } = useSystemCatalog()
 const { locale } = useLocale()
 const route = useRoute()
 const router = useRouter()

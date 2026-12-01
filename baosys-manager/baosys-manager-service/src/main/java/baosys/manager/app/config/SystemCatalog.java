@@ -2,10 +2,13 @@ package baosys.manager.app.config;
 
 import baosys.manager.api.module.responses.SystemDefinition;
 import baosys.manager.api.module.responses.SystemDefinition.PermissionDefinition;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.util.CollectionUtils;
@@ -17,47 +20,99 @@ import org.springframework.util.StringUtils;
  */
 @ConfigurationProperties("baosys")
 public record SystemCatalog(List<SystemDefinition> systems) {
+    private static final Pattern SYSTEM_TYPE_PATTERN = Pattern.compile("[A-Z][A-Z0-9_]*");
+    private static final Pattern PERMISSION_SEGMENT_PATTERN = Pattern.compile("[A-Za-z0-9._-]+");
+
     public SystemCatalog {
         if (CollectionUtils.isEmpty(systems)) {
             throw new IllegalArgumentException("baosys.systems must not be empty");
         }
         Set<String> types = new HashSet<>();
-        Map<String, String> owners = new java.util.HashMap<>();
-        systems = systems
-            .stream()
-            .map(system -> {
-                String type = system.systemType();
-                if (!StringUtils.hasText(type) || !types.add(type)) {
-                    throw new IllegalArgumentException("Invalid or duplicate system-type: " + type);
+        Map<String, String> owners = new HashMap<>();
+        var validatedSystems = new ArrayList<SystemDefinition>(systems.size());
+        for (int i = 0; i < systems.size(); i++) {
+            var system = systems.get(i);
+            if (system == null) {
+                throw new IllegalArgumentException("baosys.systems[" + i + "] must not be null");
+            }
+            String type = system.systemType();
+            if (type == null || !SYSTEM_TYPE_PATTERN.matcher(type).matches()) {
+                throw new IllegalArgumentException(
+                    "Invalid system-type in baosys.systems[" + i + "].system-type: '" + type
+                        + "' (must match [A-Z][A-Z0-9_]*)"
+                );
+            }
+            if (!types.add(type)) {
+                throw new IllegalArgumentException(
+                    "Duplicate system-type in baosys.systems[" + i + "].system-type: " + type
+                );
+            }
+            List<PermissionDefinition> permissions =
+                system.permissions() == null ? List.of() : system.permissions();
+            var copied = new ArrayList<PermissionDefinition>(permissions.size());
+            for (int j = 0; j < permissions.size(); j++) {
+                var permission = permissions.get(j);
+                if (permission == null) {
+                    throw new IllegalArgumentException(
+                        "Invalid permission in system " + type + " field permissions[" + j + "]: must not be null"
+                    );
                 }
-                List<PermissionDefinition> permissions =
-                    system.permissions() == null ? List.of() : system.permissions();
-                var copied = permissions
-                    .stream()
-                    .map(permission -> {
-                        String code = permission.code();
-                        if (!StringUtils.hasText(code)) {
-                            throw new IllegalArgumentException(
-                                "Invalid or duplicate permission in " + type + ": " + code
-                            );
-                        }
-                        String previous = owners.putIfAbsent(code, type);
-                        if (previous != null) {
-                            throw new IllegalArgumentException(
-                                "Duplicate permission " + code + " in " + previous + " and " + type
-                            );
-                        }
-                        return new PermissionDefinition(
-                            code,
-                            names(permission.name(), type + "/" + code)
-                        );
-                    })
-                    .toList();
-                return new SystemDefinition(type, names(system.name(), type), copied, system.uiBaseUrl(), system.homePath());
-            })
-            .toList();
+                String code = permission.code();
+                validatePermissionCode(type, j, code);
+                String previous = owners.putIfAbsent(code, type);
+                if (previous != null) {
+                    throw new IllegalArgumentException(
+                        "Duplicate permission " + code + " in system " + type
+                            + " field permissions[" + j + "].code (already declared in " + previous + ")"
+                    );
+                }
+                copied.add(
+                    new PermissionDefinition(
+                        code,
+                        names(permission.name(), "system " + type + " field permissions[" + j + "].name (" + code + ")")
+                    )
+                );
+            }
+            validatedSystems.add(
+                new SystemDefinition(
+                    type,
+                    names(system.name(), "system " + type + " field name"),
+                    List.copyOf(copied),
+                    system.uiBaseUrl(),
+                    system.homePath()
+                )
+            );
+        }
+        systems = List.copyOf(validatedSystems);
         if (!types.contains("MGR")) {
             throw new IllegalArgumentException("MGR must be present in baosys.systems");
+        }
+    }
+
+    private static void validatePermissionCode(String systemType, int index, String code) {
+        String location = "system " + systemType + " field permissions[" + index + "].code";
+        if (!StringUtils.hasText(code)) {
+            throw new IllegalArgumentException("Invalid permission code in " + location + ": must not be blank");
+        }
+        if (code.contains(",")) {
+            throw new IllegalArgumentException(
+                "Invalid permission code in " + location + ": '" + code + "' must not contain ','"
+            );
+        }
+        String prefix = systemType + ":";
+        if (!code.startsWith(prefix)) {
+            throw new IllegalArgumentException(
+                "Invalid permission code in " + location + ": '" + code + "' must start with '" + prefix + "'"
+            );
+        }
+        String[] segments = code.substring(prefix.length()).split(":", -1);
+        for (String segment : segments) {
+            if (!PERMISSION_SEGMENT_PATTERN.matcher(segment).matches()) {
+                throw new IllegalArgumentException(
+                    "Invalid permission code in " + location + ": '" + code
+                        + "' has empty or illegal segment (allowed characters: [A-Za-z0-9._-])"
+                );
+            }
         }
     }
 

@@ -27,7 +27,7 @@ public class OAuth2TestClient {
     public record Tokens(String accessToken, String refreshToken) {}
 
     public Tokens login(LoginRequest request) {
-        return login(request, false);
+        return login(request, true);
     }
 
     public Tokens loginWithPkce(LoginRequest request) {

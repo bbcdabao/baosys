@@ -110,7 +110,7 @@ Shared login accepts username (required, at most 128 characters), password (requ
 ## 5. Core business rules
 
 1. Account names are trimmed before writing, at most 32 characters, and globally unique. Database uniqueness protects concurrent writes; duplicate-key errors map to 409.
-2. Creation passwords are required and 8–128 characters. A null, empty, or whitespace-only update password leaves it unchanged; a new password remains subject to the 8–128 limit.
+2. Creation passwords are required, at least 8 characters, and at most 72 UTF-8 bytes (matching BCrypt). A null, empty, or whitespace-only update password leaves it unchanged; a new password follows the same rule without silent truncation and returns `USER_400_003` when invalid.
 3. permissions is required, but an empty set is valid. Unknown permissions or API permissions without their owning system access are rejected.
 4. Omitted enabled defaults to true on creation and preserves the existing value on update. Disabled accounts cannot log in or refresh.
 5. Username, password, enabled-state, or permission changes revoke related authorizations and authorization-server sessions. Account deletion also removes login records.
@@ -148,7 +148,7 @@ Business APIs return ApiResponse with code, message, data, traceId, and timestam
 | AUTH_401_001 | 401 | Invalid shared login/refresh credentials or invalid business login record |
 | USER_400_001 | 400 | Empty username |
 | USER_400_002 | 400 | Invalid permission configuration or unknown system filter |
-| USER_400_003 | 400 | Invalid updated password length |
+| USER_400_003 | 400 | Invalid create/update password length (fewer than 8 characters or more than 72 UTF-8 bytes) |
 | USER_404_001 | 404 | User not found |
 | USER_409_001 | 409 | Duplicate username |
 | LOGIN_404_001 | 404 | Valid login client not found |
@@ -165,7 +165,7 @@ JWT_JWK_SET_LOCATION is required. Override OAUTH2_CLIENT_SECRET_HASH for product
 
 BAOSYS_SYSTEMS_CONFIG selects the catalog, defaulting to classpath:baosys-systems.yml. The database defaults to app_db/manager, with Flyway running the unified V1 initialization.
 
-Default administrator initialization is disabled. Enabling DEFAULT_ADMIN_ENABLED requires DEFAULT_ADMIN_PASSWORD of at least 12 characters. Existing same-name users are unchanged; newly created administrators receive all catalog MGR permissions and an audit record.
+Default administrator initialization is disabled. Enabling DEFAULT_ADMIN_ENABLED requires DEFAULT_ADMIN_PASSWORD of at least 12 characters and at most 72 UTF-8 bytes. Existing same-name users are unchanged; newly created administrators receive all catalog MGR permissions and an audit record.
 
 ## 9. Tests and execution
 

@@ -1,6 +1,6 @@
 # BaoSys 基座改进与演进计划
 
-计划日期：2026-11-28。最近更新：2026-11-30。代码基线：`e8e43fe`。状态：T01～T03、T05～T07 已完成，验证范围与限制见对应交付记录；T04 按用户要求跳过；T08～T10 待实施。
+计划日期：2026-11-28。最近更新：2026-12-01。代码基线：`e8e43fe`。状态：T01～T03、T05～T10（含 T08.5）已全部完成，验证范围与限制见对应交付记录；T04 按用户要求跳过。
 
 本计划综合全工程质量评估及《问题.md》的逐项核验，供后续 GPT 按批次实施。目标是让 BaoSys 成为代码简洁、边界清楚、容易接入新业务的小团队开发基座。每次只实施用户指定的任务，并记录实际完成情况。
 
@@ -38,7 +38,7 @@
 | 代理头策略未在仓库显式设置 | T03 已明确 Service 解析、Gateway 可信代理与下游转发策略 | T03 已完成，按部署拓扑显式配置；Cookie 属性仍由 T04 验收 |
 | JWT `sub` 为登录记录 ID，二开需要稳定账户身份 | T07 已新增字符串 `account_id` 与公共读取入口，保留旧令牌过渡和原会话语义 | T07 已完成，T09 复用该契约记录业务归属 |
 | 公共请求层丢弃业务 code、traceId；身份复核失败后状态不清楚 | T05 保留错误元数据；T06 明确身份复核、恢复及请求时序 | T05、T06 已完成，保留错误契约与状态恢复回归 |
-| 第二子系统完整接入和持续回归 | 缺少仓内真实样例及可见 CI 流程 | T09、T10 完成接入与验证 |
+| 第二子系统完整接入和持续回归 | T09 已交付真实可运行样例 `examples/notes/` 及双系统 E2E；T10 已接入分层 CI、统一工具链并校准中英文文档 | T09、T10 已完成 |
 
 必须保留两条认证链路的区别：Manager 普通登录通过 `/api/baosys-manager/v1/browser-auth/**`，不要求浏览器直连 9090；标准 OAuth 授权码流程才需要浏览器访问公开授权端点。内部系统同主机限制不等于第三方 OAuth 客户端回调也必须同主机。
 
@@ -57,11 +57,12 @@
 | T05 | 前端统一错误契约 | 无 | 已完成（2026-11-29，验证范围见下文） |
 | T06 | 身份复核、恢复与列表请求时序 | T05 | 已完成（2026-11-30，验证范围见下文） |
 | T07 | 稳定账户身份契约 | 无；T09 前完成 | 已完成（2026-11-30，验证范围见下文） |
-| T08 | 目录与输入契约一致性 | T05 | 待实施 |
-| T09 | 最小第二子系统及真实链路 | T01～T08，除用户明确跳过的 T04 | 待实施 |
-| T10 | CI、工具链及文档校准 | T01 后建立基础检查，T09 后补完整链路 | 待实施 |
+| T08 | 目录与输入契约一致性 | T05 | 已完成（2026-12-01，验证范围见下文） |
+| T08.5 | OAuth 2.1 强制 PKCE 与网关双模式互斥（方案 C） | T08 | 已完成（2026-12-01，验证范围见下文） |
+| T09 | 最小第二子系统及真实链路 | T01～T08.5，除用户明确跳过的 T04 | 已完成（2026-12-01，验证范围见下文） |
+| T10 | CI、工具链及文档校准 | T01 后建立基础检查，T09 后补完整链路 | 已完成（2026-12-01，验证范围见下文） |
 
-当前按用户选择跳过 T04，T05～T07 已完成，接续 T08 统一目录与输入契约；之后用 T09 证明扩展能力，并完成 T10。CI 的基础检查可提前接入，不必等待所有功能结束。跳过不代表对应实现或验收已完成。
+当前按用户选择跳过 T04，其余全部演进任务（T01～T03、T05～T10，含 T08.5）已完成。跳过不代表 T04 对应实现或验收已完成。
 
 ## 4. 第一阶段：构建、导航与生产入口
 
@@ -271,6 +272,36 @@
 
 **验收：** CRM2 目录加载、授权、编辑、保存后权限保持；非法/重复/跨系统/逗号权限启动即报错；多段已有权限正常；密码 72/73 字节及多字节字符边界得到明确业务错误而非编码器内部异常。
 
+**T08 交付记录（2026-12-01）：已完成。**
+
+- **目录与编码契约统一**：[SystemCatalog](../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/config/SystemCatalog.java) 启动时校验 `system-type` 匹配 `[A-Z][A-Z0-9_]*`（支持 `CRM2`、`ERP_V2` 等），每条权限码须以所属 `<system-type>:` 开头、冒号分段均非空且仅含 `[A-Za-z0-9._-]`（禁止逗号与空白，支持 `MGR:user:session:list` 等多段权限）并全局唯一，非法配置报错明确指出系统与字段；[PermissionSet](../baosys-common-security-core/src/main/java/baosys/common/security/resource/PermissionSet.java) 对齐 `[A-Z][A-Z0-9_]*`，[PermissionPersistenceConverter](../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/infra/database/converter/PermissionPersistenceConverter.java) 编码时防御性拒绝逗号或首尾空白。
+- **前端目录驱动入口识别**：[permissions.ts](../baosys-manager-ui/src/utils/permissions.ts) 与 [useSystemCatalog.ts](../baosys-manager-ui/src/composables/useSystemCatalog.ts) 移除 `/^[A-Z]+$/` 硬编码正则，统一按当前目录成员判断系统入口与权限标签；[UserManagementView.vue](../baosys-manager-ui/src/views/user/UserManagementView.vue) 与 [LoginManagementView.vue](../baosys-manager-ui/src/views/user/LoginManagementView.vue) 传入目录 `systemTypes`，合法新系统如 `CRM2` 在编辑保存时不再被误判为下架权限。
+- **密码 72 UTF-8 字节上限统一**：[UserCreateRequest](../baosys-manager/baosys-manager-api/src/main/java/baosys/manager/api/module/payloads/UserCreateRequest.java) 暴露 `MIN_PASSWORD_LENGTH = 8`、`MAX_PASSWORD_UTF8_BYTES = 72` 并移除冲突的 `max = 128` 注解；[UserAppServiceImpl](../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/services/impl/UserAppServiceImpl.java) 在创建与更新路径共用 8 字符下限与 72 UTF-8 字节上限校验，违规统一返回业务错误 `USER_400_003`（不静默截断，不触及 BCrypt 内部异常）；[DefaultAdminInitializer](../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/config/DefaultAdminInitializer.java) 保留至少 12 字符并增加 72 UTF-8 字节上限校验；前端表单使用 `TextEncoder` 校验字节上限并同步更新中英文文案（118 键完全一致）。真实 `BCryptPasswordEncoder` 单测确认 72 字节（含 24 个中文字符）正常编码与匹配，73 字节及多字节超限均由业务校验拦截，既有 `matches` 兼容不抛异常。
+- **全量后端回归 205 项通过，0 失败、0 错误、0 跳过**：10 个 Maven 模块执行 `mvn -B -o verify -Pintegration-tests "-Dskip.frontend=true"`，Surefire 142 项 + Failsafe（真实 PostgreSQL 17 / Gateway 集成）63 项全部通过（54 份 XML 报告核对），含新增目录边界单测、真实 BCrypt 边界单测及 `UserControllerIntegrationTest` HTTP 密码字节边界集成用例；6 模块运行时依赖隔离检查全部 PASS。
+- **完整浏览器回归 86 项通过，0 失败、0 跳过**：`npm.cmd --prefix baosys-manager-ui run test:browser`（Edge）通过，含新增 [catalog-and-input-contract.spec.js](../baosys-manager-ui/tests/catalog-and-input-contract.spec.js) 验证 `CRM2` 加载/展示/编辑保存与多段权限保持，以及新建/编辑表单 72/73 字节与多字节输入无截断拦截。`vue-tsc --noEmit && vite build`、修改文件 Prettier、中英文键一致性及 `baosys-manager-web` JAR 重打包均通过。
+- 中英文 [权限模型](modules/manager/permission_model.md)、[Manager 模块设计](modules/manager/manager_module_design.md) 及 [baosys-systems.yml](../baosys-systems.yml) 注释已同步。验证边界：本次未运行真实 Nginx/TLS 端到端联调（`proxy.test.cjs`）；T04 继续跳过，下一步按确认顺序执行 **T08.5**。修改保留在工作区，未提交或推送。
+
+### T08.5：OAuth 2.1 强制 PKCE 与网关双模式互斥
+
+**依据与入口：** [BrowserOAuth2Configuration](../baosys-common-gateway/src/main/java/baosys/common/security/gateway/BrowserOAuth2Configuration.java)、[GatewaySecurityConfig](../baosys-common-gateway/src/main/java/baosys/common/security/gateway/GatewaySecurityConfig.java)、[ReactiveJwtDecoderConfiguration](../baosys-common-gateway/src/main/java/baosys/common/security/config/ReactiveJwtDecoderConfiguration.java)、[Manager Service 配置](../baosys-manager/baosys-manager-service/src/main/resources/application.yml)、[授权服务器配置](../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/infra/security/AuthorizationServerConfiguration.java)。
+
+按用户确认的策略（方案 C）：外部接入系统同属统一业务体系，按需共享内部权限，暂不裁剪外部 OAuth 客户端 Access Token 的 `permissions` 声明；重点闭环 OAuth 2.1 授权码流程及网关可选开启模式。
+
+- **两端强制 PKCE（S256）**：网关 `BrowserOAuth2Configuration` 为 `DefaultServerOAuth2AuthorizationRequestResolver` 启用 `OAuth2AuthorizationRequestCustomizers.withPkce()`；认证中心授权码客户端启用/强制 `require-proof-key: true`，理清内部 `baosys-web` 与外部 OAuth 客户端配置边界。
+- **网关双模式互斥（仅影响开启 OAuth 2.1 模式的网关）**：内部子系统网关（`baosys.browser-oauth2.enabled=false`，默认）保持不变，继续支持显式 Bearer 头与 `BAOSYS_ACCESS_TOKEN` 共享 Cookie；当网关显式开启 `baosys.browser-oauth2.enabled=true` 时，资源服务器 `bearerTokenConverter` 仅读取显式 `Authorization` 头，不再回退读取 `BAOSYS_ACCESS_TOKEN` Cookie，浏览器请求完全交由该网关的 OAuth2 WebSession 与自动续期处理，避免同主机/同域下过期或异账号共享 Cookie 覆盖或打断 OAuth2 续期。
+- **配置校验对齐**：`ReactiveJwtDecoderConfiguration` 补齐与 MVC `JwtDecoderConfiguration` 一致的 `audiences` 启动校验。
+
+**验收：** 开启 `baosys.browser-oauth2.enabled=true` 的网关发起授权请求携带 `code_challenge`/`code_challenge_method=S256`；认证中心拒绝不带 PKCE 的授权码请求；开启 OAuth2 模式的网关存在过期或有效 `BAOSYS_ACCESS_TOKEN` Cookie 时不干扰自身 WebSession 认证与刷新；默认内部网关（`enabled=false`）的共享 Cookie 与显式 Bearer 行为保持不变。
+
+**T08.5 交付记录（2026-12-01）：已完成（方案 C）。**
+
+- **两端强制 OAuth 2.1 PKCE（S256）**：网关 [BrowserOAuth2Configuration](../baosys-common-gateway/src/main/java/baosys/common/security/gateway/BrowserOAuth2Configuration.java) 为 `DefaultServerOAuth2AuthorizationRequestResolver` 启用 `OAuth2AuthorizationRequestCustomizers.withPkce()`；认证中心 [application.yml](../baosys-manager/baosys-manager-service/src/main/resources/application.yml) 默认客户端切换 `require-proof-key: true`，[AuthorizationServerConfiguration](../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/infra/security/AuthorizationServerConfiguration.java) 在 `OAuth2AuthorizationCodeRequestAuthenticationProvider` 组合校验器中全局要求 `code_challenge` 非空且 `code_challenge_method=S256`，防止新增外部客户端遗漏配置绕过 PKCE。按方案 C，保留外部客户端与内部一致的 `permissions` 声明契约，不做裁剪。
+- **网关双模式严格互斥**：[GatewaySecurityConfig](../baosys-common-gateway/src/main/java/baosys/common/security/gateway/GatewaySecurityConfig.java) 在 `baosys.browser-oauth2.enabled=true` 时，资源服务器 `bearerTokenConverter` 仅读取显式 `Authorization` 头，不再回退读取 `BAOSYS_ACCESS_TOKEN` Cookie；默认内部网关（`enabled=false`）行为完全不变，继续支持显式 Bearer 与共享 Access Cookie。
+- **配置校验对齐**：[ReactiveJwtDecoderConfiguration](../baosys-common-gateway/src/main/java/baosys/common/security/config/ReactiveJwtDecoderConfiguration.java) 补齐与 MVC `JwtDecoderConfiguration` 一致的 `audiences` 启动校验，非 `def` 配置在启动期即失败。
+- **全量后端回归 207 项通过，0 失败、0 错误、0 跳过**：10 个 Maven 模块执行 `mvn -B -o verify -Pintegration-tests "-Dskip.frontend=true"`，Surefire 143 项 + Failsafe 64 项（55 份 XML 报告核对）全部通过。覆盖 `AuthorizationServerIntegrationTest` 拒绝无 PKCE 与 `plain` PKCE、`GatewaySecurityIntegrationTest` 验证 OAuth 2.1 跳转带 `code_challenge_method=S256` 及无效/有效共享 Cookie 均不干扰 WebSession 续期、新增 [GatewaySharedCookieCsrfIntegrationTest](../baosys-manager-web/src/test/java/baosys/managerweb/security/GatewaySharedCookieCsrfIntegrationTest.java) 验证默认内部网关共享 Cookie + CSRF，以及 `DecoderWiringTest` 验证非法 `audiences` 启动失败。
+- **真实 Nginx/TLS 端到端回归 6 项通过，0 失败、0 跳过**：使用本次新打包的 Service/Web JAR 执行 `node --test scripts/tests/proxy.test.cjs`（产物目录 `.run/proxy-tests/run-Yo6C5B`），全部 6 项通过，测试容器与 Java 进程已清理。
+- 中英文 [认证与会话](modules/manager/auth_and_session.md) 文档已同步。本项未改动前端源码；T04 继续跳过，下一步按计划推进 **T09**。修改保留在工作区，未提交或推送。
+
 ## 6. 第三阶段：证明可扩展、可重复交付
 
 ### T09：交付一个真实的最小第二子系统
@@ -295,6 +326,15 @@
 - 浏览器 → Nginx → 两个 Gateway → 对应 Service → PostgreSQL 的链路真实运行；不得用 mock API 或假第二页面代替验收。
 - 不承诺跨端口共享 Web Locks/localStorage，不新增跨端口协调桥来掩盖部署约定。
 
+**T09 交付记录（2026-12-01）：已完成。**
+
+- **最小第二子系统 `examples/notes/`（系统编码 `DEMO`）**：通过根 [pom.xml](../pom.xml) 的显式可选 profile `-Pexamples` 启用，不进入默认构建、默认 `baosys-systems.yml` 目录或默认 Manager 启动组。包含独立契约 [notes-api](../examples/notes/notes-api/pom.xml)、资源服务 [notes-service](../examples/notes/notes-service/pom.xml)（独立 PostgreSQL schema `notes` 与表 `demo_note`，复用 `@EnableUltraViresCheck`、`JwtAccountId.require(jwt)` 及 `ApiExceptionHandler`，实现 `DEMO:note:list` / `DEMO:note:create` 与业务冲突码 `NOTE_409_001`）、独立网关 [notes-web](../examples/notes/notes-web/pom.xml)（`@EnableAuthenticationCheck`、`DEMO` 入口规则、独立 CSRF 端点 `/api/baosys-notes/csrf` 与独立 Cookie `BAOSYS-NOTES-XSRF-TOKEN`）以及最小前端 [notes-ui](../examples/notes/notes-ui/package.json)（复用 `@baosys/common-ui` 布局、请求/错误契约、跨标签认证协调与已授权系统页，登录与登出直接跳转 Manager，不复制认证实现）。
+- **公共请求层多网关 CSRF 完善**：实际接入暴露出非 Manager 子系统的业务写请求与 `/browser-auth/refresh` 分属两个网关，[request.ts](../baosys-common-ui/src/request.ts) 新增可选 `authCsrfPath`（默认回退 `csrfPath`）并按端点缓存 CSRF 请求，已同步更新 [common-ui README](../baosys-common-ui/README.md) 并重新安装至 `baosys-manager-ui` 与 `examples/notes/notes-ui`（三处 `request.ts` SHA-256 哈希一致）。
+- **本地启动与生产等价拓扑**：提供 [示例目录](../examples/notes/baosys-systems-demo.yml)、[双系统 Nginx 路由模板](../examples/notes/nginx-dual-system.conf) 及 [接入说明](../examples/notes/README.md)，明确区分同源按路径部署与本地多端口开发的实际支持边界（不承诺跨端口共享 Web Locks/localStorage）。
+- **后端构建、集成与依赖隔离验证**：`mvn -B -o "-Pexamples,integration-tests" -pl examples/notes/notes-service,examples/notes/notes-web -am verify "-Dskip.frontend=true"` 通过（整个 Reactor 仅 9 模块，不含任何 Manager 模块），`NotesDependencyIsolationTest`、`NotesWebDependencyIsolationTest` 与真实 PostgreSQL 17 `NotesIntegrationTest` 全通过；`notes-api` / `notes-service` / `notes-web` 运行时依赖树隔离检查全部 `PASS`（零 Manager 依赖、MVC 与 WebFlux 严格隔离）。
+- **真实双系统端到端回归 4 项全通过，0 失败、0 跳过**：[dual-system.test.cjs](../scripts/tests/dual-system.test.cjs) 使用真实打包的 Manager Service + Manager Web + Notes Service + Notes Web（双网关均开启 `CSRF_ENABLED=true`）+ PostgreSQL 17 + Nginx 1.28 TLS + Edge，验证：未登录访问 `DEMO` → Manager 登录 → 无 `MGR` 权限返回 `DEMO`；创建便笺并写入独立 `notes.demo_note`（`owner_account_id` 为稳定 `account_id`）；重复标题在界面保留 `NOTE_409_001` 与非空 `traceId`；重登换新 `sub` 仍识别原数据；缺少 `DEMO:note:create` 时界面隐藏创建且接口返回 403、访问 Manager API 返回 403；同源多标签下双网关 CSRF Cookie（`BAOSYS-MGR-XSRF-TOKEN` / `BAOSYS-NOTES-XSRF-TOKEN`）共存不覆盖、并发 401 仅触发一次 `/browser-auth/refresh`（使用 Manager CSRF）、换号隔离数据以及统一跳转 `/baosys-manager/#/sign-out` 登出后双侧接口均返回 401。产物目录 `.run/dual-system-tests/run-DfNViL`，容器与进程已清理。
+- **前端与回归验证**：`notes-ui` 与 `manager-ui` 的 `vue-tsc --noEmit && vite build` 均通过；重新安装 `@baosys/common-ui` 后，`baosys-manager-ui` 完整 Playwright 回归 **86 项全部通过**（0 失败、0 跳过）。T04 继续跳过，下一步按计划推进 **T10**。修改保留在工作区，未提交或推送。
+
 ### T10：建立持续验证并校准工具链、文档
 
 **依据与入口：** [根 POM](../pom.xml)、[Manager UI 清单](../baosys-manager-ui/package.json)、[前端锁文件](../baosys-manager-ui/package-lock.json)、[Playwright 配置](../baosys-manager-ui/playwright.config.js)、[依赖隔离脚本](../scripts/check-dependency-isolation.ps1)、[启动文档](development.md)、[公共基础设施](shared-infrastructure.md)。
@@ -311,6 +351,27 @@
 - 核对日志等近期实现与文档差异，以当前代码和用户选择为准；不根据旧评估恢复已被用户调整的策略。
 
 **验收：** 从干净检出按文档可构建、测试和启动；CI 真正运行相应测试，不以默认排除集成测试的 `mvn test` 代替全部验证；前后端及双系统产物来自同一可追踪版本；所有链接、配置名和命令可用。
+
+**T10 交付记录（2026-12-01）：已完成。**
+
+- **统一工具链与可移植测试配置**：
+  - Node 版本统一对齐为 **22.4.0+**（与根 [pom.xml](../pom.xml) 的 `v22.4.0` / npm `10.8.1`、锁定的 `vue-i18n` 及 `examples/notes/notes-ui` 一致）：[baosys-manager-ui/package.json](../baosys-manager-ui/package.json) 的 `engines.node` 更新为 `>=22.4.0`，并通过 `npm install --package-lock-only --offline` 同步 [baosys-manager-ui/package-lock.json](../baosys-manager-ui/package-lock.json) 根包声明，未升级任何第三方依赖。
+  - Mockito 可移植 agent：根 [pom.xml](../pom.xml) 通过 `pluginManagement` 统一管理 `maven-dependency-plugin:properties`（`initialize` 阶段）与 Surefire/Failsafe `<argLine>@{argLine} ${baosys.test.argLine}</argLine>`；实际使用 Mockito 的 4 个模块（[baosys-common-gateway](../baosys-common-gateway/pom.xml)、[baosys-common-resource](../baosys-common-resource/pom.xml)、[baosys-manager-service](../baosys-manager/baosys-manager-service/pom.xml)、[baosys-manager-web](../baosys-manager-web/pom.xml)）显式启用并绑定 `"-javaagent:${net.bytebuddy:byte-buddy-agent:jar}"`，无本机绝对缓存路径，且不影响无 Mockito 的纯 API/核心模块。
+  - Playwright 浏览器选择：[playwright.config.js](../baosys-manager-ui/playwright.config.js)、[proxy.test.cjs](../scripts/tests/proxy.test.cjs) 与 [dual-system.test.cjs](../scripts/tests/dual-system.test.cjs) 均改为 `PLAYWRIGHT_CHANNEL || (CI ? 'chromium' : 'msedge')`，本地保持 Edge，CI 显式安装并选用 Playwright Chromium。
+- **跨平台依赖隔离与分层 CI 工作流**：
+  - 新增跨平台脚本 [check-dependency-isolation.cjs](../scripts/check-dependency-isolation.cjs)（支持 `--examples` 检查核心 6 模块 + `examples/notes` 3 模块，支持 `--offline`）；保留 [check-dependency-isolation.ps1](../scripts/check-dependency-isolation.ps1) 并改为委托调用 `.cjs`，消除双份漂移。
+  - 新增仓内 GitHub Actions 流水线 [ci.yml](../.github/workflows/ci.yml)（固定 Temurin JDK 17、Node `22.4.0`、Playwright Chromium），按成本分 3 个 Job：`backend-and-isolation`（PR 必跑核心与 `examples/notes` 的单元 + PostgreSQL/Gateway 集成测试、`check-dependency-isolation.cjs --examples`、`lifecycle.test.cjs`）、`frontend-and-browser`（PR 必跑双前端 `npm ci` + `npm run build`、`@baosys/common-ui` 源码同步检查、Playwright 模拟 API 浏览器回归）以及 `e2e-https-smoke`（`main` push / tag / `workflow_dispatch` / `run-e2e` 标签 PR 必跑完整含前端打包 `mvn -B -Pexamples verify -DskipTests` 与真实 Nginx TLS 单/双系统 E2E 烟测 `proxy.test.cjs` + `dual-system.test.cjs`）。
+- **中英文主题文档全面校准**：
+  - 成对更新 [development.md](development.md) / [development.en.md](development.en.md)、[shared-infrastructure.md](shared-infrastructure.md) / [shared-infrastructure.en.md](shared-infrastructure.en.md)、[environment-variables.md](environment-variables.md) / [environment-variables.en.md](environment-variables.en.md)、[dependency-boundaries.md](architecture/dependency-boundaries.md) / [dependency-boundaries.en.md](architecture/dependency-boundaries.en.md) 及根目录 [README.md](../README.md) / [README.en.md](../README.en.md)。
+  - 已删除不存在的 `StorageJsonCompatibilityTest` 虚假测试承诺与已退役的 `baosys-common-password` 过期表述；同步 Node `22.4+`、OAuth 2.1 强制 PKCE S256 与网关双模式互斥、`authCsrfPath`、`examples/notes/` 与双系统真实链路验证入口、CI 分层结构，并清晰区分模拟 API 浏览器测试与真实打包链路烟测。
+- **本地验证结果与边界**：
+  - 核心 10 模块：`mvn -B -o verify -Pintegration-tests "-Dskip.frontend=true"` 全部通过（Surefire 143 + Failsafe 64 = **207 项通过**，0 失败、0 错误、0 跳过；55 份 XML 报告核对），验证可移植 `byte-buddy-agent` 在有/无 Mockito 模块均正常。
+  - 示例后端 9 模块：`mvn -B -o "-Pexamples,integration-tests" -pl examples/notes/notes-service,examples/notes/notes-web -am verify "-Dskip.frontend=true"` 全部通过（含真实 PostgreSQL 17 `NotesIntegrationTest` 与依赖隔离单测）。
+  - 跨平台与 PowerShell 依赖隔离检查：`node scripts/check-dependency-isolation.cjs --examples --offline` 与 `check-dependency-isolation.ps1 --examples --offline` 全部 **9 模块 `PASS`**。
+  - 构建/启动生命周期回归：`node --test scripts/tests/lifecycle.test.cjs` **6 项通过**（0 失败、0 跳过）。
+  - 前端构建与模拟 API 浏览器回归：`baosys-manager-ui` 与 `examples/notes/notes-ui` 的 `vue-tsc --noEmit && vite build` 均通过；`npm --prefix baosys-manager-ui run test:browser` **86 项全通过**（0 失败、0 跳过）。
+  - 静态校验：`.github/workflows/ci.yml` 通过 SnakeYAML 2.4 完整解析校验；全仓 35 份 Markdown 文档相对链接与标题锚点校验 0 断链；全仓 `StorageJsonCompatibilityTest` 与 `20.19` 残留清零；`git diff --check` 无空白异常。
+  - **如实注明验证边界**：`.github/workflows/ci.yml` 已在本地完成 YAML 语法校验且对应核心命令均在本地复现通过，但尚未推送至 GitHub 远端在云端 `ubuntu-latest` runner 上实际触发运行；同时历史残留空文件 `baosys-manager/package-lock.json`（已被历史提交追踪）未擅自删除，T04 继续保持跳过。修改保留在工作区，未提交或推送。
 
 ## 7. 后续按需项目
 
@@ -339,15 +400,20 @@
 
 ### 8.2 命令与环境边界
 
-T01 已移除普通构建清空运行文件的副作用，使用正常构建流程，无需 `maven.antrun.skip`。构建/启动生命周期回归使用隔离目录，不连接业务数据库。现有验证入口如下，新示例及 HTTPS 烟测的统一入口由 T09/T10 补充：
+T01 已移除普通构建清空运行文件的副作用，使用正常构建流程，无需 `maven.antrun.skip`。构建/启动生命周期回归使用隔离目录，不连接业务数据库。完整本地与 CI 验证入口如下：
 
 ```powershell
 node --test scripts/tests/lifecycle.test.cjs
 mvn verify -Pintegration-tests
-./scripts/check-dependency-isolation.ps1
+mvn -Pexamples,integration-tests -pl examples/notes/notes-service,examples/notes/notes-web -am verify "-Dskip.frontend=true"
+node scripts/check-dependency-isolation.cjs --examples
 npm --prefix baosys-manager-ui ci
 npm --prefix baosys-manager-ui run build
 npm --prefix baosys-manager-ui run test:browser
+npm --prefix examples/notes/notes-ui ci
+npm --prefix examples/notes/notes-ui run build
+node --test scripts/tests/proxy.test.cjs
+node --test scripts/tests/dual-system.test.cjs
 git diff --check
 ```
 

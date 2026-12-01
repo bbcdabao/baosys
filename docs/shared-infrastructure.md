@@ -2,8 +2,8 @@
 
 [English](shared-infrastructure.en.md)
 
-基础实现、日志和运维资源放在 `baosys-common`；WebFlux、SPA 和网关安全放在 `baosys-common-gateway`；MVC 和资源服务安全放在 `baosys-common-resource`。HTTP 协议模型仍在 `baosys-common-api`，security-core 和 password 保持独立。
-前端实现放在 `baosys-common-ui`（npm 包 `@baosys/common-ui`），由Manager UI 的本地依赖引用。
+基础实现、密码编码、日志和运维资源放在 `baosys-common`；WebFlux、SPA 和网关安全放在 `baosys-common-gateway`；MVC 和资源服务安全放在 `baosys-common-resource`。HTTP 协议模型仍在 `baosys-common-api`，`baosys-common-security-core` 保持独立。
+前端实现放在 `baosys-common-ui`（npm 包 `@baosys/common-ui`），由 Manager UI 及最小第二子系统样例 `examples/notes/notes-ui` 通过本地依赖消费。
 
 ## SPA 托管
 
@@ -49,7 +49,7 @@ public ApiResponse<Void> create(@AuthenticationPrincipal Jwt jwt, @Valid @Reques
 }
 ```
 
-完整的[可执行归属示例](../baosys-manager/baosys-manager-service/src/test/java/baosys/example/AccountOwnedRecordController.java)只操作自己的表，列表查询也以该账户 ID 过滤，不访问 Manager 账户或会话表。[身份集成测试](../baosys-manager/baosys-manager-service/src/test/java/baosys/manager/app/controllers/AccountIdentityIntegrationTest.java)使用真实 PostgreSQL 和签名令牌验证写入、重登后读取、换号隔离及旧令牌刷新。示例只在测试中导入，不进入生产 JAR；完整第二子系统在 T09 交付。实际业务仍按需配置操作权限。
+完整的[可执行归属示例](../baosys-manager/baosys-manager-service/src/test/java/baosys/example/AccountOwnedRecordController.java)只操作自己的表，列表查询也以该账户 ID 过滤，不访问 Manager 账户或会话表。[身份集成测试](../baosys-manager/baosys-manager-service/src/test/java/baosys/manager/app/controllers/AccountIdentityIntegrationTest.java)使用真实 PostgreSQL 和签名令牌验证写入、重登后读取、换号隔离及旧令牌刷新。该测试示例不进入生产 JAR；完整的最小第二子系统实现见 [examples/notes/](../examples/notes/README.md)（通过 `-Pexamples` 可选构建）。实际业务仍按需配置操作权限。
 
 缺失或非法 `account_id` 抛出 `InvalidBearerTokenException`，经公共错误处理返回 HTTP 401、`UNAUTHORIZED` 和 `WWW-Authenticate: Bearer ... error="invalid_token"`，challenge 描述要求刷新或重登。绝不把 `sub` 当作账户 ID。`JwtVerification` 不全局强制新增声明，因此 Manager 现有接口继续兼容旧令牌；其 `/users/me`、审计操作和会话管理仍按登录记录解析账户并检查撤销。只依赖离线 JWT 的业务不会因此获得即时撤销能力。
 
@@ -65,7 +65,7 @@ public ApiResponse<Void> create(@AuthenticationPrincipal Jwt jwt, @Valid @Reques
 
 认证内部通道保留 Axios HTTP 错误以判断刷新结果，业务边界再统一转换；`AccountChangedError`、`LoginExpiredError` 和已转换的 `RequestError` 保持原实例，避免丢失语义或重复包装。
 
-每个应用传入自己的 `csrfPath` 和 `recoverSession` 回调：Manager 使用 browser-auth 刷新，
+每个应用传入自己的 `csrfPath`（可选传入 `authCsrfPath`，默认回退到 `csrfPath`）和 `recoverSession` 回调：Manager 的业务与认证刷新共用同一网关；其他子系统将 `csrfPath` 指向自身网关、将 `authCsrfPath` 指向 Manager 网关（`/api/baosys-manager/csrf`）以保护 `/browser-auth/refresh`。
 Manager 通过 `authPrefix` 排除认证端点的自动重试；
 登录、注销使用独立认证请求通道，仍受 CSRF 和认证操作协调保护。凭据不写入浏览器存储。
 
@@ -73,17 +73,18 @@ Manager 通过 `authPrefix` 排除认证端点的自动重试；
 
 Manager Store 用 `checking`、`ready`、`error`、`expired` 等明确状态协调身份，将用户与目录作为单个内存快照发布。复核失败保留旧快照仅供展示，受保护布局复用 `PageState` 提供重试；只有身份与路由权限确认后才挂载业务页。两个管理列表通过小型 `useLatestRequest` 处理乱序与离页，具体接入规则见[前端规范](frontend-conventions.md#认证-store-与角色边界)。
 
-公共包使用 TypeScript 源码导出，没有单独发布步骤。Manager UI 的 `.npmrc` 固定 `install-links=true`，
-将本地包打包安装到各自 `node_modules`，Axios 由应用提供。修改公共包后在Manager UI 目录重新执行 `npm ci`，
+公共包使用 TypeScript 源码导出，没有单独发布步骤。各消费 UI 的 `.npmrc` 固定 `install-links=true`，
+将本地包打包安装到各自 `node_modules`，Axios 由应用提供。修改公共包后在各消费 UI 目录（`baosys-manager-ui`、`examples/notes/notes-ui`）重新执行 `npm ci`，
 避免继续使用旧安装副本。修改依赖清单时更新对应 `package-lock.json`，不要手改锁文件。
 Vite 显式预构建公共入口及 Arco 自动导入的样式入口，避免首次访问懒加载页面时重新优化依赖、整页重载并丢失认证状态。浏览器测试在每个应用内部串行运行，冷缓存也应一次通过，不能依靠重跑掩盖首次加载问题。
 
 ## 构建
 
-根 `pom.xml` 集中管理 Node `v22.4.0`、npm `10.8.1`、frontend-maven-plugin `1.15.1` 和插件执行配置。
-Manager Web 模块只指定 `ui.path` 并启用插件；均执行 `npm ci --no-audit --no-fund` 和 `npm run build`。
+根 `pom.xml` 集中管理 Node `v22.4.0`、npm `10.8.1`、`frontend-maven-plugin 1.15.1` 和插件执行配置，与前端 `engines.node`（`>=22.4.0`）及 CI 保持一致。
+Manager Web（以及 `-Pexamples` 下的 `examples/notes/notes-web`）只指定 `ui.path` 并启用插件；均执行 `npm ci --no-audit --no-fund` 和 `npm run build`。
 UI 与公共 npm 包不加入 Maven Reactor，构建时需要保留仓库内的相对目录布局。
 `-Dskip.frontend=true` 可跳过前端安装和构建，发布构建不要使用此开关。
+使用 Mockito 的后端模块通过根 POM 管理的 `maven-dependency-plugin:properties` 可移植绑定 `byte-buddy-agent`（不写入本机绝对缓存路径）。
 
 根 POM 通过 `pluginManagement` 提供应用产物收集。可运行应用在 `build/plugins` 中显式启用以下插件，继续保留自身的 Spring Boot 打包插件；公共库不启用：
 
@@ -121,15 +122,10 @@ HTTP（包括 SSE）使用 Spring 管理的 ObjectMapper，遵循应用的 Jacks
 
 存储配置刻意保持旧 `new ObjectMapper()` 行为：字段名、类注解、枚举、null、数值和日期规则不变，
 未知字段仍报错，不自动注册 HTTP 的日期模块或命名策略。现有 UTF-8 转换不变，Properties 等非 JSON 节点格式不变。
-平台不包含业务存储服务，也不执行数据迁移。
-
-`StorageJsonCompatibilityTest` 使用按旧格式固定的样本验证拨测结果、主节点、探针组、系统配置（含 Redis）、
-空字段、泛型列表、UTF-8、未知字段、枚举和并发访问；验证旧数据可读、新写入可由旧 mapper 读取及输出一致。
-这些是代码契约样本，未读取生产数据。未来如改变存储格式，必须增加版本与迁移策略，并用脱敏历史样本验证。
+当前平台仓库不包含使用 `StorageJson.legacy()` 的业务存储服务，也不执行数据迁移，因此仓内未预置业务存储样本测试；未来业务接入或改变存储格式时，须增加版本与迁移策略，并使用实际脱敏历史样本补充兼容性与并发测试。
 
 ## 验证
 
-根目录运行 `mvn verify -Pintegration-tests`：包含前端安装/构建、默认后端测试、Manager 网关及 PostgreSQL 集成测试。
-数据库集成测试需要 Docker，本机 HTTP 测试需要回环端口。各 UI 目录运行 `npm run test:browser`，
-浏览器默认使用 Edge，可用 `PLAYWRIGHT_CHANNEL` 切换。
-测试覆盖公共 SPA 配置、自定义资源目录、路由排除、序列化兼容、日志/运维配置导入和管理端点权限。
+根目录运行 `mvn verify -Pintegration-tests`：包含前端安装/构建、默认后端测试、Manager 网关及 PostgreSQL 集成测试；运行 `node scripts/check-dependency-isolation.cjs --examples` 检查运行时依赖边界。
+数据库集成测试需要 Docker，本机 HTTP 测试需要回环端口。Manager UI 目录运行 `npm run test:browser`（模拟 API 浏览器套件），本地默认 Edge、CI 默认 Chromium，均可用 `PLAYWRIGHT_CHANNEL` 切换；真实打包后的 Nginx TLS 单系统与双系统端到端验证见 [启动与部署](development.md#可重复的真实链路验证)。
+后端测试覆盖公共 SPA 配置、自定义资源目录、路由排除、日志/运维配置导入和管理端点权限。

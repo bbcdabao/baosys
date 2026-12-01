@@ -19,6 +19,7 @@
 
   <properties>
     <testcontainers.version>2.0.5</testcontainers.version>
+    <baosys.test.argLine>"-javaagent:${net.bytebuddy:byte-buddy-agent:jar}"</baosys.test.argLine>
   </properties>
 
   <dependencies>
@@ -244,6 +245,10 @@
     </resources>
     <finalName>baosys-manager</finalName>
     <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>

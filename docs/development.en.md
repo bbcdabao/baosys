@@ -6,12 +6,12 @@ The system has not yet been deployed; initialize it against an empty database. C
 
 ## Environment and build
 
-Requires JDK 17, Maven 3.9+, Node.js 20.19+, and PostgreSQL 17. Database integration tests require Docker.
+Requires JDK 17, Maven 3.9+, Node.js 22.4+ (pinned to `v22.4.0` / npm `10.8.1` to match the locked `vue-i18n` and root POM), and PostgreSQL 17. Database integration tests and E2E proxy tests require Docker.
 
 ```powershell
 docker run --name baosys-postgres -e POSTGRES_DB=app_db -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres123456 -p 5432:5432 -d postgres:17-alpine
 mvn install -DskipTests "-Dskip.frontend=true"
-npm --prefix baosys-manager-ui install
+npm --prefix baosys-manager-ui ci
 ```
 
 If PostgreSQL is already available, create `app_db` and configure its connection settings instead of starting a container. On Windows, use `npm.cmd` if `npm.ps1` is blocked.
@@ -105,20 +105,28 @@ The catalog is packaged from the repository root at build time. Rebuild after ch
 ## Testing and packaging
 
 ```powershell
-# Default tests exclude *IntegrationTest and do not require Docker
+# Default unit tests exclude *IntegrationTest and do not require Docker
+# Modules using Mockito attach byte-buddy-agent portably via Maven properties
 mvn test "-Dskip.frontend=true"
-# Full backend tests: Manager database tests use an isolated Testcontainers database
+# Full core backend tests: unit + gateway + Testcontainers PostgreSQL integration tests
 mvn -Pintegration-tests verify "-Dskip.frontend=true"
-# Frontend type checking and production build
+# Cross-platform runtime dependency boundary check (--examples also checks examples/notes)
+node scripts/check-dependency-isolation.cjs --examples
+# Frontend type checking and production build (run Prettier on changed files only)
 npm --prefix baosys-manager-ui run build
-# Login returns, default-system form, fallback page, and same-origin two-tab authentication
-# Uses the local Edge browser by default; HTTP endpoints are test doubles
+# Mocked-API browser suite: login returns, default-system form, fallback page, and same-origin two-tab auth
+# Defaults to Edge locally and Chromium in CI; override with PLAYWRIGHT_CHANNEL
 npm --prefix baosys-manager-ui run test:browser
-# Full package including frontend; verify also copies application JARs to out
+# Full package including frontend (core modules); add -Pexamples to include the minimal second subsystem
 mvn clean verify
 # Build/startup lifecycle regression: temporary applications and keys, no database
 node --test scripts/tests/lifecycle.test.cjs
 ```
+
+The repository GitHub Actions workflow lives in [ci.yml](../.github/workflows/ci.yml), pinned to Temurin JDK 17, Node `22.4.0`, and Playwright Chromium, organized by cost:
+
+- Required on every PR: core and `examples/notes` unit + PostgreSQL integration tests, cross-platform dependency isolation check, `lifecycle.test.cjs`, `npm ci` + build for Manager UI and Notes UI, and the mocked-API browser regression suite (`mvn test` never substitutes for full verification).
+- On pushes to `main`, release tags, manual `workflow_dispatch`, or PRs labeled `run-e2e`: full packaged build including frontends (`mvn -B -Pexamples verify -DskipTests`) followed by real Nginx TLS single-system and dual-system E2E smoke tests (`proxy.test.cjs` and `dual-system.test.cjs`).
 
 Lifecycle tests require JDK 17, Maven, and Node on PATH. Maven runs offline, so complete a normal build first to cache plugins. Windows tests BAT/PowerShell by default; Linux tests Bash. To also test Git Bash on Windows, set `BAOSYS_TEST_BASH` to the full path of `bash.exe`. Fixtures use isolated directories with spaces under `.run/lifecycle-tests/` and are removed afterwards.
 
@@ -127,7 +135,7 @@ Artifacts:
 - `baosys-manager/baosys-manager-service/target/baosys-manager.jar`
 - `baosys-manager-web/target/baosys-manager-web.jar`
 
-Deploy each application with `java -jar <application-jar-path>`. The Web JAR includes frontend resources, so Vite is not required. For local packaged execution, restore `MANAGER_PUBLIC_ORIGIN=http://localhost:8080`. For production, use the browser's actual HTTPS origin. The shared-login cookies are currently HttpOnly and SameSite=Lax, but the implementation does not set `Secure`; production HTTPS deployments must add a configurable `Secure` cookie attribute and enable it through their deployment configuration. Both processes must use the same issuer and reachable JWKS URLs. In containers, use actual network addresses for the database, Service, and JWKS.
+Deploy each application with `java -jar <application-jar-path>`. The Web JAR includes frontend resources, so Vite is not required. For local packaged execution, restore `MANAGER_PUBLIC_ORIGIN=http://localhost:8080`. For production, use the browser's actual HTTPS origin. The shared-login cookies are currently HttpOnly and SameSite=Lax without `Secure` (evolution task T04 remains intentionally skipped for test-node deployments; production HTTPS deployments must add a configurable `Secure` cookie attribute and enable it explicitly). Both processes must use the same issuer and reachable JWKS URLs. In containers, use actual network addresses for the database, Service, and JWKS.
 
 The first deployment runs only V1. After deployment, add V2 and subsequent migrations for schema changes; do not modify an executed V1.
 
@@ -147,7 +155,7 @@ V1 creates `cleanup_inactive_user_login_sessions()` but does not schedule it. To
 
 Stop the local database container with `docker stop baosys-postgres`; resume it with `docker start baosys-postgres`.
 
-Browser tests use an installed Edge browser by default. Elsewhere, set `PLAYWRIGHT_CHANNEL=chromium` and run `npx playwright install chromium` in the UI directory. Tests start an independent Vite server on local port 5178 and cover real cookies, Web Locks, cross-tab notifications, and automatic retries. They do not replace backend PostgreSQL integration tests. Production coordination depends on same-origin access and browser capabilities; without Web Locks or usable storage, coordination is limited to one page.
+Browser tests use an installed Edge browser locally and Chromium in CI by default. Elsewhere, set `PLAYWRIGHT_CHANNEL=chromium` and run `npx playwright install chromium` in the UI directory. Tests start an independent Vite server on local port 5178 and cover real cookies, Web Locks, cross-tab notifications, and automatic retries using mocked APIs. They do not replace backend PostgreSQL integration tests or real Nginx/dual-system E2E smoke tests. Production coordination depends on same-origin access and browser capabilities; without Web Locks or usable storage, coordination is limited to one page.
 
 Production navigation tests also build default and explicit Manager address variants under `.run/manager-navigation/`. Browser request interception serves the same default bundle at two test domains to verify Hash login returns, repeated sign-out, and nested return URLs. These tests use real frontend artifacts with mocked APIs; they do not validate real TLS, Nginx, or backend authentication.
 
@@ -235,7 +243,7 @@ spring:
             require-authorization-consent: false
 ```
 
-Read endpoints from public Discovery, send `state`, PKCE S256 and OIDC `nonce`, and exchange the code on the client's server using its own secret. Encoded secrets use Spring formats such as `{bcrypt}…`; consent requirements depend on the integration. Dynamic client registration and Gateway OAuth login remain disabled.
+Read endpoints from public Discovery, send `state`, PKCE S256 and OIDC `nonce`, and exchange the code on the client's server using its own secret. The authorization server globally requires PKCE `S256` on all authorization-code requests (rejecting missing PKCE and `plain`). Encoded secrets use Spring formats such as `{bcrypt}…`; consent requirements depend on the integration. Dynamic client registration remains disabled, and internal gateways do not need Gateway OAuth login enabled. When a gateway explicitly opts into `baosys.browser-oauth2.enabled=true`, it automatically attaches PKCE `S256` and restricts resource-server authentication to explicit `Authorization` headers and its own OAuth2 WebSession, without falling back to the shared `BAOSYS_ACCESS_TOKEN` cookie.
 
 An unauthenticated authorization request goes to the public Vue login page. Shared login returns to this platform's exact authorization endpoint, which validates the registered `redirect_uri` before redirecting to the third-party domain. Shared-login return URLs retain their same-host restriction; cross-origin OAuth callbacks do not require cross-domain cookies.
 
@@ -243,34 +251,38 @@ Use the OAuth Access Token for UserInfo. OIDC logout uses the current authorizat
 
 ### Reproducible integration test
 
-Requires JDK 17, Maven, Node, Docker, installed UI dependencies, and Edge (or an installed Chromium selected through `PLAYWRIGHT_CHANNEL`). From the repository root:
+Requires JDK 17, Maven 3.9+, Node 22.4+, Docker, installed UI dependencies, and Edge (or an installed Chromium selected through `PLAYWRIGHT_CHANNEL=chromium`). From the repository root:
 
 ```sh
 docker pull nginx:1.28-alpine
 docker pull postgres:17-alpine
+# 1. Single-system reverse proxy + TLS + OAuth 2.1/OIDC E2E smoke
 mvn -pl baosys-manager/baosys-manager-service,baosys-manager-web -am package -DskipTests
 node --test scripts/tests/proxy.test.cjs
+# 2. Dual-system (Manager + DEMO Notes, dual-gateway CSRF, same-origin multi-tab refresh/switch/logout) E2E smoke
+mvn -Pexamples verify -DskipTests
+node --test scripts/tests/dual-system.test.cjs
 ```
 
-The [test](../scripts/tests/proxy.test.cjs) launches isolated PostgreSQL, real Nginx TLS, packaged Service/Web and a browser. It generates temporary signing material and a self-signed certificate, using two `.test` domains without changing hosts files or global certificate trust. It loads the checked-in Nginx template with only upstream ports replaced. Logs and temporary files remain under `.run/proxy-tests/`; the test removes its own containers and processes on exit.
+Both [proxy.test.cjs](../scripts/tests/proxy.test.cjs) and [dual-system.test.cjs](../scripts/tests/dual-system.test.cjs) launch isolated PostgreSQL 17, real Nginx 1.28 TLS, real packaged JARs, and a browser. They generate temporary signing material and self-signed certificates using `.test` domains without changing hosts files or global certificate trust. Logs and temporary files remain under `.run/proxy-tests/` and `.run/dual-system-tests/`; containers and processes are removed on exit.
 
 The [Gateway forwarding regression](../baosys-manager-web/src/test/java/baosys/managerweb/security/GatewayForwardingIntegrationTest.java) uses real Netty connections to check inbound HTTPS host/port and client-address restoration, unchanged single-valued downstream headers without an added `/api` prefix, and local HTTP requests without proxy headers.
 
-The script also builds `tests/request-harness.html` into a separate temporary directory served by the test Nginx. A real duplicate-account request checks that the frontend `RequestError` retains the business code and trace ID from the backend's HTTP 409 response. This test page is never included in the normal `dist/` or Web package.
+The proxy script also builds `tests/request-harness.html` into a separate temporary directory served by the test Nginx. A real duplicate-account request checks that the frontend `RequestError` retains the business code and trace ID from the backend's HTTP 409 response. This test page is never included in the normal `dist/` or Web package.
 
 If the OAuth browser case fails, it reports the current URL, page JavaScript errors and body text, and saves `oauth-failure.zip` in that run's temporary directory for the Playwright trace viewer. Failed cases are not automatically retried.
 
-Coverage includes public Discovery/JWKS, spoofed forwarding headers, shared login/logout, authorization code exchange and refresh, cross-origin callback, UserInfo, OIDC logout and shared-login return URL restrictions. Explicit HTTPS cookie Secure configuration remains a separate T04 deliverable; passing proxy tests does not constitute cookie-attribute acceptance.
+Coverage includes public Discovery/JWKS, spoofed forwarding headers, shared login/logout, PKCE S256 authorization code exchange and refresh, cross-origin callback, UserInfo, OIDC logout, shared-login return URL restrictions, and full Manager + `DEMO` Notes dual-system entry/operation permissions, stable `account_id`, dual-gateway CSRF isolation, same-origin multi-tab concurrent refresh, and unified sign-out. Explicit HTTPS cookie `Secure` configuration (evolution task T04) remains skipped for test-node deployments; passing proxy tests does not constitute cookie `Secure`-attribute acceptance.
 
 ### Subsystem integration
 
-Gateway CSRF is controlled by `spring.security.gateway.csrf-enabled`, defaulting to `false`. Set `CSRF_ENABLED=true` to enable it in Manager Web. When disabled, no CSRF validation or CSRF cookie is applied; the token endpoint returns `{"enabled":false}` and the UI skips the CSRF header. When enabled, existing token validation and Bearer exemptions apply.
+Gateway CSRF is controlled by `spring.security.gateway.csrf-enabled`, defaulting to `false`. Set `CSRF_ENABLED=true` to enable it in each gateway. When disabled, no CSRF validation or CSRF cookie is applied; the token endpoint returns `{"enabled":false}` and the UI skips the CSRF header. When enabled, existing token validation and Bearer exemptions apply.
 
-Other subsystems need their own Vite base, Router base, and static-host prefix, and must set `VITE_MANAGER_UI_BASE_URL=https://example.com/baosys-manager/` at build time. Each gateway must configure `spring.security.gateway.csrf-path=/api/baosys-xxxx/csrf` and a distinct `spring.security.gateway.csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`. The frontend requests the same CSRF path.
+Other subsystems need their own Vite base, Router base, and static-host prefix, and must set `VITE_MANAGER_UI_BASE_URL=https://example.com/baosys-manager/` at build time. Each gateway must configure `spring.security.gateway.csrf-path=/api/baosys-xxxx/csrf` and a distinct `spring.security.gateway.csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`. When calling `createRequests`, point `csrfPath` to the subsystem's own gateway and `authCsrfPath` to Manager's `/api/baosys-manager/csrf` for `/browser-auth/refresh`.
 
-The shared security module automatically permits this exact path, and the controller handles it locally at the gateway. CSRF cookies are HttpOnly with Path=/ and distinct names per gateway. Authentication cookie sharing and the Refresh Cookie path remain unchanged.
+The shared security module automatically permits each gateway's exact CSRF path, and the controller handles it locally at the gateway. CSRF cookies are HttpOnly with Path=/ and distinct names per gateway. Authentication cookie sharing and the Refresh Cookie path remain unchanged.
 
-Local applications on different ports share cookies, but not localStorage, BroadcastChannel, or Web Locks; this does not provide cross-port refresh coordination. The platform foundation includes only Manager, with a real single-Manager Nginx/TLS regression test. New subsystems still require separate acceptance testing for two-system account switching, logout, concurrent refresh and the actual deployment network.
+Local applications on different ports share cookies, but not localStorage, BroadcastChannel, or Web Locks; this does not provide cross-port refresh coordination and no cross-port bridge is added. The repository includes a runnable minimal second subsystem in [examples/notes/](../examples/notes/README.md) (system code `DEMO`, enabled only via `-Pexamples` and excluded from the default catalog and default startup group), demonstrating API, Service, Web, UI, dual-system Nginx routing, and real dual-system E2E verification. Production integrations should still complete acceptance testing against their actual domains, proxy topology, and catalog.
 
 Base error codes, trace IDs and bounded executors live in baosys-common. WebFlux error handling and tracing live in baosys-common-gateway; Servlet error handling, tracing and MVC async configuration live in baosys-common-resource. Generic errors now use VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN and INTERNAL_ERROR (see [component reference](../baosys-common/README.md)); domain-specific codes and OAuth2/OIDC protocol responses are preserved. Trace IDs flow through gateway forwarding, Servlet dispatch, Reactor Context and managed tasks. The executor setting shutdown-timeout-seconds controls the grace wait and a second wait after interruption. MVC Callable uses common.mvc.async-executor.*. Forced process termination cannot guarantee cleanup.
 

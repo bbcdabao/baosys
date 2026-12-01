@@ -28,12 +28,12 @@ The project keeps its scope small. Permissions are currently assigned directly t
 |---|---|
 | Account management | User CRUD, account activation and deactivation, permission assignment, default subsystem selection |
 | Login navigation | Shared login page, return to the requested page, default home page, list of authorized systems |
-| Authentication and authorization | JWT, HttpOnly cookies, CSRF validation for browser requests, system access and API permission checks |
+| Authentication and authorization | JWT, HttpOnly cookies, OAuth 2.1 authorization code (mandatory PKCE S256), CSRF validation for browser requests, system access and API permission checks |
 | Session management | Session inspection and revocation, logout, auditing of authorization changes |
 | Administration UI | Vue frontend, Chinese and English, theme switching |
-| Integration conventions | System and permission catalog, independent frontend paths and API prefixes, shared security modules for gateways and resource services |
+| Integration conventions | System and permission catalog, independent frontend paths and API prefixes, shared security modules for gateways and resource services, minimal second-subsystem example |
 
-**This repository currently contains the Manager application and shared modules.** Other business subsystems must be developed and integrated separately. The default system catalog currently registers only MGR. The system configuration page is currently a UI scaffold.
+**This repository contains the Manager application, shared modules, and an optional minimal second-subsystem example in [examples/notes/](examples/notes/README.md) (system code `DEMO`, built via `-Pexamples`).** The default system catalog registers only `MGR`, and the default build and startup group exclude examples. The system configuration page is currently a UI scaffold.
 
 ## Project structure
 
@@ -48,6 +48,7 @@ The project keeps its scope small. Permissions are currently assigned directly t
 | `baosys-manager/baosys-manager-service` | Business logic, authorization server, and database access; port 9090 by default |
 | `baosys-manager-web` | API gateway and frontend static resource host; port 8080 by default |
 | `baosys-manager-ui` | Vue administration frontend; development server on port 5173 by default |
+| `examples/notes` | Optional (`-Pexamples`) minimal second-subsystem example (API/Service/Web/UI), system code `DEMO` |
 
 The stack includes Java 17, Spring Boot, Spring Cloud Gateway, MyBatis Plus, PostgreSQL, Flyway, Vue 3, TypeScript, Vite, Pinia, and Arco Design. See [pom.xml](pom.xml) and [package.json](baosys-manager-ui/package.json) for exact versions.
 

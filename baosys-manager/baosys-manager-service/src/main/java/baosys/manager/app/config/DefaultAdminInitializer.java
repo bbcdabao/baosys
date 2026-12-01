@@ -6,6 +6,8 @@ import baosys.manager.infra.database.entity.PermissionChangeAuditEntity;
 import baosys.manager.infra.database.entity.UserInfoEntity;
 import baosys.manager.infra.database.mapper.PermissionChangeAuditMapper;
 import baosys.manager.infra.database.mapper.UserInfoMapper;
+import baosys.manager.api.module.payloads.UserCreateRequest;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import org.slf4j.Logger;
@@ -91,6 +93,14 @@ public class DefaultAdminInitializer implements ApplicationRunner {
         if (password == null || password.length() < 12) {
             throw new IllegalStateException(
                 "DEFAULT_ADMIN_PASSWORD must contain at least 12 characters"
+            );
+        }
+        if (
+            password.getBytes(StandardCharsets.UTF_8).length >
+            UserCreateRequest.MAX_PASSWORD_UTF8_BYTES
+        ) {
+            throw new IllegalStateException(
+                "DEFAULT_ADMIN_PASSWORD must not exceed 72 UTF-8 bytes"
             );
         }
         return password;

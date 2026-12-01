@@ -241,4 +241,113 @@ class UserControllerIntegrationTest extends PostgreSqlIntegrationTest {
             users.delete(literal.id(), 1L);
         }
     }
+
+    @Test
+    void passwordUtf8ByteBoundariesReturnBusinessErrorOnCreateAndUpdate() throws Exception {
+        String token = adminToken();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        String name = "pw" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String valid72Multibyte = "密".repeat(24);
+        String valid72Ascii = "a".repeat(72);
+
+        mvc.perform(
+            post("/v1/users")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    mapper.writeValueAsString(
+                        Map.of(
+                            "name",
+                            name,
+                            "pass",
+                            valid72Multibyte,
+                            "permissions",
+                            List.of("MGR"),
+                            "defaultSystemType",
+                            "MGR"
+                        )
+                    )
+                )
+        ).andExpect(status().isOk());
+
+        var created = userMapper.findByUserName(name).orElseThrow();
+        try {
+            browserAuth.login(name, valid72Multibyte, null, null);
+
+            for (String invalid : List.of("a".repeat(73), "密".repeat(25), "a".repeat(71) + "é", "short77")) {
+                mvc.perform(
+                    post("/v1/users")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                            mapper.writeValueAsString(
+                                Map.of(
+                                    "name",
+                                    "x" + UUID.randomUUID().toString().replace("-", "").substring(0, 8),
+                                    "pass",
+                                    invalid,
+                                    "permissions",
+                                    List.of("MGR"),
+                                    "defaultSystemType",
+                                    "MGR"
+                                )
+                            )
+                        )
+                )
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("USER_400_003"))
+                    .andExpect(jsonPath("$.traceId").isNotEmpty());
+
+                mvc.perform(
+                    put("/v1/users")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                            mapper.writeValueAsString(
+                                Map.of(
+                                    "id",
+                                    created.getId(),
+                                    "name",
+                                    name,
+                                    "pass",
+                                    invalid,
+                                    "permissions",
+                                    List.of("MGR"),
+                                    "defaultSystemType",
+                                    "MGR"
+                                )
+                            )
+                        )
+                )
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("USER_400_003"))
+                    .andExpect(jsonPath("$.traceId").isNotEmpty());
+            }
+
+            mvc.perform(
+                put("/v1/users")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        mapper.writeValueAsString(
+                            Map.of(
+                                "id",
+                                created.getId(),
+                                "name",
+                                name,
+                                "pass",
+                                valid72Ascii,
+                                "permissions",
+                                List.of("MGR"),
+                                "defaultSystemType",
+                                "MGR"
+                            )
+                        )
+                    )
+            ).andExpect(status().isOk());
+            browserAuth.login(name, valid72Ascii, null, null);
+        } finally {
+            users.delete(created.getId(), 1L);
+        }
+    }
 }

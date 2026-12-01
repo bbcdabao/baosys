@@ -86,8 +86,7 @@ class AuthorizationServerIntegrationTest extends PostgreSqlIntegrationTest {
     }
 
     @Test
-    void publishesMetadataAndAllowsAuthorizationWithoutPkceButRequiresClientCredentials()
-        throws Exception {
+    void publishesMetadataAndEnforcesOAuth21PkceS256AndClientCredentials() throws Exception {
         mvc.perform(get("/.well-known/openid-configuration"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.issuer").value("http://localhost:9090/baosys-manager"))
@@ -96,6 +95,7 @@ class AuthorizationServerIntegrationTest extends PostgreSqlIntegrationTest {
                     "http://localhost:9090/baosys-manager/oauth2/revoke"
                 )
             );
+        // OAuth 2.1 requires PKCE (S256): missing challenge and plain method are both rejected.
         mvc.perform(
             get("/oauth2/authorize")
                 .with(user("1"))
@@ -103,6 +103,36 @@ class AuthorizationServerIntegrationTest extends PostgreSqlIntegrationTest {
                 .queryParam("client_id", JwtConstants.BROWSER_CLIENT_ID)
                 .queryParam("redirect_uri", "http://localhost:8080/login/oauth2/code/baosys")
                 .queryParam("scope", "openid profile")
+        )
+            .andExpect(status().is3xxRedirection())
+            .andExpect(header().string("Location", org.hamcrest.Matchers.containsString("error=invalid_request")))
+            .andExpect(header().string("Location", org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("code="))));
+        mvc.perform(
+            get("/oauth2/authorize")
+                .with(user("1"))
+                .queryParam("response_type", "code")
+                .queryParam("client_id", JwtConstants.BROWSER_CLIENT_ID)
+                .queryParam("redirect_uri", "http://localhost:8080/login/oauth2/code/baosys")
+                .queryParam("scope", "openid profile")
+                .queryParam("code_challenge", "a".repeat(43))
+                .queryParam("code_challenge_method", "plain")
+        )
+            .andExpect(status().is3xxRedirection())
+            .andExpect(header().string("Location", org.hamcrest.Matchers.containsString("error=invalid_request")))
+            .andExpect(header().string("Location", org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("code="))));
+        String challenge = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest("v".repeat(64).getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+        );
+        mvc.perform(
+            get("/oauth2/authorize")
+                .with(user("1"))
+                .queryParam("response_type", "code")
+                .queryParam("client_id", JwtConstants.BROWSER_CLIENT_ID)
+                .queryParam("redirect_uri", "http://localhost:8080/login/oauth2/code/baosys")
+                .queryParam("scope", "openid profile")
+                .queryParam("code_challenge", challenge)
+                .queryParam("code_challenge_method", "S256")
         )
             .andExpect(status().is3xxRedirection())
             .andExpect(header().string("Location", org.hamcrest.Matchers.containsString("code=")));

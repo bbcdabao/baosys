@@ -35,7 +35,7 @@ Configuration: [application.yml](../baosys-manager/baosys-manager-service/src/ma
 | `OAUTH2_REDIRECT_URI` | `http://localhost:8080/login/oauth2/code/baosys` | OAuth client callback URI |
 | `DEFAULT_ADMIN_ENABLED` | `false` | Initialize a default administrator on startup |
 | `DEFAULT_ADMIN_USERNAME` | `admin` | Default administrator username |
-| `DEFAULT_ADMIN_PASSWORD` | Empty | Default administrator password; at least 12 characters when enabled |
+| `DEFAULT_ADMIN_PASSWORD` | Empty | Default administrator password; at least 12 characters and at most 72 UTF-8 bytes when enabled |
 | `MANAGER_PUBLIC_ORIGIN` | `http://localhost:8080` | Browser-visible Manager origin without path, trailing slash, query, or fragment |
 | `BAOSYS_SYSTEMS_CONFIG` | `classpath:baosys-systems.yml` | System-catalog URI; may point to an external file |
 
@@ -63,6 +63,8 @@ Fixed gateway names:
 
 Web keeps `server.forward-headers-strategy=none`, uses Gateway's trusted-proxy parser for inbound addresses, and passes Nginx's sanitized headers to Service. Do not inject the generic `SERVER_FORWARD_HEADERS_STRATEGY=framework` into both applications; shared startup scripts can use the Service-specific variable above. See [Public proxy configuration](development.en.md#runtime-configuration-and-forwarding).
 
+Gateways built on `baosys-common-gateway` keep browser OAuth2 login disabled by default (`baosys.browser-oauth2.enabled=false`) and use shared-cookie authentication. Setting it to `true` switches that gateway to OAuth 2.1 authorization code mode (enforcing PKCE `S256`) and disables fallback reading of the shared `BAOSYS_ACCESS_TOKEN` cookie.
+
 For production HTTPS, configure CSRF, TLS, cookies, and external origins consistently. The current cookie implementation has no environment-variable-controlled `Secure` attribute.
 
 ## 3. System catalog
@@ -74,7 +76,7 @@ Catalog: [baosys-systems.yml](../baosys-systems.yml).
 | `BASE_URL` | `http://localhost:` | Protocol and host prefix for subsystem UI URLs |
 | `MANAGER_UI_URL_SUFFIX` | `8080/baosys-manager/` | MGR UI suffix; use `5173/baosys-manager/` for Vite development |
 
-Future subsystem suffixes may follow the same pattern, for example `CAT_UI_URL_SUFFIX=/baosys-xxxx/`, but only when a corresponding catalog entry actually reads that placeholder. The current catalog registers MGR only, so no CAT variable is active today.
+Additional subsystem suffixes follow the same pattern—for example, the minimal second-subsystem catalog [baosys-systems-demo.yml](../examples/notes/baosys-systems-demo.yml) uses `NOTES_UI_URL_SUFFIX` for `DEMO`—but only when a loaded catalog entry reads that placeholder. The default catalog [baosys-systems.yml](../baosys-systems.yml) registers MGR only.
 
 Every generated UI URL must satisfy:
 
@@ -90,7 +92,7 @@ Configuration: [.env.production](../baosys-manager-ui/.env.production), [vite.co
 | Variable | Default or location | Description |
 |---|---|---|
 | `VITE_MANAGER_UI_BASE_URL` | Unset; Manager uses the current origin + Vite base | Optional build-time override; other subsystems must explicitly supply the complete Manager UI base URL |
-| `PLAYWRIGHT_CHANNEL` | `msedge` | Playwright browser channel |
+| `PLAYWRIGHT_CHANNEL` | `msedge` locally; `chromium` in CI | Playwright browser channel for UI and E2E tests |
 
 The default Manager production build is not bound to a hostname and can move between domains at the same path without rebuilding. An explicit `VITE_MANAGER_UI_BASE_URL` is embedded at build time; setting it only when starting Java has no effect. The base must end in `/`, contain no credentials, query, or hash, and use the browser page's hostname and protocol; ports may differ. Configure Service's `MANAGER_PUBLIC_ORIGIN` and system catalog for the deployment separately; the frontend does not update them.
 

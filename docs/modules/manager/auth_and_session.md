@@ -32,7 +32,7 @@ Vue 登录页是 Manager Web 的 `/baosys-manager/#/login?redirect_url=...`。�
 
 不设置 Domain，因此 Cookie 在同一主机的不同端口共享，不跨子域共享。Cookie 不设置 Secure 属性。响应使用 Cache-Control: no-store。
 
-网关优先读取显式 Authorization 头，否则读取 Access Cookie；无效的显式头不会回退到 Cookie。公开的共享认证端点不依赖旧 Access JWT，避免过期 JWT 阻止刷新。
+网关优先读取显式 Authorization 头，无效的显式头不会回退到 Cookie。默认内部共享登录模式（`baosys.browser-oauth2.enabled=false`）在无 Authorization 头时读取 Access Cookie；当某个网关显式开启 `baosys.browser-oauth2.enabled=true` 时，资源服务器不再回退读取 Access Cookie，浏览器请求完全交由该网关自身的 OAuth2 WebSession 与自动续期处理，两者严格互斥。公开的共享认证端点不依赖旧 Access JWT，避免过期 JWT 阻止刷新。
 
 浏览器写请求先取得 `/api/baosys-manager/csrf` 的 token 并放入指定请求头。网关负责 CSRF 校验；Service 位于网关后的内网，不重复校验请求 Origin。Service 该链本身为无状态且关闭 CSRF。网关仅对受保护 API 中显式 Bearer 请求豁免 CSRF，公开登录/刷新/退出不能据此豁免。
 
@@ -56,11 +56,11 @@ Manager UI 对非认证接口的 401 合并并发刷新，每个请求最多重�
 
 授权端点通过 `SharedLoginAuthorizationFilter` 识别内部登录：优先验证网关转发的 Bearer Token，无 Authorization 头时读取共享 Access Cookie。过滤器复用框架的 `BearerTokenAuthenticationFilter` 和 `JwtAuthenticationProvider` 完成验签、认证上下文管理及错误响应；`InternalLoginAuthenticator` 负责检查登录记录未过期、账户启用、授权属于内部 shared-login，并将 JWT 的登录记录 ID 转换为账户 ID。有效内部登录无需再次输入密码；该身份不另存 Spring Session，每次仍检查原登录记录。无效令牌不回退到 Cookie：HTML 浏览器请求跳转到共用 Vue 登录页，非 HTML 请求仍返回 401；没有认证状态也跳转到同一页面。跳转通过 redirect_url 保留原 client_id、redirect_uri、state、nonce 和 PKCE 参数，登录后的恢复地址只允许配置中的授权端点。第三方 OAuth Access Token 不作为认证中心登录凭据，避免提升其授权范围。token/revoke 等协议端点不经过此转换，仍执行原客户端认证。
 
-PKCE 按客户端配置，默认不强制；携带 PKCE 时仍由框架校验 verifier。内部始终使用用户名密码登录，外部授权码流程按接入需要使用。
+认证中心遵循 OAuth 2.1 强制要求所有授权码请求携带 PKCE（`code_challenge` 且 `code_challenge_method=S256`），默认客户端配置也启用 `require-proof-key: true`；缺省 PKCE 或使用 `plain` 方法会被授权端点以 `invalid_request` 拒绝。内部始终使用用户名密码共享登录，外部授权码流程按接入需要使用；当前采用同体系共享策略，暂不按客户端裁剪外部 Access Token 的 `permissions`。
 
 配置驱动的 RegisteredClient 由 Spring Boot 装配，默认客户端支持 authorization_code、refresh_token 和 openid/profile；配置 map key 作为记录 ID，已持久化授权依赖这个 ID。没有数据库 registered-client 表。
 
-网关保留 `BrowserOAuth2Configuration` 外部客户端适配，仅在 `baosys.browser-oauth2.enabled=true` 时启用，并需要配置 Spring OAuth2 客户端注册。当前 Manager Web 默认没有启用该开关或提供 `spring.security.oauth2.client` 注册，因此内部登录不走网关授权码回调或 WebSession。
+网关保留 `BrowserOAuth2Configuration` 作为可选 OAuth 2.1 客户端适配，仅在 `baosys.browser-oauth2.enabled=true` 时启用，并需要配置 Spring OAuth2 客户端注册；启用后通过 `OAuth2AuthorizationRequestCustomizers.withPkce()` 自动附加 PKCE（S256），且网关不再回退读取 `BAOSYS_ACCESS_TOKEN` Cookie（仅保留显式 Bearer 头与 WebSession）。当前 Manager Web 默认未启用该开关，因此内部登录不走网关授权码回调或 WebSession。
 
 ## 3. JWT 契约
 

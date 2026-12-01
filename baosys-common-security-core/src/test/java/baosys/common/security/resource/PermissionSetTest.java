@@ -20,9 +20,11 @@ class PermissionSetTest {
     }
 
     @Test
-    void recognizesOnlyCompleteUppercaseSystemCodes() {
-        assertThat(PermissionSet.isSystem("MGR")).isTrue();
-        for (String code : List.of("", "mgr", "MGR1", "MGR:user:list", " MGR", "MGR\n")) {
+    void recognizesSystemCodesStartingWithUppercaseAndAllowingDigitsAndUnderscores() {
+        for (String code : List.of("MGR", "CRM2", "MGR1", "M_GR", "ERP_V2", "A")) {
+            assertThat(PermissionSet.isSystem(code)).as("code: %s", code).isTrue();
+        }
+        for (String code : List.of("", "mgr", "2CRM", "_CRM", "MGR-1", "MGR:user:list", " MGR", "MGR\n", "A,B")) {
             assertThat(PermissionSet.isSystem(code)).as("code: %s", code).isFalse();
         }
     }

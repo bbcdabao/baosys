@@ -336,7 +336,7 @@ class GatewaySecurityIntegrationTest {
     }
 
     @Test
-    void authorizationRedirectUsesStateWithoutPkce() {
+    void authorizationRedirectUsesStateAndPkceS256() {
         webTestClient
             .get()
             .uri("/oauth2/authorization/baosys")
@@ -346,8 +346,8 @@ class GatewaySecurityIntegrationTest {
             .expectHeader()
             .value("Location", value ->
                 assertThat(value)
-                    .contains("response_type=code", "state=")
-                    .doesNotContain("code_challenge", "code_verifier")
+                    .contains("response_type=code", "state=", "code_challenge=", "code_challenge_method=S256")
+                    .doesNotContain("code_verifier")
             );
     }
 
@@ -365,81 +365,40 @@ class GatewaySecurityIntegrationTest {
     }
 
     @Test
-    void sharedCookieAuthenticatesWithoutGatewaySessionAndRespectsPermissions() {
+    void oauth2ModeIgnoresSharedAccessCookieAndPreservesWebSessionRefresh() {
+        // 开启 browser-oauth2 模式时，仅携带共享 Access Cookie 不得认证通过。
         webTestClient
             .get()
             .uri("/api/baosys-manager/v1/users")
             .cookie("BAOSYS_ACCESS_TOKEN", "user-token")
             .exchange()
             .expectStatus()
-            .isNoContent();
-        assertThat(FORWARDED_AUTH.get()).isEqualTo("Bearer user-token");
+            .isUnauthorized();
+
+        // 同主机存在过期或无效共享 Cookie 时，不得阻断 OAuth2 WebSession 的自动续期。
+        REFRESH_COUNT.set(0);
+        String expiredSession = browserSession("expired");
         webTestClient
             .get()
             .uri("/api/baosys-manager/v1/users")
+            .cookie("SESSION", expiredSession)
             .cookie("BAOSYS_ACCESS_TOKEN", "invalid")
             .exchange()
             .expectStatus()
-            .isUnauthorized();
-        webTestClient
-            .get()
-            .uri("/api/baosys-manager/v1/users")
-            .cookie("BAOSYS_ACCESS_TOKEN", "api-without-entry")
-            .exchange()
-            .expectStatus()
-            .isForbidden();
-        webTestClient
-            .get()
-            .uri("/api/baosys-manager/v1/users")
-            .cookie("BAOSYS_ACCESS_TOKEN", "user-token")
-            .headers(headers -> headers.setBearerAuth("invalid"))
-            .exchange()
-            .expectStatus()
-            .isUnauthorized();
-    }
-
-    @Test
-    void sharedCookieWritesRequireCsrfAndPublicLoginIgnoresExpiredAccessCookie() {
-        webTestClient
-            .delete()
-            .uri("/api/baosys-manager/v1/users/12")
-            .cookie("BAOSYS_ACCESS_TOKEN", "user-token")
-            .exchange()
-            .expectStatus()
-            .isForbidden();
-        var csrf = webTestClient
-            .get()
-            .uri("/api/baosys-manager/csrf")
-            .exchange()
-            .expectBody(CsrfResponse.class)
-            .returnResult();
-        webTestClient
-            .delete()
-            .uri("/api/baosys-manager/v1/users/12")
-            .cookie("BAOSYS_ACCESS_TOKEN", "user-token")
-            .cookie("BAOSYS-MGR-XSRF-TOKEN", csrf.getResponseCookies().getFirst("BAOSYS-MGR-XSRF-TOKEN").getValue())
-            .header(csrf.getResponseBody().headerName(), csrf.getResponseBody().token())
-            .exchange()
-            .expectStatus()
             .isNoContent();
-        for (String endpoint : List.of("login", "refresh", "logout")) {
-            webTestClient
-                .post()
-                .uri("/api/baosys-manager/v1/browser-auth/" + endpoint)
-                .headers(headers -> headers.setBearerAuth("user-token"))
-                .exchange()
-                .expectStatus()
-                .isForbidden();
-            webTestClient
-                .post()
-                .uri("/api/baosys-manager/v1/browser-auth/" + endpoint)
-                .cookie("BAOSYS_ACCESS_TOKEN", "invalid")
-                .cookie("BAOSYS-MGR-XSRF-TOKEN", csrf.getResponseCookies().getFirst("BAOSYS-MGR-XSRF-TOKEN").getValue())
-                .header(csrf.getResponseBody().headerName(), csrf.getResponseBody().token())
-                .exchange()
-                .expectStatus()
-                .isNoContent();
-        }
+        assertThat(REFRESH_COUNT.get()).isEqualTo(1);
+        assertThat(FORWARDED_AUTH.get()).isEqualTo("Bearer user-token");
+
+        // 同主机存在有效共享 Cookie 时，也不得覆盖当前网关的 OAuth2 WebSession 身份。
+        String limitedSession = browserSession("api-without-entry");
+        webTestClient
+            .get()
+            .uri("/api/baosys-manager/v1/users")
+            .cookie("SESSION", limitedSession)
+            .cookie("BAOSYS_ACCESS_TOKEN", "user-token")
+            .exchange()
+            .expectStatus()
+            .isForbidden();
     }
 
     @Test

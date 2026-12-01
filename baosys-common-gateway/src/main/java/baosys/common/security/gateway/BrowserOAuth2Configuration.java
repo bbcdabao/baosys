@@ -26,6 +26,7 @@ import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClient
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.registration.ReactiveClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultReactiveOAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
 import org.springframework.security.oauth2.client.web.server.DefaultServerOAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.server.ServerOAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.client.web.server.WebSessionServerOAuth2AuthorizedClientRepository;
@@ -173,8 +174,9 @@ public class BrowserOAuth2Configuration {
      * @param http 调用方创建并共享的网关安全配置构建器，本方法在其上追加浏览器 OAuth2 配置
      */
     void configure(ServerHttpSecurity http) {
-        // 使用客户端注册信息解析浏览器发起的 OAuth2 授权请求。
+        // 使用客户端注册信息解析浏览器发起的 OAuth2.1 授权请求，强制附加 PKCE（S256）。
         var resolver = new DefaultServerOAuth2AuthorizationRequestResolver(registrations);
+        resolver.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
         // 登录与后续续期共用同一个 WebSession 授权客户端仓库。
         http.oauth2Login(login ->
             login.authorizationRequestResolver(resolver).authorizedClientRepository(clients)

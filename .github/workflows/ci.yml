@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_e2e_smoke:
+        description: Run full packaged HTTPS proxy and dual-system E2E smoke tests
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '17'
+  NODE_VERSION: '22.4.0'
+  PLAYWRIGHT_CHANNEL: chromium
+
+jobs:
+  backend-and-isolation:
+    name: Backend Unit, Integration & Isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Verify core backend (unit + PostgreSQL/Gateway integration tests)
+        run: mvn -B verify -Pintegration-tests -Dskip.frontend=true
+
+      - name: Verify examples/notes backend (unit + PostgreSQL integration tests)
+        run: mvn -B -Pexamples,integration-tests -pl examples/notes/notes-service,examples/notes/notes-web -am verify -Dskip.frontend=true
+
+      - name: Check runtime dependency isolation (core + examples)
+        run: node scripts/check-dependency-isolation.cjs --examples
+
+      - name: Run build and startup script lifecycle tests
+        run: node --test scripts/tests/lifecycle.test.cjs
+
+  frontend-and-browser:
+    name: Frontend Build & Mocked Browser Suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install and build baosys-manager-ui
+        working-directory: baosys-manager-ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Install and build examples/notes/notes-ui
+        working-directory: examples/notes/notes-ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Verify installed @baosys/common-ui copies match source
+        run: |
+          cmp -s baosys-common-ui/src/request.ts baosys-manager-ui/node_modules/@baosys/common-ui/src/request.ts
+          cmp -s baosys-common-ui/src/request.ts examples/notes/notes-ui/node_modules/@baosys/common-ui/src/request.ts
+
+      - name: Install Playwright Chromium browser
+        working-directory: baosys-manager-ui
+        run: npx playwright install --with-deps chromium
+
+      - name: Run mocked-API browser regression suite
+        working-directory: baosys-manager-ui
+        run: npm run test:browser
+
+  e2e-https-smoke:
+    name: Packaged HTTPS Proxy & Dual-System E2E Smoke
+    needs: [backend-and-isolation, frontend-and-browser]
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_e2e_smoke) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Full packaged build (core + examples + frontends)
+        run: mvn -B -Pexamples verify -DskipTests
+
+      - name: Install Playwright runtime and Chromium
+        working-directory: baosys-manager-ui
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run real Nginx TLS proxy & OAuth2/OIDC E2E smoke
+        run: node --test scripts/tests/proxy.test.cjs
+
+      - name: Run real dual-system (Manager + DEMO Notes) E2E smoke
+        run: node --test scripts/tests/dual-system.test.cjs
+
+      - name: Upload E2E logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-smoke-logs
+          path: .run/
+          if-no-files-found: ignore

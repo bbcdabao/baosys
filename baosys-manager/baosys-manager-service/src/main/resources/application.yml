@@ -31,7 +31,7 @@ spring:
               authorization-grant-types: [authorization_code, refresh_token]
               redirect-uris: ["${OAUTH2_REDIRECT_URI:http://localhost:8080/login/oauth2/code/baosys}"]
               scopes: [openid, profile]
-            require-proof-key: false
+            require-proof-key: true
             require-authorization-consent: false
             token:
               access-token-time-to-live: 30m

@@ -103,7 +103,7 @@ export default {
       'Account access changed. Refresh sessions were revoked; sign in again.',
     permissions: 'Permissions',
     password: 'Password',
-    passwordPlaceholder: 'Enter at least 8 characters',
+    passwordPlaceholder: 'Enter at least 8 characters, up to 72 UTF-8 bytes',
     editPasswordPlaceholder: 'Leave blank to keep the current password',
     createTitle: 'Create User',
     editTitle: 'Edit User',
@@ -114,6 +114,7 @@ export default {
     deleted: 'User deleted',
     nameRequired: 'Please enter a username',
     passwordRequired: 'Password must contain at least 8 characters',
+    passwordTooLong: 'Password must not exceed 72 UTF-8 bytes',
     systemTypeRequired: 'Please select a platform',
     permissionsRequired: 'Select at least one permission'
   },

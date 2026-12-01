@@ -49,6 +49,8 @@
     <output.directory>${maven.multiModuleProjectDirectory}/out</output.directory>
     <nimbus-jose-jwt.version>9.37.4</nimbus-jose-jwt.version>
     <spring-cloud.version>2025.0.1</spring-cloud.version>
+    <argLine />
+    <baosys.test.argLine />
   </properties>
 
   <dependencyManagement>
@@ -171,6 +173,20 @@
           </execution>
         </executions>
       </plugin>
+      <!-- Modules using Mockito opt in to bind portable byte-buddy-agent coordinates without hard-coded paths. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>resolve-test-agent-properties</id>
+            <phase>initialize</phase>
+            <goals>
+              <goal>properties</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
       <!-- Applications opt in by declaring this plugin; libraries keep their artifacts in target. -->
       <plugin>
         <artifactId>maven-antrun-plugin</artifactId>
@@ -212,6 +228,7 @@
       <plugin>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
+          <argLine>@{argLine} ${baosys.test.argLine}</argLine>
           <excludes>
             <exclude>**/*IntegrationTest.java</exclude>
           </excludes>
@@ -249,6 +266,7 @@
               </execution>
             </executions>
             <configuration>
+              <argLine>@{argLine} ${baosys.test.argLine}</argLine>
               <includes>
                 <include>**/*IntegrationTest.java</include>
               </includes>
@@ -256,6 +274,12 @@
           </plugin>
         </plugins>
       </build>
+    </profile>
+    <profile>
+      <id>examples</id>
+      <modules>
+        <module>examples/notes</module>
+      </modules>
     </profile>
   </profiles>
 

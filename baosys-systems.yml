@@ -1,5 +1,6 @@
 # 子系统与可分配权限的唯一目录。修改后重新构建或使用外部文件覆盖，并重启 manager。
-# permissions.code 在全部子系统中全局唯一；接口编码必须为 <系统缩写>:<资源>:<操作>，如 MGR:user:list。
+# system-type 须匹配 [A-Z][A-Z0-9_]*（如 MGR、CRM2、ERP_V2）；permissions.code 在全部子系统中全局唯一，
+# 须以 "<系统编码>:" 开头且各分段非空（仅允许 [A-Za-z0-9._-]，禁止逗号与空白），支持多段如 MGR:user:session:list。
 # 子系统入口权限直接使用 system-type 缩写，无需重复列入 permissions。
 baosys:
   ui-base-url-pre: ${BASE_URL:http://localhost:}

@@ -99,7 +99,7 @@ export default {
     accessChangeSessionsRevoked: '账号访问配置已变更，刷新会话已撤销，需要重新登录。',
     permissions: '权限',
     password: '密码',
-    passwordPlaceholder: '请输入至少 8 位密码',
+    passwordPlaceholder: '请输入至少 8 位密码，最多 72 个 UTF-8 字节',
     editPasswordPlaceholder: '留空表示不修改密码',
     createTitle: '新建用户',
     editTitle: '编辑用户',
@@ -110,6 +110,7 @@ export default {
     deleted: '用户删除成功',
     nameRequired: '请输入用户名称',
     passwordRequired: '请输入至少 8 位密码',
+    passwordTooLong: '密码不能超过 72 个 UTF-8 字节',
     systemTypeRequired: '请选择平台类型',
     permissionsRequired: '请至少选择一项权限'
   },

@@ -1,0 +1,30 @@
+# 示例扩展目录：仅在显式运行 examples/notes 示例时通过 BAOSYS_SYSTEMS_CONFIG 指定，不进入默认生产目录。
+baosys:
+  ui-base-url-pre: ${BASE_URL:http://localhost:}
+  systems:
+    - system-type: MGR
+      ui-base-url: "${baosys.ui-base-url-pre}${MANAGER_UI_URL_SUFFIX:8080/baosys-manager/}"
+      home-path: /
+      name: { zh-CN: 后台管理, en-US: Management }
+      permissions:
+        - code: MGR:user:list
+          name: { zh-CN: 查看用户, en-US: View users }
+        - code: MGR:user:add
+          name: { zh-CN: 新增用户, en-US: Create users }
+        - code: MGR:user:update
+          name: { zh-CN: 修改用户, en-US: Update users }
+        - code: MGR:user:delete
+          name: { zh-CN: 删除用户, en-US: Delete users }
+        - code: MGR:user:session:list
+          name: { zh-CN: 查看登录会话, en-US: View sessions }
+        - code: MGR:user:session:kick
+          name: { zh-CN: 撤销登录会话, en-US: Revoke sessions }
+    - system-type: DEMO
+      ui-base-url: "${baosys.ui-base-url-pre}${NOTES_UI_URL_SUFFIX:8081/baosys-notes/}"
+      home-path: /
+      name: { zh-CN: 示例便笺, en-US: Demo Notes }
+      permissions:
+        - code: DEMO:note:list
+          name: { zh-CN: 查看便笺, en-US: View notes }
+        - code: DEMO:note:create
+          name: { zh-CN: 新建便笺, en-US: Create notes }

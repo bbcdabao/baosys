@@ -18,6 +18,7 @@ import baosys.manager.infra.database.entity.UserInfoEntity;
 import baosys.manager.infra.database.mapper.PermissionChangeAuditMapper;
 import baosys.manager.infra.database.mapper.UserInfoMapper;
 import baosys.manager.infra.database.mapper.UserLoginMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -145,6 +146,7 @@ public class UserAppServiceImpl implements UserAppService {
     @Override
     public UserResponse create(UserCreateRequest request, long operatorUserId) {
         String username = normalizeName(request.name());
+        validatePassword(request.pass());
         Set<String> permissions = validatePermissions(request.permissions());
         String defaultSystem = validateDefaultSystem(request.defaultSystemType());
         String encodedPermissions = PermissionPersistenceConverter.encode(permissions);
@@ -190,13 +192,7 @@ public class UserAppServiceImpl implements UserAppService {
         String afterPermissions = PermissionPersistenceConverter.encode(permissions);
         String passwordHash = null;
         if (StringUtils.hasText(request.pass())) {
-            if (request.pass().length() < 8 || request.pass().length() > 128) {
-                throw new BusinessException(
-                    "USER_400_003",
-                    HttpStatus.BAD_REQUEST,
-                    "密码长度必须为 8 到 128 个字符"
-                );
-            }
+            validatePassword(request.pass());
             // 密码哈希属于 CPU 耗时操作，在开启数据库事务与获取账户行锁前完成。
             passwordHash = passwordEncoder.encode(request.pass());
         }
@@ -362,6 +358,20 @@ public class UserAppServiceImpl implements UserAppService {
                 "USER_400_002",
                 HttpStatus.BAD_REQUEST,
                 "权限配置错误：" + exception.getMessage()
+            );
+        }
+    }
+
+    private static void validatePassword(String password) {
+        if (
+            !StringUtils.hasText(password) ||
+            password.length() < UserCreateRequest.MIN_PASSWORD_LENGTH ||
+            password.getBytes(StandardCharsets.UTF_8).length > UserCreateRequest.MAX_PASSWORD_UTF8_BYTES
+        ) {
+            throw new BusinessException(
+                "USER_400_003",
+                HttpStatus.BAD_REQUEST,
+                "密码至少需要 8 个字符，且不能超过 72 个 UTF-8 字节"
             );
         }
     }

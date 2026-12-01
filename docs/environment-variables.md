@@ -35,7 +35,7 @@
 | `OAUTH2_REDIRECT_URI` | `http://localhost:8080/login/oauth2/code/baosys` | OAuth 客户端回调地址 |
 | `DEFAULT_ADMIN_ENABLED` | `false` | 是否在启动时初始化默认管理员 |
 | `DEFAULT_ADMIN_USERNAME` | `admin` | 默认管理员用户名；启用初始化时必须为非空值 |
-| `DEFAULT_ADMIN_PASSWORD` | 空 | 默认管理员密码；启用初始化时至少 12 字符 |
+| `DEFAULT_ADMIN_PASSWORD` | 空 | 默认管理员密码；启用初始化时至少 12 字符且不超过 72 UTF-8 字节 |
 | `MANAGER_PUBLIC_ORIGIN` | `http://localhost:8080` | 浏览器可访问的 Manager 来源，不包含路径、尾斜杠、查询或片段 |
 | `BAOSYS_SYSTEMS_CONFIG` | `classpath:baosys-systems.yml` | 系统目录配置 URI，可指向外部文件 |
 
@@ -63,6 +63,8 @@
 
 Web 保持 `server.forward-headers-strategy=none`，由 Gateway 的可信代理解析器处理入站地址，并保留 Nginx 已清洗的头转发到 Service。不要把通用 `SERVER_FORWARD_HEADERS_STRATEGY=framework` 同时注入 Service/Web；一键启动使用上面的 Service 专用变量。详见 [公网代理配置](development.md#运行配置与代理头)。
 
+各基于 `baosys-common-gateway` 的网关默认关闭 OAuth2 浏览器登录模式（`baosys.browser-oauth2.enabled=false`），走内部共享 Cookie 认证；显式设为 `true` 时，该网关切换为 OAuth 2.1 授权码模式（强制 PKCE `S256`）且不再回退读取共享 `BAOSYS_ACCESS_TOKEN` Cookie。
+
 正式 HTTPS 部署开启 CSRF 后，还应按实际域名、代理和 TLS 配置 Cookie；当前 Cookie 实现尚未提供环境变量控制的 `Secure` 属性。
 
 ## 3. 系统目录
@@ -74,7 +76,7 @@ Web 保持 `server.forward-headers-strategy=none`，由 Gateway 的可信代理�
 | `BASE_URL` | `http://localhost:` | 系统 UI 地址的协议和主机前缀 |
 | `MANAGER_UI_URL_SUFFIX` | `8080/baosys-manager/` | 拼接后的 MGR UI 相对地址后缀；Vite 开发环境使用 `5173/baosys-manager/` |
 
-目录中的可选扩展变量遵循与 `MANAGER_UI_URL_SUFFIX` 相同的拼接方式，例如未来接入 CAT 时可使用 `CAT_UI_URL_SUFFIX=/baosys-xxxx/`，但该变量仅在对应目录项实际读取该占位符后才生效。当前仓库只登记 MGR，因此不存在实际生效的 CAT 环境变量。
+目录中的可选扩展变量遵循与 `MANAGER_UI_URL_SUFFIX` 相同的拼接方式，例如最小第二子系统样例 [baosys-systems-demo.yml](../examples/notes/baosys-systems-demo.yml) 使用 `NOTES_UI_URL_SUFFIX` 登记 `DEMO`，但该变量仅在对应目录项实际读取该占位符后才生效。默认目录 [baosys-systems.yml](../baosys-systems.yml) 只登记 MGR。
 
 目录生成的完整 UI 地址必须满足：
 
@@ -90,7 +92,7 @@ Web 保持 `server.forward-headers-strategy=none`，由 Gateway 的可信代理�
 | 环境变量 | 默认值或位置 | 说明 |
 |---|---|---|
 | `VITE_MANAGER_UI_BASE_URL` | 未设置；Manager 默认使用当前 Origin + Vite base | 可选的构建时覆盖；其他子系统须显式设置 Manager 完整 UI 基址 |
-| `PLAYWRIGHT_CHANNEL` | `msedge` | 浏览器测试使用的 Playwright channel |
+| `PLAYWRIGHT_CHANNEL` | 本地 `msedge`；CI `chromium` | 浏览器测试与真实链路烟测使用的 Playwright channel |
 
 Manager 默认生产构建不绑定主机名，同一路径下更换域名无需重新构建。显式 `VITE_MANAGER_UI_BASE_URL` 会写入构建产物，必须在构建前设置；仅在 Java 启动时设置不会生效。基址须以 `/` 结尾，不含凭据、查询或 Hash，并与浏览器页面同主机、同协议；端口可以不同。Service 的 `MANAGER_PUBLIC_ORIGIN` 和系统目录仍需按实际部署配置，不会由前端自动更新。
 

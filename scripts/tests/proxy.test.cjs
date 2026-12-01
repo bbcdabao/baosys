@@ -243,7 +243,7 @@ http {
     await until(async () => (await request(`${issuer}/.well-known/openid-configuration`)).status === 200, 'Service');
     await until(async () => (await request('/baosys-manager/')).status === 200, 'Web');
     browser = await chromium.launch({
-        channel: process.env.PLAYWRIGHT_CHANNEL || 'msedge', headless: true,
+        channel: process.env.PLAYWRIGHT_CHANNEL || (process.env.CI ? 'chromium' : 'msedge'), headless: true,
         args: ['--no-proxy-server', '--host-resolver-rules=MAP manager.baosys.test 127.0.0.1, MAP client.baosys.test 127.0.0.1'],
     });
 }, { timeout: 180_000 });

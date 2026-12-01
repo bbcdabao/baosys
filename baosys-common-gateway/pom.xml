@@ -13,6 +13,10 @@
 
   <artifactId>baosys-common-gateway</artifactId>
 
+  <properties>
+    <baosys.test.argLine>"-javaagent:${net.bytebuddy:byte-buddy-agent:jar}"</baosys.test.argLine>
+  </properties>
+
   <dependencies>
     <!-- Internal modules -->
     <dependency>
@@ -179,4 +183,13 @@
       <scope>test</scope>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
 </project>
