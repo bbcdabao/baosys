@@ -128,7 +128,7 @@ The repository GitHub Actions workflow lives in [ci.yml](../.github/workflows/ci
 - Required on every PR: core and `examples/notes` unit + PostgreSQL integration tests, cross-platform dependency isolation check, `lifecycle.test.cjs`, `npm ci` + build for Manager UI and Notes UI, and the mocked-API browser regression suite (`mvn test` never substitutes for full verification).
 - On pushes to `main`, release tags, manual `workflow_dispatch`, or PRs labeled `run-e2e`: full packaged build including frontends (`mvn -B -Pexamples verify -DskipTests`) followed by real Nginx TLS single-system and dual-system E2E smoke tests (`proxy.test.cjs` and `dual-system.test.cjs`).
 
-Lifecycle tests require JDK 25, Maven, and Node on PATH. Maven runs offline, so complete a normal build first to cache plugins. Windows tests BAT/PowerShell by default; Linux tests Bash. To also test Git Bash on Windows, set `BAOSYS_TEST_BASH` to the full path of `bash.exe`. Fixtures use isolated directories with spaces under `.run/lifecycle-tests/` and are removed afterwards.
+Lifecycle tests require JDK 25, Maven, and Node on PATH. Maven runs offline, so first run `mvn clean verify` to cache build plugins including the Clean Plugin (the CI core backend step also runs `clean`). Windows tests BAT/PowerShell by default; Linux tests Bash. To also test Git Bash on Windows, set `BAOSYS_TEST_BASH` to the full path of `bash.exe`. Fixtures use isolated directories with spaces under `.run/lifecycle-tests/` and are removed afterwards.
 
 Artifacts:
 

@@ -40,7 +40,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Verify core backend (unit + PostgreSQL/Gateway integration tests)
-        run: mvn -B verify -Pintegration-tests -Dskip.frontend=true
+        run: mvn -B clean verify -Pintegration-tests -Dskip.frontend=true
 
       - name: Verify examples/notes backend (unit + PostgreSQL integration tests)
         run: mvn -B -Pexamples,integration-tests -pl examples/notes/notes-service,examples/notes/notes-web -am verify -Dskip.frontend=true

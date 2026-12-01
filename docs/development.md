@@ -129,7 +129,7 @@ node --test scripts/tests/lifecycle.test.cjs
 - PR 必跑：核心后端及 `examples/notes` 单元与 PostgreSQL 集成测试、跨平台依赖隔离检查、`lifecycle.test.cjs`、Manager UI 与 Notes UI 的 `npm ci`/构建以及模拟 API 浏览器回归（不以 `mvn test` 替代完整验证）。
 - `main` 分支推送、tag 及手动 `workflow_dispatch`（或带 `run-e2e` 标签的 PR）：执行包含前端在内的完整打包（`mvn -B -Pexamples verify -DskipTests`），再运行真实 Nginx TLS 单系统与双系统端到端烟测（`proxy.test.cjs` 与 `dual-system.test.cjs`）。
 
-生命周期回归需要 PATH 中的 JDK 25、Maven 和 Node；Maven 使用离线模式，先完成一次正常构建以缓存插件。Windows 默认验证 BAT/PowerShell，Linux 验证 Bash；Windows 如需同时验证 Git Bash，先设置 `BAOSYS_TEST_BASH` 为 `bash.exe` 的完整路径。测试在 `.run/lifecycle-tests/` 内创建带空格的隔离目录，结束后清理。
+生命周期回归需要 PATH 中的 JDK 25、Maven 和 Node；Maven 使用离线模式，因此先运行 `mvn clean verify` 缓存包括 Clean Plugin 在内的构建插件（CI 的核心后端步骤也会执行 clean）。Windows 默认验证 BAT/PowerShell，Linux 验证 Bash；Windows 如需同时验证 Git Bash，先设置 `BAOSYS_TEST_BASH` 为 `bash.exe` 的完整路径。测试在 `.run/lifecycle-tests/` 内创建带空格的隔离目录，结束后清理。
 
 产物：
 
