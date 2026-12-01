@@ -1,6 +1,6 @@
 # BaoSys 第二子系统最小示例（Notes / `DEMO`）
 
-本示例演示如何在不复制 Manager 登录/登出逻辑、不依赖 `baosys-manager-service` JAR、不读取 Manager 数据库表的前提下，独立接入一个完整业务子系统。
+本示例演示如何在不复制 Manager 登录/登出逻辑、不依赖 `baosys-manager-service` JAR、不读取 Manager 数据库表的前提下，独立接入一个完整业务子系统。新增子系统的完整规则、改动清单与验收标准见 [新子系统接入规范](../../docs/subsystem-integration-guide.md)。
 
 ## 模块结构
 

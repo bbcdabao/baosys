@@ -48,7 +48,7 @@ Manager UI 对非认证接口的 401 合并并发刷新，每个请求最多重�
 
 所有子系统使用相同的 `VITE_MANAGER_UI_BASE_URL`，与服务端 Manager 公开来源配置一致。8081、8082 等业务端口不影响此规则：先导航到 Manager，再在 Manager 来源内执行请求。每次页面挂载至多发起一次 POST，显式重试或重新加载是新的尝试。
 
-完整接入规则、Cookie 范围、页面状态及验收要求见 [统一登出流程规范](../../shared-sign-out.md)。登录流程仍从 Manager `/baosys-manager/#/login` 开始。
+完整接入规则、Cookie 范围、页面状态及验收要求见 [新子系统接入规范](../../subsystem-integration-guide.md#8-统一登出与会话边界)。登录流程仍从 Manager `/baosys-manager/#/login` 开始。
 
 ## 2. 外部 OAuth2/OIDC
 

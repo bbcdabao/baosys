@@ -48,7 +48,7 @@ This public page automatically starts sign-out on mount: obtain Manager same-ori
 
 All subsystems use the same `VITE_MANAGER_UI_BASE_URL`, consistent with the configured Manager public origin. Business ports such as 8081 and 8082 do not change the sequence: navigate to Manager first, then perform the requests on its origin. Each mount sends at most one POST; a reload or explicit retry is a new attempt.
 
-See the [unified sign-out specification (Chinese)](../../shared-sign-out.md) for configuration, cookie scope, page states, and acceptance criteria. Login still starts at Manager `/baosys-manager/#/login`.
+See the [subsystem integration guide (Chinese)](../../subsystem-integration-guide.md#8-统一登出与会话边界) for full integration rules, cookie scope, page states, and acceptance criteria. Login still starts at Manager `/baosys-manager/#/login`.
 
 ## 2. External OAuth2/OIDC
 

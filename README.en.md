@@ -56,6 +56,7 @@ The stack includes Java 17, Spring Boot, Spring Cloud Gateway, MyBatis Plus, Pos
 
 Detailed guides are available in both Chinese and English:
 
+- **[Subsystem Integration Guide (Chinese)](docs/subsystem-integration-guide.md)**: complete checklist, rules, and acceptance criteria for adding a new independent business subsystem (for both developers and AI agents).
 - [Setup and deployment](docs/development.en.md): local startup, required configuration, testing, and packaging.
 - [Public entry point and OAuth2/OIDC](docs/development.en.md#path-based-deployment-and-subsystem-integration): Nginx routes, forwarding headers, third-party clients and integration tests.
 - [Environment variable reference](docs/environment-variables.en.md): database, security, catalog, logging, frontend build, and test variables.

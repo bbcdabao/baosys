@@ -15,7 +15,7 @@
 
 网关将 `/api/baosys-manager/**` 去掉 `/api` 后转发；服务 context-path 是 `/baosys-manager`。例如外部 `/api/baosys-manager/v1/users` 对应服务内 `/v1/users` Controller。
 
-Manager API 只提供接口和 DTO；Service 中 `app` 负责 Controller、业务编排与事务，`infra` 负责数据库和认证实现。网关不访问业务数据库。公共安全能力按 core、resource、gateway 和 password 分开依赖。
+Manager API 只提供接口和 DTO；Service 中 `app` 负责 Controller、业务编排与事务，`infra` 负责数据库和认证实现。网关不访问业务数据库。公共模块按 `baosys-common-api`、`baosys-common`（含统一 `PasswordEncoder`、错误码、追踪与运维基线）、`baosys-common-security-core`、`baosys-common-resource` 和 `baosys-common-gateway` 分层隔离。
 
 ## 登录与会话
 
@@ -25,7 +25,7 @@ Manager API 只提供接口和 DTO；Service 中 `app` 负责 Controller、业�
 4. 网关读取 Access Cookie 或显式 Bearer 头，校验 JWT 后转发 Bearer；资源服务再次校验 JWT。显式 Authorization 头优先。
 5. API 返回 401 时，前端最多刷新一次并重试，并发请求共用刷新；失败转登录。403 表示权限不足。
 
-访问令牌采用 RS256，`aud=def`，业务权限来自 `permissions`，`sub` 为登录记录 ID。签名私钥仅由 Manager Service 加载，公钥通过服务的 `/baosys-manager/oauth2/jwks` 发布。网关通过配置的 JWKS 地址读取公钥。
+访问令牌采用 RS256，`aud=def`，业务权限来自 `permissions`，`sub` 为登录记录 ID，`account_id` 为稳定的账户 ID 十进制字符串（业务归属与审计通过 `JwtAccountId.require(jwt)` 读取）。签名私钥仅由 Manager Service 加载，公钥通过服务的 `/baosys-manager/oauth2/jwks` 发布。网关通过配置的 JWKS 地址读取公钥。
 
 Cookie 为 host-only、SameSite=Lax；Access 路径为 `/`，Refresh 路径为 `/api/baosys-manager/v1/browser-auth`。开启网关 CSRF（`CSRF_ENABLED=true`，默认关闭）时，登录、刷新和退出均经过网关 CSRF 校验；Manager Service 位于网关后的内网，不重复校验请求 Origin（`MANAGER_PUBLIC_ORIGIN` 用于校验 MGR 目录来源和回跳地址）。
 
@@ -49,7 +49,7 @@ Cookie 为 host-only、SameSite=Lax；Access 路径为 `/`，Refresh 路径为 `
 
 子系统接入时，前端在身份失效后使用 `URLSearchParams({ redirect_url: window.location.href })` 编码完整返回地址，将参数放在 `#/login?redirect_url=...` 中，而不是 `#` 前的 URL 查询部分。已登录但缺少本系统入口权限时，跳到 Manager 的 `/baosys-manager/#/authorized-systems`；具体操作权限不足显示 403，不反复跳登录。Manager Web 保留 SPA 回退以兼容历史链接；新 Hash 入口只请求应用根路径。子系统通过自己的网关读取共享 Access Cookie、转发 Bearer，服务端独立校验入口和操作权限。
 
-当前仓库尚未实现跨端口 `/auth-bridge` 刷新协调页。Manager 内已有同源标签页刷新协调；独立子系统仍需接入登录状态检查、401 回跳及跨端口会话协调，不能把本次 Manager 回跳验证视为完整子系统端到端联调。Token 不得通过 URL 或前端存储传递。
+推荐采用同源按路径部署（共享 `localStorage` 与 Web Locks，实现多标签并发刷新单飞、切号即时失效与统一退出）；仓库未实现跨端口 `/auth-bridge` 协调桥，本地多端口开发仅共享 Cookie。新子系统接入的完整清单与最小可运行样例见 [新子系统接入规范](subsystem-integration-guide.md) 与 [examples/notes/](../examples/notes/README.md)。Token 不得通过 URL 或前端存储传递。
 
 ## 权限
 
@@ -70,7 +70,7 @@ Cookie 为 host-only、SameSite=Lax；Access 路径为 `/`，Refresh 路径为 `
 
 网关按路径检查 `MGR`，Service 用 `@PreAuthorize` 检查接口权限。`/v1/users/me` 和 `/v1/systems` 仅要求登录，网关规则须放在通配规则之前。JWT 权限按原值映射，不以 `scope` 或 `SCOPE_` 作为业务授权依据。
 
-系统大写缩写和 `MGR:user:list` 形式是命名约定；不要把约定误写为完整的运行时格式校验。目录保留全局唯一性、权限登记和入口依赖检查。新增目录权限不会自动授予已有账号。
+启动期目录校验强制 `system-type` 匹配 `[A-Z][A-Z0-9_]*`、接口权限码以 `<system-type>:` 开头且各分段匹配 `[A-Za-z0-9._-]+`（禁止逗号与空白，支持多段如 `MGR:user:session:list`），并检查全局唯一性与入口依赖。新增目录权限不会自动授予已有账号。
 
 ## 主要接口
 

@@ -56,6 +56,7 @@ BaoSys 适合作为个人项目、小团队内部平台、多个后台工具的�
 
 ## 从这里开始
 
+- **[新子系统接入规范](docs/subsystem-integration-guide.md)**：新增独立业务子系统需要完成的全部改动清单、命名/权限/安全/前端/网关/代理规则与验收标准（同时面向开发者与 AI 执行）。
 - [启动与部署](docs/development.md)：本地启动、必填配置、测试和打包。
 - [公网入口与 OAuth2/OIDC](docs/development.md#按路径部署与子系统接入)：Nginx 路由、代理头、第三方客户端和真实链路回归。
 - [环境变量配置说明](docs/environment-variables.md)：集中查看数据库、安全、目录、日志、前端构建和测试变量。

@@ -58,7 +58,7 @@ mvn -f baosys-manager/baosys-manager-service/pom.xml spring-boot:run
 
 管理员默认不自动创建；启用时密码至少 12 位，仅在用户名不存在时创建，不覆盖已有密码或权限。首次创建完成后关闭初始化开关。Flyway 自动执行 V1，无需手动逐个执行 SQL。默认管理员的默认登录子系统为 MGR。
 
-按仓库未部署首版约定，本次默认子系统字段合并到 V1：`user_info.default_system_type` 非空且禁止空白，无数据库默认值，账户写入必须显式选择目录中的系统。已执行旧 V1 的开发数据库需要保留数据后另行迁移，或使用新的隔离 schema 初始化；不要直接覆盖历史校验和或删除已有用户。正式部署库必须通过递增 Flyway 迁移增加字段、明确补齐每个已有账户的默认系统，再施加非空约束。
+V1 初始化脚本要求 `user_info.default_system_type` 非空且禁止空白、无数据库默认值，账户写入必须显式选择目录中的系统。正式部署库后续如需变更表结构，必须通过递增 Flyway 迁移（V2 及以后）执行，不得修改已执行的 V1 校验和。
 
 Manager Web 终端：
 
@@ -136,7 +136,7 @@ node --test scripts/tests/lifecycle.test.cjs
 - `baosys-manager/baosys-manager-service/target/baosys-manager.jar`
 - `baosys-manager-web/target/baosys-manager-web.jar`
 
-部署时分别运行 `java -jar <应用Jar路径>`，Web Jar 已包含前端资源，无需 Vite。本地打包运行时把 `MANAGER_PUBLIC_ORIGIN` 改回 `http://localhost:8080`；正式环境设为浏览器实际 HTTPS Origin。当前共享登录 Cookie 为 HttpOnly、SameSite=Lax 且未设置 `Secure`（本项目当前定位为测试节点，演进计划 T04 已按确认保持跳过；若未来接入正式 HTTPS 生产部署，须补充可配置的 `Secure` 属性并在生产配置启用）。两个进程配置相同 issuer 和可访问的 JWKS 地址；容器中将数据库、Service 和 JWKS 地址改为实际网络地址。
+部署时分别运行 `java -jar <应用Jar路径>`，Web Jar 已包含前端资源，无需 Vite。本地打包运行时把 `MANAGER_PUBLIC_ORIGIN` 改回 `http://localhost:8080`；正式环境设为浏览器实际 HTTPS Origin。当前共享登录 Cookie 为 `HttpOnly`、`SameSite=Lax` 且未设置 `Secure`（适用于本地与测试节点；如部署到公网 HTTPS 生产环境，需按需补充可配置的 `Secure` 属性并显式启用）。两个进程配置相同 issuer 和可访问的 JWKS 地址；容器中将数据库、Service 和 JWKS 地址改为实际网络地址。
 
 首次部署只执行 V1；部署后结构变更新增 V2 及后续迁移，不再改已执行的 V1。
 
@@ -290,21 +290,17 @@ node --test scripts/tests/dual-system.test.cjs
 
 OAuth 浏览器用例失败时输出当前地址、页面 JavaScript 异常及正文，并在本次临时目录保留 `oauth-failure.zip`，可用 Playwright trace viewer 排查；测试不自动重试失败用例。
 
-以上脚本覆盖公开 Discovery/JWKS、伪造代理头、普通共享登录/退出、PKCE S256 授权码与刷新、异域回调、UserInfo、OIDC 登出、共享登录返回地址约束，以及 Manager + `DEMO` Notes 的真实双系统入口/操作权限、稳定 `account_id`、双网关 CSRF 隔离、同源多标签并发刷新与统一退出。HTTPS Cookie 的显式 `Secure` 属性（演进计划 T04）当前按测试节点定位保持跳过；上述测试不将代理路由通过等同于 Cookie `Secure` 属性验收。
+以上脚本覆盖公开 Discovery/JWKS、伪造代理头、普通共享登录/退出、PKCE S256 授权码与刷新、异域回调、UserInfo、OIDC 登出、共享登录返回地址约束，以及 Manager + `DEMO` Notes 的真实双系统入口/操作权限、稳定 `account_id`、双网关 CSRF 隔离、同源多标签并发刷新与统一退出。当前测试节点不启用 Cookie `Secure` 属性，上述代理测试不代表 Cookie `Secure` 属性验收。
 
 ### 子系统接入
 
-其他子系统需要自己的 Vite base、Router base 和静态宿主前缀，并在构建时设置
-`VITE_MANAGER_UI_BASE_URL=https://example.com/baosys-manager/`。
-网关 CSRF 开关为 `spring.security.gateway.csrf-enabled`，默认 `false`；各业务网关可通过环境变量 `CSRF_ENABLED=true` 开启。关闭时不校验 CSRF、不设置 CSRF Cookie，令牌端点返回 `{"enabled":false}`，前端跳过 CSRF 请求头。开启后使用原有令牌校验和 Bearer 豁免规则。
+完整的新增子系统接入步骤、模块规范、配置清单与验收要求见 [新子系统接入规范](subsystem-integration-guide.md)（可直接作为开发者与 AI 接入新子系统的执行依据），可运行最小第二子系统样例见 [examples/notes/](../examples/notes/README.md)（系统编码 `DEMO`，仅在 `-Pexamples` 下参与构建，不进入默认生产目录与默认启动组）。
 
-网关必须配置 `spring.security.gateway.csrf-path=/api/baosys-xxxx/csrf` 和独立的
-`spring.security.gateway.csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`；前端调用 `createRequests` 时将业务写请求的 `csrfPath` 指向自身网关，并将 `authCsrfPath` 指向 Manager 网关的 `/api/baosys-manager/csrf`（用于 `/browser-auth/refresh`）。
-公共安全模块自动放行各网关自身的精确 CSRF 路径，控制器在网关本地处理。CSRF Cookie 为 HttpOnly、Path=/，
-各网关名称不同；认证 Cookie 的共享范围与刷新 Cookie 路径保持不变。
+核心要点速览：
 
-本地跨端口仅共享 Cookie，不共享 localStorage、BroadcastChannel 或 Web Locks；不能视为跨端口刷新协调，也不提供跨端口协调桥。
-仓内提供可完整运行的最小第二子系统样例 [examples/notes/](../examples/notes/README.md)（系统编码 `DEMO`，仅在 `-Pexamples` 下参与构建，不进入默认生产目录与默认启动组），可直接参考其 API、Service、Web、UI、Nginx 双系统路由模板与真实双系统回归脚本。实际业务子系统接入生产网络时，仍需按目标域名、代理与权限目录完成最终环境验收。
+- 网关 CSRF 开关为 `spring.security.gateway.csrf-enabled`（默认 `false`，通过 `CSRF_ENABLED=true` 开启）；每个业务网关配置独立 `csrf-path=/api/baosys-xxxx/csrf` 与独立 `csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`。
+- 前端调用 `createRequests` 时将业务写请求指向自身网关 `csrfPath`，并将 `authCsrfPath` 指向 Manager 网关的 `/api/baosys-manager/csrf`（用于 `/browser-auth/refresh`）；构建时通过 `VITE_MANAGER_UI_BASE_URL` 指定 Manager 基址。
+- 本地跨端口仅共享 Cookie，不共享 `localStorage`、`BroadcastChannel` 或 Web Locks；生产等价联调统一采用同源按路径部署。
 
 
 公共 SPA、前端请求包、Logback 片段、构建和运维基线及 存储 JSON 序列化兼容性见 [公共基础设施](shared-infrastructure.md)。

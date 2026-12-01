@@ -119,7 +119,7 @@ sequenceDiagram
 
 浏览器前置流程：用户在任意子系统或 Manager 点击退出 → 导航到配置的 Manager `/baosys-manager/#/sign-out` → 公开页面加载、组件挂载 → 自动启动以下服务端调用。发起子系统不调用登出接口，退出页不要求再次确认。图中的 Manager UI 专指该退出页。
 
-成功后退出页展示完成状态，再以路由替换进入 Manager `/baosys-manager/#/login`；失败时保留退出页及重试入口。每次挂载自动执行一次，重试由用户明确发起。完整约束见 [统一登出流程规范](../../shared-sign-out.md)。
+成功后退出页展示完成状态，再以路由替换进入 Manager `/baosys-manager/#/login`；失败时保留退出页及重试入口。每次挂载自动执行一次，重试由用户明确发起。完整约束见 [新子系统接入规范](../../subsystem-integration-guide.md#8-统一登出与会话边界)。
 
 ```mermaid
 sequenceDiagram

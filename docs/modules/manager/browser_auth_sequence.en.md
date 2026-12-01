@@ -119,7 +119,7 @@ Without Web Locks or usable storage, only within-page coordination is guaranteed
 
 Browser entry sequence: the user clicks sign out in any subsystem or Manager → navigation to the configured Manager `/baosys-manager/#/sign-out` → public page loads and mounts → the page automatically starts the calls below. The initiating subsystem does not call the logout API, and no second confirmation is required. Manager UI in the diagram refers to this sign-out page.
 
-On success, the page displays completion and replaces its route with Manager `/baosys-manager/#/login`. On failure, it stays visible with an explicit retry action. Each mount starts one attempt; further retries require user action. See the [unified sign-out specification (Chinese)](../../shared-sign-out.md).
+On success, the page displays completion and replaces its route with Manager `/baosys-manager/#/login`. On failure, it stays visible with an explicit retry action. Each mount starts one attempt; further retries require user action. See the [subsystem integration guide (Chinese)](../../subsystem-integration-guide.md#8-统一登出与会话边界).
 
 ```mermaid
 sequenceDiagram

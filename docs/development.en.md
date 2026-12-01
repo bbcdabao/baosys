@@ -56,7 +56,7 @@ The default client secret is `{noop}local-dev-client-secret`; local development 
 
 Administrator creation is disabled by default. When enabled, the password must be at least 12 characters. Initialization only creates an account if the username does not exist; it does not overwrite existing passwords or permissions. Disable initialization after the first creation. Flyway runs V1 automatically; do not execute individual SQL statements manually. The default administrator's default login subsystem is MGR.
 
-Under the repository's undeployed-first-release convention, the default subsystem column is included in V1: `user_info.default_system_type` is required, cannot be blank, and has no database default. Account writes must explicitly select a catalog system. A development database that has run the old V1 needs a separate migration preserving its data, or initialization in a new isolated schema. Do not overwrite historical checksums or delete existing users. Deployed databases must use an incremental Flyway migration to add the column, explicitly backfill each existing account's default system, and then apply the non-null constraint.
+The V1 initialization script requires `user_info.default_system_type` to be non-null and non-blank with no database default; account writes must explicitly select a catalog system. After production deployment, schema changes must use incremental Flyway migrations (V2 and later) without modifying executed V1 checksums.
 
 In the Manager Web terminal:
 
@@ -135,7 +135,7 @@ Artifacts:
 - `baosys-manager/baosys-manager-service/target/baosys-manager.jar`
 - `baosys-manager-web/target/baosys-manager-web.jar`
 
-Deploy each application with `java -jar <application-jar-path>`. The Web JAR includes frontend resources, so Vite is not required. For local packaged execution, restore `MANAGER_PUBLIC_ORIGIN=http://localhost:8080`. For production, use the browser's actual HTTPS origin. The shared-login cookies are currently HttpOnly and SameSite=Lax without `Secure` (evolution task T04 remains intentionally skipped for test-node deployments; production HTTPS deployments must add a configurable `Secure` cookie attribute and enable it explicitly). Both processes must use the same issuer and reachable JWKS URLs. In containers, use actual network addresses for the database, Service, and JWKS.
+Deploy each application with `java -jar <application-jar-path>`. The Web JAR includes frontend resources, so Vite is not required. For local packaged execution, restore `MANAGER_PUBLIC_ORIGIN=http://localhost:8080`. For production, use the browser's actual HTTPS origin. The shared-login cookies are `HttpOnly` and `SameSite=Lax` without `Secure` (suited for local/test nodes; public HTTPS production deployments must add a configurable `Secure` attribute and enable it explicitly). Both processes must use the same issuer and reachable JWKS URLs. In containers, use actual network addresses for the database, Service, and JWKS.
 
 The first deployment runs only V1. After deployment, add V2 and subsequent migrations for schema changes; do not modify an executed V1.
 
@@ -272,17 +272,17 @@ The proxy script also builds `tests/request-harness.html` into a separate tempor
 
 If the OAuth browser case fails, it reports the current URL, page JavaScript errors and body text, and saves `oauth-failure.zip` in that run's temporary directory for the Playwright trace viewer. Failed cases are not automatically retried.
 
-Coverage includes public Discovery/JWKS, spoofed forwarding headers, shared login/logout, PKCE S256 authorization code exchange and refresh, cross-origin callback, UserInfo, OIDC logout, shared-login return URL restrictions, and full Manager + `DEMO` Notes dual-system entry/operation permissions, stable `account_id`, dual-gateway CSRF isolation, same-origin multi-tab concurrent refresh, and unified sign-out. Explicit HTTPS cookie `Secure` configuration (evolution task T04) remains skipped for test-node deployments; passing proxy tests does not constitute cookie `Secure`-attribute acceptance.
+Coverage includes public Discovery/JWKS, spoofed forwarding headers, shared login/logout, PKCE S256 authorization code exchange and refresh, cross-origin callback, UserInfo, OIDC logout, shared-login return URL restrictions, and full Manager + `DEMO` Notes dual-system entry/operation permissions, stable `account_id`, dual-gateway CSRF isolation, same-origin multi-tab concurrent refresh, and unified sign-out. Cookie `Secure` is not enabled for test nodes; passing proxy tests does not constitute cookie `Secure`-attribute acceptance.
 
 ### Subsystem integration
 
-Gateway CSRF is controlled by `spring.security.gateway.csrf-enabled`, defaulting to `false`. Set `CSRF_ENABLED=true` to enable it in each gateway. When disabled, no CSRF validation or CSRF cookie is applied; the token endpoint returns `{"enabled":false}` and the UI skips the CSRF header. When enabled, existing token validation and Bearer exemptions apply.
+See the [Subsystem Integration Guide (Chinese)](subsystem-integration-guide.md) for the complete step-by-step checklist, module layout, configuration contract, and acceptance criteria for onboarding a new subsystem, and [examples/notes/](../examples/notes/README.md) for the runnable minimal second-subsystem reference (system code `DEMO`, enabled via `-Pexamples`, excluded from the default catalog and default startup group).
 
-Other subsystems need their own Vite base, Router base, and static-host prefix, and must set `VITE_MANAGER_UI_BASE_URL=https://example.com/baosys-manager/` at build time. Each gateway must configure `spring.security.gateway.csrf-path=/api/baosys-xxxx/csrf` and a distinct `spring.security.gateway.csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`. When calling `createRequests`, point `csrfPath` to the subsystem's own gateway and `authCsrfPath` to Manager's `/api/baosys-manager/csrf` for `/browser-auth/refresh`.
+Key points:
 
-The shared security module automatically permits each gateway's exact CSRF path, and the controller handles it locally at the gateway. CSRF cookies are HttpOnly with Path=/ and distinct names per gateway. Authentication cookie sharing and the Refresh Cookie path remain unchanged.
-
-Local applications on different ports share cookies, but not localStorage, BroadcastChannel, or Web Locks; this does not provide cross-port refresh coordination and no cross-port bridge is added. The repository includes a runnable minimal second subsystem in [examples/notes/](../examples/notes/README.md) (system code `DEMO`, enabled only via `-Pexamples` and excluded from the default catalog and default startup group), demonstrating API, Service, Web, UI, dual-system Nginx routing, and real dual-system E2E verification. Production integrations should still complete acceptance testing against their actual domains, proxy topology, and catalog.
+- Gateway CSRF is controlled by `spring.security.gateway.csrf-enabled` (defaults to `false`; enable via `CSRF_ENABLED=true`). Each gateway defines its own `csrf-path=/api/baosys-xxxx/csrf` and `csrf-cookie-name=BAOSYS-APP-XSRF-TOKEN`.
+- Frontend `createRequests` points `csrfPath` to the subsystem's own gateway and `authCsrfPath` to Manager's `/api/baosys-manager/csrf` for `/browser-auth/refresh`, with `VITE_MANAGER_UI_BASE_URL` set at build time.
+- Local cross-port development shares cookies only (not `localStorage`, `BroadcastChannel`, or Web Locks); production-equivalent deployments use same-origin path-based routing.
 
 Base error codes, trace IDs and bounded executors live in baosys-common. WebFlux error handling and tracing live in baosys-common-gateway; Servlet error handling, tracing and MVC async configuration live in baosys-common-resource. Generic errors now use VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN and INTERNAL_ERROR (see [component reference](../baosys-common/README.md)); domain-specific codes and OAuth2/OIDC protocol responses are preserved. Trace IDs flow through gateway forwarding, Servlet dispatch, Reactor Context and managed tasks. The executor setting shutdown-timeout-seconds controls the grace wait and a second wait after interruption. MVC Callable uses common.mvc.async-executor.*. Forced process termination cannot guarantee cleanup.
 

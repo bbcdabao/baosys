@@ -15,7 +15,7 @@ Packaged:    Browser :8080 → Manager Web (also serves Vue static resources)
 
 The gateway removes `/api` from `/api/baosys-manager/**` before forwarding. Service's context path is `/baosys-manager`. For example, external `/api/baosys-manager/v1/users` maps to the Service controller at `/v1/users`.
 
-Manager API provides only contracts and DTOs. Within Service, `app` owns controllers, business orchestration, and transactions; `infra` owns database and authentication implementations. The gateway does not access the business database. Shared security dependencies are separated into core, resource, gateway, and password modules.
+Manager API provides only contracts and DTOs. Within Service, `app` owns controllers, business orchestration, and transactions; `infra` owns database and authentication implementations. The gateway does not access the business database. Shared modules are separated into `baosys-common-api`, `baosys-common` (including unified `PasswordEncoder`, base error codes, tracing, and operations defaults), `baosys-common-security-core`, `baosys-common-resource`, and `baosys-common-gateway`.
 
 ## Login and sessions
 
@@ -25,7 +25,7 @@ Manager API provides only contracts and DTOs. Within Service, `app` owns control
 4. The gateway reads the Access Cookie or explicit Bearer header, validates the JWT, and forwards a Bearer token. Resource services validate the JWT again. Explicit Authorization headers take precedence.
 5. On an API 401, the frontend performs at most one refresh and retry, sharing refreshes across concurrent requests. Failure leads to login. A 403 means insufficient permissions.
 
-Access Tokens use RS256, `aud=def`, permissions from `permissions`, and the login record ID as `sub`. Only Manager Service loads the signing private key; public keys are published at `/baosys-manager/oauth2/jwks`. The gateway retrieves public keys from its configured JWKS URL.
+Access Tokens use RS256, `aud=def`, permissions from `permissions`, the login record ID as `sub`, and the stable account ID decimal string as `account_id` (read via `JwtAccountId.require(jwt)` for ownership and auditing). Only Manager Service loads the signing private key; public keys are published at `/baosys-manager/oauth2/jwks`. The gateway retrieves public keys from its configured JWKS URL.
 
 Cookies are host-only with SameSite=Lax. Access uses Path `/`; Refresh uses `/api/baosys-manager/v1/browser-auth`. When gateway CSRF is enabled (`CSRF_ENABLED=true`, disabled by default), login, refresh, and logout undergo gateway CSRF validation. Manager Service runs on the internal network behind the gateway and does not repeat request Origin validation (`MANAGER_PUBLIC_ORIGIN` validates the MGR catalog origin and return URLs).
 
@@ -49,7 +49,7 @@ Login validates the return URL's format and ownership before authenticating the 
 
 On authentication expiry, subsystem frontends encode the complete return URL with `URLSearchParams({ redirect_url: window.location.href })` and place it inside `#/login?redirect_url=...`, not in the URL query before `#`. A signed-in user lacking system access goes to `/baosys-manager/#/authorized-systems`. Insufficient operation permission displays 403 rather than repeatedly redirecting to login. Manager Web retains SPA fallback for historical links; new Hash entries request only the application root. Subsystems read the shared Access Cookie through their own gateway and forward Bearer tokens. Services independently enforce access and operation permissions.
 
-The repository does not implement a cross-port `/auth-bridge` refresh coordination page. Manager coordinates same-origin tabs; independent subsystems still need session checks, 401 returns, and cross-port session coordination. Manager return-navigation testing is not full subsystem end-to-end testing. Never pass tokens through URLs or frontend storage.
+Same-origin path-based deployment is recommended so tabs share `localStorage` and Web Locks for single-flight refresh, account-switch invalidation, and unified sign-out. The repository does not provide a cross-port `/auth-bridge`; local multi-port runs share cookies only. See the [Subsystem Integration Guide (Chinese)](subsystem-integration-guide.md) and [examples/notes/](../examples/notes/README.md) for the complete onboarding checklist and runnable reference. Never pass tokens through URLs or frontend storage.
 
 ## Permissions
 
@@ -70,7 +70,7 @@ User creation, updates, current-user responses, user lists, and login-session re
 
 The gateway checks `MGR` by path; Service uses `@PreAuthorize` for API permissions. `/v1/users/me` and `/v1/systems` require authentication only; their gateway rules must precede wildcard rules. JWT permissions map unchanged, without treating `scope` or `SCOPE_` as business authorization.
 
-Uppercase system abbreviations and forms such as `MGR:user:list` are naming conventions, not full runtime format validation. The catalog checks global uniqueness, permission registration, and system-access dependencies. New catalog permissions are not automatically assigned to existing accounts.
+Startup catalog validation enforces `system-type` matching `[A-Z][A-Z0-9_]*` and API permission codes prefixed with `<system-type>:` with non-empty `[A-Za-z0-9._-]+` segments (no commas or whitespace; multi-segment codes such as `MGR:user:session:list` are supported), along with global uniqueness and entry-permission dependencies. New catalog permissions are not automatically assigned to existing accounts.
 
 ## Main APIs
 
