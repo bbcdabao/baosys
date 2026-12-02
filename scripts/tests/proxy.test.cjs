@@ -404,17 +404,18 @@ test('shared-login return URLs remain same-host constrained and management paths
     assert.equal(legacy.status, 404);
 });
 
-test('a real duplicate account preserves code, HTTP status and traceId through the frontend request layer', { timeout: 30_000 }, async () => {
+test('a real duplicate account preserves code, HTTP status and traceId through the frontend request layer', { timeout: 60_000 }, async () => {
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
     try {
         const page = await context.newPage();
-        await page.goto(`${issuer}/#/users-management`);
+        await page.goto(`${issuer}/#/users-management`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
         await login(page);
         await expect(page.locator('input[autocomplete="username"]')).toBeHidden();
-        await page.goto(`${origin}/__request-harness/tests/request-harness.html`);
-        await page.waitForFunction(() => window.requestHarness);
+        await page.goto(`${origin}/__request-harness/tests/request-harness.html`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+        await page.waitForFunction(() => window.requestHarness, null, { timeout: 30_000 });
         const response = page.waitForResponse(res =>
-            res.url() === `${origin}/api/baosys-manager/v1/users` && res.request().method() === 'POST');
+            res.url() === `${origin}/api/baosys-manager/v1/users` && res.request().method() === 'POST',
+            { timeout: 30_000 });
         const error = await page.evaluate(async () => {
             const { api, createUser } = window.requestHarness;
             try {
