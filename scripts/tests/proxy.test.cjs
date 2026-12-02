@@ -32,6 +32,7 @@ const maliciousHeaders = {
     'X-Forwarded-Ssl': 'off',
 };
 let browser, probe, origin, clientOrigin, issuer, callback, publicPort;
+let requestHarnessBundle;
 
 function command(executable, args) {
     const result = spawnSync(executable, args, {
@@ -137,6 +138,10 @@ before(async () => {
         build: { outDir: path.join(directory, 'request-harness'), emptyOutDir: false,
             rollupOptions: { input: path.join(root, 'baosys-manager-ui/tests/request-harness.html') } },
     });
+    const harnessAssets = path.join(directory, 'request-harness', 'assets');
+    const harnessScripts = fs.readdirSync(harnessAssets).filter(file => /^request-harness-.*\.js$/.test(file));
+    assert.equal(harnessScripts.length, 1, 'Expected one built request harness script');
+    requestHarnessBundle = fs.readFileSync(path.join(harnessAssets, harnessScripts[0]), 'utf8');
     const [servicePort, gatewayPort, tlsPort] = await freePorts(3);
     publicPort = tlsPort;
     origin = `https://manager.baosys.test:${publicPort}`;
@@ -411,8 +416,8 @@ test('a real duplicate account preserves code, HTTP status and traceId through t
         await page.goto(`${issuer}/#/users-management`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
         await login(page);
         await expect(page.locator('input[autocomplete="username"]')).toBeHidden();
-        await page.goto(`${origin}/__request-harness/tests/request-harness.html`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
-        await page.waitForFunction(() => window.requestHarness, null, { timeout: 30_000 });
+        await page.addScriptTag({ content: requestHarnessBundle });
+        assert.equal(await page.evaluate(() => Boolean(window.requestHarness)), true);
         const response = page.waitForResponse(res =>
             res.url() === `${origin}/api/baosys-manager/v1/users` && res.request().method() === 'POST',
             { timeout: 30_000 });
