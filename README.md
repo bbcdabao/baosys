@@ -1,6 +1,6 @@
 # BaoSys
 
-前端开发参见 [前端公共开发规范](docs/frontend-conventions.md)，适用于 Manager 及后续接入的平台应用。
+前端开发参见 [前端公共开发规范](docs/frontend-conventions.md)，适用于 Manager 及后续接入的平台应用 。
 
 **简体中文** | [English](README.en.md)
 
