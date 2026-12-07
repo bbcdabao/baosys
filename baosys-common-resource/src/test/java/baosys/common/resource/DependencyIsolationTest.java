@@ -15,7 +15,8 @@ class DependencyIsolationTest {
             "baosys/common/gateway/web/TraceWebFilter.class",
             "baosys/common/gateway/web/ReactiveApiExceptionHandler.class",
             "baosys/common/gateway/web/ReactiveApiSecurityHandler.class",
-            "baosys/common/gateway/web/SpaWebConfiguration.class"
+            "baosys/common/gateway/web/SpaWebConfiguration.class",
+            "baosys/common/gateway/security/config/GatewaySecurityProperties.class"
         }) {
             assertThat(loader.getResource(resource)).as(resource).isNull();
         }

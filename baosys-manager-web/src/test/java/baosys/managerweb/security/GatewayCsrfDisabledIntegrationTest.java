@@ -2,7 +2,7 @@ package baosys.managerweb.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import baosys.common.security.config.SecurityProperties;
+import baosys.common.gateway.security.config.GatewaySecurityProperties;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
@@ -38,11 +38,11 @@ class GatewayCsrfDisabledIntegrationTest {
     static void stop() { upstream.disposeNow(); }
 
     @Autowired WebTestClient client;
-    @Autowired SecurityProperties properties;
+    @Autowired GatewaySecurityProperties properties;
 
     @Test
     void disabledByDefaultAndEndpointDoesNotIssueTokenCookie() {
-        assertThat(properties.getGateway().isCsrfEnabled()).isFalse();
+        assertThat(properties.isCsrfEnabled()).isFalse();
         client.get().uri("/api/baosys-manager/csrf").exchange().expectStatus().isOk()
             .expectCookie().doesNotExist("BAOSYS-MGR-XSRF-TOKEN")
             .expectBody().jsonPath("$.enabled").isEqualTo(false).jsonPath("$.token").doesNotExist();

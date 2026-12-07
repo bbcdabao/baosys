@@ -97,7 +97,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 2. **启动类与安全配置**：
    - 启动类必须标注 `@EnableUltraViresCheck`（启用资源服务 JWT 验签、权限转换与方法级 `@PreAuthorize`）。
    - Controller 实现 `baosys-<slug>-api` 契约，每个业务接口显式声明 `@PreAuthorize("hasAuthority('<SYS_CODE>:<resource>:<action>')")`。
-   - **稳定账户身份**：凡涉及数据归属、创建人、更新人或业务审计，**必须**调用 `JwtAccountId.require(jwt)`（位于 `baosys-common-security-core`）获取 `long` 型稳定账户 ID：
+   - **稳定账户身份**：凡涉及数据归属、创建人、更新人或业务审计，**必须**调用 `JwtAccountId.require(jwt)`（位于 `baosys-common-resource`）获取 `long` 型稳定账户 ID：
      ```java
      long accountId = JwtAccountId.require(jwt);
      ```

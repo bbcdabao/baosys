@@ -1,7 +1,7 @@
 package baosys.notes.app;
 
 import baosys.common.api.ApiResponse;
-import baosys.common.security.jwt.JwtAccountId;
+import baosys.common.resource.security.JwtAccountId;
 import baosys.common.web.TraceIds;
 import baosys.notes.api.CreateNoteRequest;
 import baosys.notes.api.NoteApi;

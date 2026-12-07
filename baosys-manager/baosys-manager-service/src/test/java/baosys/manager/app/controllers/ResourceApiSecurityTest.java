@@ -4,7 +4,7 @@ import baosys.common.security.jwt.JwtConstants;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import baosys.common.security.config.SecurityProperties;
+import baosys.common.resource.security.config.ResourceSecurityProperties;
 import baosys.common.security.resource.JwtPermissionConverter;
 import baosys.common.resource.security.ResourceServerSecurityConfig;
 import java.util.List;
@@ -102,7 +102,7 @@ class ResourceApiSecurityTest {
     @EnableWebMvc
     @EnableWebSecurity
     @EnableMethodSecurity
-    @EnableConfigurationProperties(SecurityProperties.class)
+    @EnableConfigurationProperties(ResourceSecurityProperties.class)
     @Import({ ResourceServerSecurityConfig.class, Endpoints.class })
     static class Config {
 

@@ -1,6 +1,5 @@
 package baosys.common.resource.security.config;
 
-import baosys.common.security.config.SecurityProperties;
 import baosys.common.security.resource.JwtPermissionConverter;
 import baosys.common.resource.security.ResourceServerSecurityConfig;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -22,7 +21,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableMethodSecurity
-@EnableConfigurationProperties(SecurityProperties.class)
+@EnableConfigurationProperties(ResourceSecurityProperties.class)
 @Import({ 
     JwtDecoderConfiguration.class,
     ResourceServerSecurityConfig.class

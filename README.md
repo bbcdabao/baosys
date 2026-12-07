@@ -43,7 +43,7 @@ BaoSys 适合作为个人项目、小团队内部平台、多个后台工具的�
 |---|---|
 | `baosys-common` | 基础工具、追踪标识、执行器、存储 JSON、密码编码和公共资源 |
 | `baosys-common-api` | 统一响应与分页协议 |
-| `baosys-common-security-core` | 安全配置、JWT 和权限基础能力 |
+| `baosys-common-security-core` | 跨端共享的 JWT、权限与令牌契约基础能力 |
 | `baosys-common-resource` | MVC 资源服务安全、错误处理、请求追踪和异步配置 |
 | `baosys-common-gateway` | WebFlux 网关安全、错误处理、请求追踪和 SPA 托管 |
 | `baosys-manager/baosys-manager-api` | Manager 接口契约和 DTO |

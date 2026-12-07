@@ -1,6 +1,6 @@
 package baosys.common.gateway.security;
 
-import baosys.common.security.config.SecurityProperties;
+import baosys.common.gateway.security.config.GatewaySecurityProperties;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -35,8 +35,7 @@ public final class JwtTokenRelayFilter implements GlobalFilter, Ordered {
     private final Set<String> identityHeaderNames;
     private final List<String> identityHeaderPrefixes;
 
-    public JwtTokenRelayFilter(SecurityProperties properties) {
-        var gateway = properties.getGateway();
+    public JwtTokenRelayFilter(GatewaySecurityProperties gateway) {
         identityHeaderNames = normalizeToSet(gateway.getIdentityHeaderNames());
         identityHeaderPrefixes = normalizeToList(gateway.getIdentityHeaderPrefixes());
     }

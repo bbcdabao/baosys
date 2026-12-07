@@ -1,6 +1,6 @@
 package baosys.common.gateway.security;
 
-import baosys.common.security.config.SecurityProperties;
+import baosys.common.gateway.security.config.GatewaySecurityProperties;
 import java.util.Map;
 import org.springframework.security.web.server.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,15 +15,15 @@ import reactor.core.publisher.Mono;
 @RestController
 public class CsrfController {
 
-    private final SecurityProperties properties;
+    private final GatewaySecurityProperties properties;
 
-    public CsrfController(SecurityProperties properties) {
+    public CsrfController(GatewaySecurityProperties properties) {
         this.properties = properties;
     }
 
     @GetMapping("${baosys.security.gateway.csrf-path:/csrf}")
     public Mono<?> csrf(ServerWebExchange exchange) {
-        if (!properties.getGateway().isCsrfEnabled()) {
+        if (!properties.isCsrfEnabled()) {
             return Mono.just(Map.of("enabled", false));
         }
         return exchange.getRequiredAttribute(CsrfToken.class.getName());

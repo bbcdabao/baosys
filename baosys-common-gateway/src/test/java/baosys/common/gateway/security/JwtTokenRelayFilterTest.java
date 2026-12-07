@@ -1,6 +1,6 @@
 package baosys.common.gateway.security;
 
-import baosys.common.security.config.SecurityProperties;
+import baosys.common.gateway.security.config.GatewaySecurityProperties;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +34,7 @@ class JwtTokenRelayFilterTest {
             .header("Authorization", "Bearer original")
             .header("Cookie", "session=original"));
 
-        var headers = filter(new SecurityProperties(), exchange);
+        var headers = filter(new GatewaySecurityProperties(), exchange);
 
         assertThat(headers.headerNames()).containsExactlyInAnyOrder("X-Username", "Authorization", "Cookie");
         assertThat(headers.getFirst("Authorization")).isEqualTo("Bearer original");
@@ -48,7 +48,7 @@ class JwtTokenRelayFilterTest {
             "baosys.security.gateway.identity-header-prefixes[0]", "X-Internal-"
         ));
         var properties = new Binder(source)
-            .bind("baosys.security", Bindable.of(SecurityProperties.class)).get();
+            .bind("baosys.security.gateway", Bindable.of(GatewaySecurityProperties.class)).get();
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/")
             .header("x-ACCOUNT", "forged")
             .header("x-INTERNAL-role", "admin")
@@ -62,9 +62,9 @@ class JwtTokenRelayFilterTest {
 
     @Test
     void emptyRulesDisableCleaning() {
-        var properties = new SecurityProperties();
-        properties.getGateway().setIdentityHeaderNames(List.of());
-        properties.getGateway().setIdentityHeaderPrefixes(List.of());
+        var properties = new GatewaySecurityProperties();
+        properties.setIdentityHeaderNames(List.of());
+        properties.setIdentityHeaderPrefixes(List.of());
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/")
             .header("UserId", "keep").header("X-User-Role", "keep"));
 
@@ -73,9 +73,9 @@ class JwtTokenRelayFilterTest {
 
     @Test
     void ignoresBlankRulesAndRelaysAuthenticatedJwtAfterCleaning() {
-        var properties = new SecurityProperties();
-        properties.getGateway().setIdentityHeaderNames(Arrays.asList(null, " ", " X-Account "));
-        properties.getGateway().setIdentityHeaderPrefixes(Arrays.asList(null, " "));
+        var properties = new GatewaySecurityProperties();
+        properties.setIdentityHeaderNames(Arrays.asList(null, " ", " X-Account "));
+        properties.setIdentityHeaderPrefixes(Arrays.asList(null, " "));
         var jwt = Jwt.withTokenValue("trusted-token").header("alg", "RS256").subject("user").build();
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/")
             .header("X-Account", "forged")
@@ -89,7 +89,7 @@ class JwtTokenRelayFilterTest {
         assertThat(headers.getFirst("Authorization")).isEqualTo("Bearer trusted-token");
     }
 
-    private HttpHeaders filter(SecurityProperties properties, ServerWebExchange exchange) {
+    private HttpHeaders filter(GatewaySecurityProperties properties, ServerWebExchange exchange) {
         var forwarded = new AtomicReference<ServerWebExchange>();
         new JwtTokenRelayFilter(properties).filter(exchange, next -> {
             assertThat(forwarded.getAndSet(next)).isNull();

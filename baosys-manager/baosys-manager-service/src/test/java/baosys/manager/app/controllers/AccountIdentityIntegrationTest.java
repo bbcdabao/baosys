@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import baosys.common.security.jwt.JwtAccountId;
+import baosys.common.resource.security.JwtAccountId;
 import baosys.common.security.jwt.JwtConstants;
 import baosys.example.AccountOwnedRecordController;
 import baosys.manager.OAuth2TestClient;

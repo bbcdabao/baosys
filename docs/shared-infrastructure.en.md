@@ -9,7 +9,7 @@ Frontend implementations live in `baosys-common-ui`, consumed by Manager UI and 
 
 Access JWT `sub` remains the login record ID; `account_id` identifies the stable account. Shared login, OAuth authorization code exchange, and refresh all issue it from the account read within Manager's transaction. Signing in again or using another device retains the same account ID. The claim is a decimal string from `1` to `9223372036854775807`; signs, leading zeros, whitespace, and numeric claim types are rejected. JavaScript consumers keep the string instead of converting it with `Number()`. Existing HTTP DTO ID types remain unchanged.
 
-For ownership, creator identity, or auditing, explicitly call common-security-core's [`JwtAccountId.require(jwt)`](../baosys-common-security-core/src/main/java/baosys/common/security/jwt/JwtAccountId.java). It returns a `long` suitable for BIGINT storage. Supply a `Jwt` whose signature and standard claims have already been validated by the resource server. The helper performs no signature verification, session lookup, or authorization, and never takes identity from request parameters.
+For ownership, creator identity, or auditing, explicitly call common-resource's [`JwtAccountId.require(jwt)`](../baosys-common-resource/src/main/java/baosys/common/resource/security/JwtAccountId.java). It returns a `long` suitable for BIGINT storage. Supply a `Jwt` whose signature and standard claims have already been validated by the resource server. The helper performs no signature verification, session lookup, or authorization, and never takes identity from request parameters.
 
 ```java
 @PostMapping
@@ -24,7 +24,7 @@ The complete [executable ownership example](../baosys-manager/baosys-manager-ser
 
 A missing or invalid `account_id` raises `InvalidBearerTokenException`. Shared error handling returns HTTP 401, `UNAUTHORIZED`, and a `WWW-Authenticate: Bearer ... error="invalid_token"` challenge whose description requests refresh or sign-in. The helper never falls back to `sub`. `JwtVerification` does not globally require the new claim, so existing Manager endpoints remain compatible with legacy tokens. `/users/me`, auditing operations, and session management continue resolving accounts through login records and checking revocation. Offline JWT consumers do not gain immediate revocation checks.
 
-Upgrade the issuer before enabling account-aware business endpoints. Existing shared-login and OAuth refresh tokens can obtain a new Access JWT containing `account_id`; sign in again if refresh is no longer valid. Custom issuance code must supply a verified account ID to `TokenIssuer.AccessTokenSubject`; there is no compatibility constructor that derives it from `sub`. MVC and WebFlux share the Core helper without depending on each other. The account `sub` semantics of OIDC ID Tokens remain unchanged.
+Upgrade the issuer before enabling account-aware business endpoints. Existing shared-login and OAuth refresh tokens can obtain a new Access JWT containing `account_id`; sign in again if refresh is no longer valid. Custom issuance code must supply a verified account ID to `TokenIssuer.AccessTokenSubject`; there is no compatibility constructor that derives it from `sub`. MVC resource services read this claim via `JwtAccountId` in `common-resource`. The account `sub` semantics of OIDC ID Tokens remain unchanged.
 
 ## SPA hosting
 

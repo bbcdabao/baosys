@@ -38,7 +38,7 @@ Manager Service 和 Manager Web的 `logback-spring.xml` 只包含公共片段 `b
 
 Access JWT 的 `sub` 保留登录记录 ID；`account_id` 表示稳定账户 ID。共享登录、OAuth 授权码与刷新均从 Manager 事务内读取的账户签发该声明，重登或换设备不会改变同一账户的标识。声明是 `1` 至 `9223372036854775807` 的十进制字符串，禁止正负号、前导零、空白及数字类型；JavaScript 消费方保留字符串，不使用 `Number()` 转换。现有 HTTP DTO 的 ID 类型不随之改变。
 
-需要业务归属、创建人或审计身份时，显式调用 common-security-core 的 [`JwtAccountId.require(jwt)`](../baosys-common-security-core/src/main/java/baosys/common/security/jwt/JwtAccountId.java)，返回可写入 BIGINT 的 `long`。参数必须来自资源服务器已经验签、校验标准声明的 `Jwt`；该方法不执行验签、会话查询或业务授权，也不接受客户端请求中的账户 ID。
+需要业务归属、创建人或审计身份时，显式调用 common-resource 的 [`JwtAccountId.require(jwt)`](../baosys-common-resource/src/main/java/baosys/common/resource/security/JwtAccountId.java)，返回可写入 BIGINT 的 `long`。参数必须来自资源服务器已经验签、校验标准声明的 `Jwt`；该方法不执行验签、会话查询或业务授权，也不接受客户端请求中的账户 ID。
 
 ```java
 @PostMapping
@@ -53,7 +53,7 @@ public ApiResponse<Void> create(@AuthenticationPrincipal Jwt jwt, @Valid @Reques
 
 缺失或非法 `account_id` 抛出 `InvalidBearerTokenException`，经公共错误处理返回 HTTP 401、`UNAUTHORIZED` 和 `WWW-Authenticate: Bearer ... error="invalid_token"`，challenge 描述要求刷新或重登。绝不把 `sub` 当作账户 ID。`JwtVerification` 不全局强制新增声明，因此 Manager 现有接口继续兼容旧令牌；其 `/users/me`、审计操作和会话管理仍按登录记录解析账户并检查撤销。只依赖离线 JWT 的业务不会因此获得即时撤销能力。
 
-升级时先更新签发端，再启用依赖账户声明的业务。已有共享登录或 OAuth 刷新令牌可换取包含 `account_id` 的新 Access JWT；刷新失效时重新登录。自定义签发调用需要为 `TokenIssuer.AccessTokenSubject` 显式传入已验证的账户 ID，没有从 `sub` 推导的兼容构造器。MVC 与 WebFlux 共用同一 Core 读取方法，无须互相依赖；OIDC ID Token 的账户 `sub` 语义不变。
+升级时先更新签发端，再启用依赖账户声明的业务。已有共享登录或 OAuth 刷新令牌可换取包含 `account_id` 的新 Access JWT；刷新失效时重新登录。自定义签发调用需要为 `TokenIssuer.AccessTokenSubject` 显式传入已验证的账户 ID，没有从 `sub` 推导的兼容构造器。MVC 资源服务统一通过 `common-resource` 的 `JwtAccountId` 读取该声明；OIDC ID Token 的账户 `sub` 语义不变。
 
 ## 前端请求与认证
 

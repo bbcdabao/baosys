@@ -1,6 +1,6 @@
 package baosys.common.gateway.security;
 
-import baosys.common.security.config.SecurityProperties;
+import baosys.common.gateway.security.config.GatewaySecurityProperties;
 import baosys.common.security.resource.JwtPermissionConverter;
 import baosys.common.security.resource.SharedTokenCookies;
 import baosys.common.gateway.web.ReactiveApiResponses;
@@ -55,11 +55,10 @@ public class GatewaySecurityConfig {
     @ConditionalOnMissingBean
     SecurityWebFilterChain gatewaySecurityWebFilterChain(
         ServerHttpSecurity http,
-        SecurityProperties properties,
+        GatewaySecurityProperties gateway,
         ObjectProvider<BrowserOAuth2Configuration> browser,
         ObjectProvider<ObjectMapper> mappers
     ) {
-        var gateway = properties.getGateway();
         var mapper = mappers.getIfAvailable(
             () -> JsonMapper.builder().build());
 
@@ -92,7 +91,7 @@ public class GatewaySecurityConfig {
         // 仅豁免显式携带 Bearer 令牌的 API 请求；浏览器注销仍受 CSRF 保护。
         var bearerApi = new AndServerWebExchangeMatcher(headerBearer, protectedApi);
 
-        var accessRules = gateway.getAccessRules() == null ? List.<SecurityProperties.RoutePermission>of() : gateway.getAccessRules();
+        var accessRules = gateway.getAccessRules() == null ? List.<GatewaySecurityProperties.RoutePermission>of() : gateway.getAccessRules();
         for (var route : accessRules) {
             if (route == null || !StringUtils.hasText(route.getPath())) {
                 throw new IllegalArgumentException("Each baosys.security.gateway.access-rules entry requires a non-blank path");

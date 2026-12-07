@@ -1,5 +1,6 @@
-package baosys.common.security.jwt;
+package baosys.common.resource.security;
 
+import baosys.common.security.jwt.JwtConstants;
 import java.util.regex.Pattern;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;

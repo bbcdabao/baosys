@@ -1,6 +1,6 @@
 package baosys.common.resource.security;
 
-import baosys.common.security.config.SecurityProperties;
+import baosys.common.resource.security.config.ResourceSecurityProperties;
 import baosys.common.resource.web.ServletApiSecurityHandler;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
@@ -35,10 +35,9 @@ public class ResourceServerSecurityConfig {
     SecurityFilterChain resourceServerSecurityFilterChain(
         HttpSecurity http,
         JwtAuthenticationConverter converter,
-        SecurityProperties properties,
+        ResourceSecurityProperties resource,
         ObjectProvider<ObjectMapper> mappers
     ) throws Exception {
-        var resource = properties.getResource();
         var permitAllPaths = resource == null
             ? List.<String>of()
             : resource.normalizedPermitAllPaths("baosys.security.resource.permit-all-paths");

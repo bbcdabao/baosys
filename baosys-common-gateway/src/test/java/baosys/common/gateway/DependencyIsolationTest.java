@@ -15,7 +15,9 @@ class DependencyIsolationTest {
             "baosys/common/resource/web/TraceIdFilter.class",
             "baosys/common/resource/web/ApiExceptionHandler.class",
             "baosys/common/resource/web/ServletApiSecurityHandler.class",
-            "baosys/common/resource/autoconfigure/MvcAsyncAutoConfiguration.class"
+            "baosys/common/resource/autoconfigure/MvcAsyncAutoConfiguration.class",
+            "baosys/common/resource/security/JwtAccountId.class",
+            "baosys/common/resource/security/config/ResourceSecurityProperties.class"
         }) {
             assertThat(loader.getResource(resource)).as(resource).isNull();
         }

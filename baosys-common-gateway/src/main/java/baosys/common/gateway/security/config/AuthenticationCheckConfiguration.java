@@ -1,6 +1,5 @@
 package baosys.common.gateway.security.config;
 
-import baosys.common.security.config.SecurityProperties;
 import baosys.common.gateway.security.BrowserOAuth2Configuration;
 import baosys.common.gateway.security.CsrfController;
 import baosys.common.gateway.security.GatewaySecurityConfig;
@@ -23,7 +22,7 @@ import org.springframework.context.annotation.Import;
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.REACTIVE)
-@EnableConfigurationProperties(SecurityProperties.class)
+@EnableConfigurationProperties(GatewaySecurityProperties.class)
 @Import({
     ReactiveJwtDecoderConfiguration.class,
     GatewaySecurityConfig.class,
@@ -41,7 +40,7 @@ public class AuthenticationCheckConfiguration {
     @Bean
     @ConditionalOnClass(GlobalFilter.class)
     @ConditionalOnMissingBean
-    JwtTokenRelayFilter jwtTokenRelayFilter(SecurityProperties properties) {
+    JwtTokenRelayFilter jwtTokenRelayFilter(GatewaySecurityProperties properties) {
         return new JwtTokenRelayFilter(properties);
     }
 }

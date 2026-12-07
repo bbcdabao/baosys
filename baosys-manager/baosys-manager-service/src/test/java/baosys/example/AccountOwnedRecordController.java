@@ -1,7 +1,7 @@
 package baosys.example;
 
 import baosys.common.api.ApiResponse;
-import baosys.common.security.jwt.JwtAccountId;
+import baosys.common.resource.security.JwtAccountId;
 import baosys.common.web.TraceIds;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;

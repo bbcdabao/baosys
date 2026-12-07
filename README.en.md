@@ -41,7 +41,7 @@ The project keeps its scope small. Permissions are currently assigned directly t
 |---|---|
 | `baosys-common` | Base utilities, trace IDs, executors, storage JSON, password encoding and shared resources |
 | `baosys-common-api` | Shared response and pagination contracts |
-| `baosys-common-security-core` | Security configuration, JWT, and permission fundamentals |
+| `baosys-common-security-core` | Shared JWT, permission, and token contract fundamentals |
 | `baosys-common-resource` | MVC resource security, error handling, request tracing and async configuration |
 | `baosys-common-gateway` | WebFlux gateway security, error handling, request tracing and SPA hosting |
 | `baosys-manager/baosys-manager-api` | Manager API contracts and DTOs |
