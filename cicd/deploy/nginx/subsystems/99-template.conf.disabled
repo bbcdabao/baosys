@@ -1,0 +1,17 @@
+# ==============================================================================
+# 新增业务子系统 Nginx 路由模板
+# 使用方式：
+#   1. 复制本文件为 20-baosys-<子系统名>.conf（例如 20-baosys-notes.conf）
+#   2. 替换 <slug> 与 <web_port>（与 docker-compose.app.yml 中服务名和端口保持一致）
+#   3. 执行 docker exec baosys-nginx nginx -t && docker exec baosys-nginx nginx -s reload
+# ==============================================================================
+
+# location ^~ /api/baosys-<slug>/ {
+#     proxy_pass http://baosys-<slug>-web:<web_port>;
+# }
+# location = /baosys-<slug> {
+#     return 308 /baosys-<slug>/$is_args$args;
+# }
+# location ^~ /baosys-<slug>/ {
+#     proxy_pass http://baosys-<slug>-web:<web_port>/;
+# }

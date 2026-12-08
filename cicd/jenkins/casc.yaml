@@ -1,0 +1,189 @@
+jenkins:
+  systemMessage: "BaoSys 单机 CI/CD 自动化构建与部署平台（监控分支：${WATCH_BRANCH:-main} | 触发模式：${TRIGGER_MODE:-both}）"
+  numExecutors: 2
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "${JENKINS_ADMIN_USER:-admin}"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  globalNodeProperties:
+    - envVars:
+        env:
+          - key: "SERVER_HOST"
+            value: "${SERVER_HOST}"
+          - key: "APP_HTTP_PORT"
+            value: "${APP_HTTP_PORT:-8080}"
+          - key: "GIT_REPO_URL"
+            value: "${GIT_REPO_URL}"
+          - key: "GIT_USERNAME"
+            value: "${GIT_USERNAME:-}"
+          - key: "WATCH_BRANCH"
+            value: "${WATCH_BRANCH:-main}"
+          - key: "TRIGGER_MODE"
+            value: "${TRIGGER_MODE:-both}"
+          - key: "POLL_SCM_CRON"
+            value: "${POLL_SCM_CRON:-H/2 * * * *}"
+          - key: "BUNDLED_POSTGRES"
+            value: "${BUNDLED_POSTGRES:-true}"
+          - key: "USE_CN_MIRRORS"
+            value: "${USE_CN_MIRRORS:-true}"
+          - key: "DEPLOY_DIR"
+            value: "/opt/baosys-cicd/deploy"
+          - key: "CICD_ROOT"
+            value: "/opt/baosys-cicd"
+          - key: "JAVA_25_HOME"
+            value: "/opt/jdk-25"
+          - key: "KEEP_IMAGE_VERSIONS"
+            value: "${KEEP_IMAGE_VERSIONS:-5}"
+
+unclassified:
+  location:
+    url: "http://${SERVER_HOST}:${JENKINS_PORT:-20000}/"
+
+security:
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: "baosys-git-cred"
+              username: "${GIT_USERNAME:-}"
+              password: "${GIT_PASSWORD:-}"
+              description: "BaoSys Git 代码仓库凭据（公开仓库可为空）"
+
+jobs:
+  - script: |
+      import java.util.regex.Pattern
+
+      String watchBranch = (System.getenv('WATCH_BRANCH') ?: 'main').trim()
+      String quotedBranch = Pattern.quote(watchBranch)
+      String triggerMode = (System.getenv('TRIGGER_MODE') ?: 'both').trim().toLowerCase()
+      String pollCron = (System.getenv('POLL_SCM_CRON') ?: 'H/2 * * * *').trim()
+      String webhookToken = (System.getenv('WEBHOOK_TOKEN') ?: '').trim()
+      String gitRepoUrl = (System.getenv('GIT_REPO_URL') ?: '').trim()
+      String gitUsername = (System.getenv('GIT_USERNAME') ?: '').trim()
+      boolean hasGitCred = !gitUsername.isEmpty()
+      boolean enableWebhook = (triggerMode == 'both' || triggerMode == 'webhook')
+      boolean enablePoll = (triggerMode == 'both' || triggerMode == 'poll')
+
+      // 1. 主构建与部署流水线（支持 Webhook 推送触发、轮询上游触发以及手动触发/一键回滚）
+      pipelineJob('baosys-deploy') {
+        displayName('BaoSys 系统构建与部署流水线')
+        description('监控分支 [' + watchBranch + ']（触发模式: ' + triggerMode + '）：拉取代码 -> 版本化构建(JDK25+前端) -> 打包 Docker 镜像 -> 本机 Compose 部署与 Nginx 路由探活。')
+        logRotator {
+          numToKeep(30)
+          daysToKeep(30)
+        }
+        parameters {
+          stringParam('TARGET_BRANCH', watchBranch, '要构建部署的 Git 分支（默认取 cicd.env 中的 WATCH_BRANCH）')
+          choiceParam('ACTION', ['build-and-deploy', 'rollback-only'], 'build-and-deploy: 拉取代码构建并部署；rollback-only: 直接使用历史镜像秒级回滚')
+          stringParam('ROLLBACK_VERSION', '', '仅当 ACTION=rollback-only 时必填，如 1.0.0-main-b1-152e921')
+          booleanParam('SKIP_TESTS', true, '是否跳过 Maven 单元测试（默认跳过加快发版）')
+          booleanParam('FORCE_REBUILD', false, '即使目标分支最新提交与上次已部署提交一致，也强制重新构建部署')
+        }
+        if (enableWebhook) {
+          triggers {
+            genericTrigger {
+              genericVariables {
+                genericVariable {
+                  key('WEBHOOK_REF')
+                  value('$.ref')
+                  expressionType('JSONPath')
+                  regexpFilter('')
+                  defaultValue('')
+                }
+                genericVariable {
+                  key('WEBHOOK_AFTER')
+                  value('$.after')
+                  expressionType('JSONPath')
+                  regexpFilter('')
+                  defaultValue('')
+                }
+                genericVariable {
+                  key('WEBHOOK_PUSHER_GITEA')
+                  value('$.pusher.username')
+                  expressionType('JSONPath')
+                  regexpFilter('')
+                  defaultValue('')
+                }
+                genericVariable {
+                  key('WEBHOOK_PUSHER_GITEE')
+                  value('$.pusher.name')
+                  expressionType('JSONPath')
+                  regexpFilter('')
+                  defaultValue('')
+                }
+                genericVariable {
+                  key('WEBHOOK_PUSHER_GITLAB')
+                  value('$.user_username')
+                  expressionType('JSONPath')
+                  regexpFilter('')
+                  defaultValue('')
+                }
+              }
+              token(webhookToken)
+              printContributedVariables(true)
+              printPostContent(false)
+              silentResponse(false)
+              regexpFilterText('$WEBHOOK_REF|$WEBHOOK_AFTER')
+              regexpFilterExpression('^refs/heads/' + quotedBranch + '\\|(?!0000000000000000000000000000000000000000)[0-9a-f]{40}$')
+              causeString('Webhook 推送触发: $WEBHOOK_REF (操作人: $WEBHOOK_PUSHER_GITEA$WEBHOOK_PUSHER_GITEE$WEBHOOK_PUSHER_GITLAB)')
+            }
+          }
+        }
+        definition {
+          cps {
+            script(new File('/opt/baosys-cicd/pipeline/Jenkinsfile').text)
+            sandbox(true)
+          }
+        }
+      }
+
+      // 2. 分支轮询检测任务（使用 Jenkins 原生 SCM Polling；无代码变更时不产生构建记录；切换分支立即生效）
+      freeStyleJob('baosys-branch-poller') {
+        displayName('BaoSys 分支定时轮询检测器')
+        description('按 [' + pollCron + '] 定时轮询监控分支 [' + watchBranch + '] 变更，检测到新提交后自动触发 baosys-deploy。当前状态：' + (enablePoll ? '已启用' : '已停用（仅 Webhook 模式）'))
+        disabled(!enablePoll)
+        logRotator {
+          numToKeep(20)
+          daysToKeep(14)
+        }
+        if (enablePoll && !gitRepoUrl.isEmpty()) {
+          scm {
+            git {
+              remote {
+                url(gitRepoUrl)
+                if (hasGitCred) {
+                  credentials('baosys-git-cred')
+                }
+              }
+              branch('refs/heads/' + watchBranch)
+              extensions {
+                cloneOptions {
+                  shallow(true)
+                  depth(1)
+                  noTags(true)
+                }
+              }
+            }
+          }
+          triggers {
+            scm(pollCron)
+          }
+          steps {
+            shell('echo "轮询检测到分支变更: branch=$GIT_BRANCH commit=$GIT_COMMIT，触发下游流水线 baosys-deploy"')
+          }
+          publishers {
+            downstream('baosys-deploy', 'SUCCESS')
+          }
+        }
+      }

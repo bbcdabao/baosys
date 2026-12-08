@@ -1,0 +1,32 @@
+services:
+  baosys-jenkins:
+    build:
+      context: ${INSTALL_DIR:-/opt/baosys-cicd}/jenkins
+      dockerfile: Dockerfile
+      args:
+        USE_CN_MIRRORS: "${USE_CN_MIRRORS:-true}"
+    image: baosys-jenkins:lts
+    container_name: baosys-jenkins
+    restart: unless-stopped
+    ports:
+      - "${JENKINS_PORT:-20000}:8080"
+    group_add:
+      - "${DOCKER_GID:-999}"
+    env_file:
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/cicd.env
+    environment:
+      TZ: Asia/Shanghai
+      CASC_JENKINS_CONFIG: /var/jenkins_home/casc_configs/casc.yaml
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=false -Dhudson.model.DirectoryBrowserSupport.CSP= -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Xms512m -Xmx2048m"
+      NPM_CONFIG_CACHE: /opt/baosys-cicd/cache/npm
+    volumes:
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/jenkins_home:/var/jenkins_home
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/cache/m2:/opt/baosys-cicd/cache/m2
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/cache/npm:/opt/baosys-cicd/cache/npm
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy:/opt/baosys-cicd/deploy
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/pipeline:/opt/baosys-cicd/pipeline:ro
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/jenkins/casc.yaml:/var/jenkins_home/casc_configs/casc.yaml:ro
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/cicd.env:/opt/baosys-cicd/cicd.env:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

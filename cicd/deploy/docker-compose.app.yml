@@ -1,0 +1,100 @@
+services:
+  # 可选内置 PostgreSQL 17（仅当 BUNDLED_POSTGRES=true 时启用 --profile bundled-db 拉起，不对外暴露 5432 端口）
+  baosys-postgres:
+    image: postgres:17-alpine
+    container_name: baosys-postgres
+    profiles:
+      - bundled-db
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      POSTGRES_DB: "${DB_NAME:-baosys_db}"
+      POSTGRES_USER: "${DB_USERNAME:-baosys}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD}"
+    volumes:
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-baosys} -d ${DB_NAME:-baosys_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - baosys-net
+
+  baosys-manager:
+    image: baosys-manager:${APP_VERSION:-latest}
+    container_name: baosys-manager
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: "-Xms512m -Xmx1024m -Djava.security.egd=file:/dev/./urandom"
+      MANAGER_PORT: "9090"
+      MANAGER_CONTEXT_PATH: "/baosys-manager"
+      MANAGER_FORWARD_HEADERS_STRATEGY: "framework"
+      DB_URL: "jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}"
+      DB_USERNAME: "${DB_USERNAME}"
+      DB_PASSWORD: "${DB_PASSWORD}"
+      MANAGER_DB_SCHEMA: "${MANAGER_DB_SCHEMA:-manager}"
+      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT}/baosys-manager"
+      JWT_JWK_SET_LOCATION: "file:/keys/signing-jwks.json"
+      JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
+      OAUTH2_CLIENT_SECRET_HASH: "${OAUTH2_CLIENT_SECRET_HASH:-{noop}local-dev-client-secret}"
+      OAUTH2_REDIRECT_URI: "http://${SERVER_HOST}:${APP_HTTP_PORT}/login/oauth2/code/baosys"
+      MANAGER_PUBLIC_ORIGIN: "http://${SERVER_HOST}:${APP_HTTP_PORT}"
+      BASE_URL: "http://${SERVER_HOST}:${APP_HTTP_PORT}"
+      MANAGER_UI_URL_SUFFIX: "/baosys-manager/"
+      DEFAULT_ADMIN_ENABLED: "${DEFAULT_ADMIN_ENABLED:-true}"
+      DEFAULT_ADMIN_USERNAME: "${DEFAULT_ADMIN_USERNAME:-admin}"
+      DEFAULT_ADMIN_PASSWORD: "${DEFAULT_ADMIN_PASSWORD}"
+      LOGGING_FILE_PATH: "/logs"
+    volumes:
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/data/keys/signing-jwks.json:/keys/signing-jwks.json:ro
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-manager:/logs
+    networks:
+      - baosys-net
+
+  baosys-manager-web:
+    image: baosys-manager-web:${APP_VERSION:-latest}
+    container_name: baosys-manager-web
+    restart: unless-stopped
+    depends_on:
+      - baosys-manager
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: "-Xms256m -Xmx512m -Djava.security.egd=file:/dev/./urandom"
+      GATEWAY_PORT: "8080"
+      GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES}"
+      CSRF_ENABLED: "${CSRF_ENABLED:-false}"
+      MANAGER_SERVICE_URL: "http://baosys-manager:9090"
+      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT}/baosys-manager"
+      JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
+      LOGGING_FILE_PATH: "/logs"
+    volumes:
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-manager-web:/logs
+    networks:
+      - baosys-net
+
+  baosys-nginx:
+    image: nginx:1.28-alpine
+    container_name: baosys-nginx
+    restart: unless-stopped
+    depends_on:
+      - baosys-manager
+      - baosys-manager-web
+    ports:
+      - "${APP_HTTP_PORT:-8080}:8080"
+    environment:
+      TZ: Asia/Shanghai
+    volumes:
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy/nginx/subsystems:/etc/nginx/subsystems:ro
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/nginx:/var/log/nginx
+    networks:
+      baosys-net:
+        ipv4_address: ${NGINX_STATIC_IP:-10.228.0.10}
+
+networks:
+  baosys-net:
+    name: ${DOCKER_NETWORK_NAME:-baosys-net}
+    external: true
