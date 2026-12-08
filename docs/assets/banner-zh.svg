@@ -1,123 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="BaoSys 多子系统平台底座">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0b1224"/>
-      <stop offset="52%" stop-color="#11244d"/>
-      <stop offset="100%" stop-color="#143b8c"/>
-    </linearGradient>
-    <radialGradient id="glow1" cx="78%" cy="28%" r="42%">
-      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.45"/>
-      <stop offset="60%" stop-color="#165dff" stop-opacity="0.12"/>
-      <stop offset="100%" stop-color="#165dff" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glow2" cx="15%" cy="85%" r="38%">
-      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#60a5fa"/>
-      <stop offset="100%" stop-color="#34d399"/>
-    </linearGradient>
-    <linearGradient id="logoBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#2b74ff"/>
-      <stop offset="100%" stop-color="#165dff"/>
-    </linearGradient>
-    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#93c5fd" stroke-opacity="0.07" stroke-width="1"/>
-    </pattern>
-    <clipPath id="clip">
-      <rect width="1200" height="320" rx="20"/>
-    </clipPath>
-  </defs>
-
-  <g clip-path="url(#clip)">
-    <!-- Background -->
-    <rect width="1200" height="320" fill="url(#bg)"/>
-    <rect width="1200" height="320" fill="url(#grid)"/>
-    <rect width="1200" height="320" fill="url(#glow1)"/>
-    <rect width="1200" height="320" fill="url(#glow2)"/>
-
-    <!-- Decorative architecture topology on the right -->
-    <g transform="translate(744, 26)">
-      <!-- Subtle outer rings -->
-      <circle cx="212" cy="134" r="112" fill="none" stroke="#60a5fa" stroke-opacity="0.14" stroke-dasharray="4 6" stroke-width="1.5"/>
-      <circle cx="212" cy="134" r="70" fill="none" stroke="#60a5fa" stroke-opacity="0.22" stroke-width="1.2"/>
-
-      <!-- Connection lines -->
-      <g stroke="#60a5fa" stroke-opacity="0.45" stroke-width="1.6">
-        <line x1="212" y1="134" x2="90" y2="56"/>
-        <line x1="212" y1="134" x2="334" y2="56"/>
-        <line x1="212" y1="134" x2="90" y2="212"/>
-        <line x1="212" y1="134" x2="334" y2="212"/>
-      </g>
-
-      <!-- Center Hub: Manager & Auth -->
-      <rect x="148" y="102" width="128" height="64" rx="14" fill="#0f234c" stroke="#60a5fa" stroke-opacity="0.7" stroke-width="1.5"/>
-      <text x="212" y="129" text-anchor="middle" fill="#ffffff" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="700">Manager Core</text>
-      <text x="212" y="150" text-anchor="middle" fill="#93c5fd" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">统一认证 · 权限目录</text>
-
-      <!-- Top Left Node: Gateway -->
-      <rect x="16" y="34" width="148" height="44" rx="11" fill="#132a57" fill-opacity="0.92" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2"/>
-      <circle cx="34" cy="56" r="4.5" fill="#38bdf8"/>
-      <text x="47" y="60" fill="#e0f2fe" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="600">WebFlux 网关</text>
-
-      <!-- Top Right Node: OAuth 2.1 -->
-      <rect x="260" y="34" width="152" height="44" rx="11" fill="#132a57" fill-opacity="0.92" stroke="#34d399" stroke-opacity="0.55" stroke-width="1.2"/>
-      <circle cx="278" cy="56" r="4.5" fill="#34d399"/>
-      <text x="291" y="60" fill="#d1fae5" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="600">OAuth 2.1 / PKCE</text>
-
-      <!-- Bottom Left Node: Subsystems -->
-      <rect x="16" y="190" width="148" height="44" rx="11" fill="#132a57" fill-opacity="0.92" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="1.2"/>
-      <circle cx="34" cy="212" r="4.5" fill="#a78bfa"/>
-      <text x="47" y="216" fill="#ede9fe" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="600">独立业务子系统</text>
-
-      <!-- Bottom Right Node: Single-Server CI/CD -->
-      <rect x="260" y="190" width="152" height="44" rx="11" fill="#132a57" fill-opacity="0.92" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.2"/>
-      <circle cx="278" cy="212" r="4.5" fill="#fbbf24"/>
-      <text x="291" y="216" fill="#fef3c7" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="600">单机一键 CI/CD</text>
-    </g>
-
-    <!-- Left Brand Area -->
-    <g transform="translate(64, 58)">
-      <!-- Official Logo Mark -->
-      <rect width="68" height="68" rx="16" fill="url(#logoBg)" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="1.5"/>
-      <g transform="translate(0, 0) scale(2.125)">
-        <path fill="#ffffff" fill-rule="evenodd" d="M9 6h8a5 5 0 0 1 3.7 8.4A5.8 5.8 0 0 1 18 26H9V6Zm4 4v4h4a2 2 0 0 0 0-4h-4Zm0 8v4h5a2 2 0 0 0 0-4h-5Z"/>
-      </g>
-
-      <!-- Title -->
-      <text x="88" y="45" fill="#ffffff" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="44" font-weight="800" letter-spacing="0.5">BaoSys</text>
-      <rect x="256" y="18" width="92" height="24" rx="12" fill="#165dff" fill-opacity="0.35" stroke="#60a5fa" stroke-opacity="0.5"/>
-      <text x="302" y="34" text-anchor="middle" fill="#bfdbfe" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600">Open Source</text>
-
-      <!-- Subtitle -->
-      <text x="2" y="106" fill="#e2e8f0" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="22" font-weight="600">
-        面向个人开发者与小团队的多子系统平台底座
-      </text>
-      <text x="2" y="138" fill="#94a3b8" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14.5">
-        集中账号、共享登录、两级权限与会话审计 · 独立子系统接入规范 · 单机 Jenkins 一键 CI/CD
-      </text>
-
-      <!-- Accent bar -->
-      <rect x="2" y="156" width="120" height="3.5" rx="2" fill="url(#accent)"/>
-
-      <!-- Feature pills -->
-      <g transform="translate(0, 178)" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="500">
-        <rect x="0" y="0" width="174" height="30" rx="15" fill="#ffffff" fill-opacity="0.09" stroke="#93c5fd" stroke-opacity="0.25"/>
-        <text x="87" y="19.5" text-anchor="middle" fill="#e0f2fe">Java 25 · Spring Boot 4.2</text>
-
-        <rect x="186" y="0" width="154" height="30" rx="15" fill="#ffffff" fill-opacity="0.09" stroke="#93c5fd" stroke-opacity="0.25"/>
-        <text x="263" y="19.5" text-anchor="middle" fill="#e0f2fe">Vue 3 · Arco Design</text>
-
-        <rect x="352" y="0" width="138" height="30" rx="15" fill="#ffffff" fill-opacity="0.09" stroke="#93c5fd" stroke-opacity="0.25"/>
-        <text x="421" y="19.5" text-anchor="middle" fill="#e0f2fe">PostgreSQL · Flyway</text>
-
-        <rect x="502" y="0" width="150" height="30" rx="15" fill="#ffffff" fill-opacity="0.09" stroke="#34d399" stroke-opacity="0.35"/>
-        <text x="577" y="19.5" text-anchor="middle" fill="#d1fae5">Webhook + 轮询 CI/CD</text>
-      </g>
-    </g>
-
-    <!-- Border -->
-    <rect x="0.75" y="0.75" width="1198.5" height="318.5" rx="19.25" fill="none" stroke="#93c5fd" stroke-opacity="0.2" stroke-width="1.5"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="682" viewBox="0 0 2048 682" role="img" aria-labelledby="title desc">
+<title id="title">BaoSys — Multi-Subsystem Platform Foundation for Small Teams</title><desc id="desc">Open source platform with centralized authentication, permissions, audit, independent subsystems and CI/CD.</desc>
+<defs><style>text{font-family:Inter,Arial,sans-serif;fill:#f7f9ff}.bold{font-weight:700}.icon{fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}.tag{font-size:21px;font-weight:600;letter-spacing:-.7px}.node{font-size:28px;font-weight:700;letter-spacing:-.6px}</style>
+<g id="globe" class="icon"><circle cx="0" cy="0" r="25"/><ellipse rx="11" ry="25"/><path d="M-24 0h48M-20-14h40M-20 14h40"/></g>
+<g id="shield" class="icon"><path d="M0-25C9-18 17-16 23-16v17C23 14 11 23 0 28-11 23-23 14-23 1v-17C-14-16-7-19 0-25Z"/><path d="m-10 0 7 7 14-15"/></g>
+<g id="layers" class="icon" style="stroke-width:6"><path d="m-31-16 31-19 31 19-31 19zM-31 0 0 19 31 0M-31 16 0 35 31 16"/></g>
+<g id="cube" class="icon" style="stroke-width:3"><path d="m0-16 14 8v16L0 16-14 8V-8zM-14-8 0 0 14-8M0 0v16"/></g>
+<g id="cubes"><use href="#cube" y="-14"/><use href="#cube" x="-14" y="10"/><use href="#cube" x="14" y="10"/></g>
+<g id="wrench" class="icon"><path d="M-19 23a7 7 0 0 1-10-10l27-27c-4-11 4-21 14-21l-8 11 7 8 13-9c1 13-10 22-22 19Z"/></g>
+<g id="java" class="icon" style="stroke-width:2.5"><path d="M3-23c-16 8 10 10-3 20M11-18c-11 7 5 10-1 16M-18 4c-5 7 35 9 32 0M-14 10c0 6 24 6 25 0M-19 17c-8 6 41 8 37-1M-12 0c-4 10 4 14 11 14 8 0 14-6 13-14M12 1c14-7 16 8 2 8"/></g>
+<g id="vue"><path fill="#42d99a" d="M-23-18h11L0 2l12-20h11L0 21z"/><path fill="#244c64" d="M-12-18h7L0-8l5-10h7L0 2z"/></g>
+<g id="pg" class="icon" style="stroke-width:2.2"><path d="M-5-15c-15-9-25 6-17 20 4 7 8 8 12 1M5-15c13-7 24 4 18 17-3 6-8 8-13 7M-5-15c-7 4-10 18-5 24 3 4 7 3 10 0M5-15c7 2 10 13 8 19-1 4-4 6-8 4M0-18c8 4 9 13 8 23L6 20c-1 5-8 4-8-1V5M-7-3h1M8-3h1"/></g>
+<g id="webhook" class="icon" style="stroke-width:3"><path d="M-6-10a9 9 0 1 1 14 1M-12 5l9-16M3 6h15M6-8l10 16M-10 3a9 9 0 1 0 3 15M10 5a9 9 0 1 1 1 14"/><circle r="2" cy="-11"/><circle r="2" cx="-11" cy="11"/><circle r="2" cx="15" cy="12"/></g>
+<g id="github"><circle r="21" fill="#f7f9ff"/><path fill="#08245b" d="M-12-10l-1-6 7 4a20 20 0 0 1 12 0l7-4-1 7c9 10 2 19-7 20v8H-5v-8c-10-1-16-10-7-21z"/><path d="M-5 14q-8 2-10-5" fill="none" stroke="#08245b" stroke-width="3"/></g></defs>
+<rect width="2048" height="682" fill="#08245b"/>
+<rect x="109" y="112" width="104" height="103" rx="23" fill="#1764fa"/>
+<text x="161" y="193" text-anchor="middle" font-size="83" font-weight="700">B</text>
+<text x="243" y="186" font-size="76" class="bold" letter-spacing="-2">BaoSys</text>
+<path d="M551 137v49" stroke="#f7f9ff" stroke-width="3"/>
+<rect x="586" y="130" width="276" height="58" rx="29" stroke="#f7f9ff" stroke-width="3.5" fill="none"/>
+<use href="#github" x="627" y="159"/><text x="665" y="170" font-size="29" class="bold">Open Source</text>
+<path d="m80 244-8 106" stroke="#08dfbb" stroke-width="13"/>
+<text x="116" y="286" class="bold" font-size="61" letter-spacing="-.9">Multi-Subsystem Platform</text>
+<text x="116" y="350" class="bold" font-size="61" letter-spacing="-.9">Foundation for <tspan fill="#08dfbb" font-style="italic">Small Teams</tspan></text>
+<text x="71" y="409" font-size="25" letter-spacing="-.55">Centralized Auth, Two-Tier Permissions &amp; Session Audit · Independent Subsystems · Single-Server Jenkins CI/CD</text>
+<path d="M77 440h144" stroke="#08dfbb" stroke-width="12" stroke-linecap="round"/>
+<g fill="none" stroke-width="5"><rect x="67" y="474" width="323" height="65" rx="32" stroke="#23d6f5"/><rect x="405" y="474" width="270" height="65" rx="32" stroke="#4ceba1"/><rect x="690" y="474" width="289" height="65" rx="32" stroke="#ba79f3"/><rect x="994" y="474" width="301" height="65" rx="32" stroke="#23d6f5"/></g>
+<use href="#java" x="108" y="507" color="#f7f9ff"/><text x="142" y="513" class="tag">Java 25 · Spring Boot 4.2</text>
+<use href="#vue" x="443" y="508"/><text x="474" y="513" class="tag">Vue 3 · Arco Design</text>
+<use href="#pg" x="728" y="506" color="#9cddff"/><text x="764" y="513" class="tag">PostgreSQL · Flyway</text>
+<use href="#webhook" x="1034" y="506" color="#23d6f5"/><text x="1068" y="513" class="tag">Webhook + Poll CI/CD</text>
+<g stroke="#8bdcf3" stroke-width="7" fill="none"><path d="m1545 222 40 51M1797 222l-39 51M1572 395l-37 45M1771 395l37 45"/></g>
+<g fill="#08245b" stroke-width="6"><rect x="1334" y="135" width="277" height="87" rx="22" stroke="#27d8f5"/><rect x="1730" y="135" width="277" height="87" rx="22" stroke="#4ceba1"/><rect x="1474" y="273" width="392" height="122" rx="31" stroke="#06c8f4" stroke-width="8"/><rect x="1340" y="440" width="297" height="88" rx="23" stroke="#d18af5"/><rect x="1739" y="440" width="274" height="88" rx="23" stroke="#ffdc22"/></g>
+<use href="#globe" x="1387" y="179" color="#27d8f5"/><text x="1440" y="174" class="node">WebFlux</text><text x="1440" y="204" class="node">Gateway</text>
+<use href="#shield" x="1788" y="177" color="#31e1ad"/><text x="1837" y="174" class="node">OAuth 2.1 /</text><text x="1837" y="204" class="node">PKCE</text>
+<use href="#layers" x="1543" y="336" color="#f7f9ff"/><text x="1598" y="325" font-size="35" class="bold" letter-spacing="-1">Manager Core</text><text x="1598" y="367" font-size="26" letter-spacing="-.5">Auth · Catalog · Audit</text>
+<use href="#cubes" x="1402" y="483" color="#d18af5"/><text x="1453" y="493" class="node">Subsystems</text>
+<use href="#wrench" x="1811" y="487" color="#ffdc22"/><text x="1862" y="478" class="node">1-Server</text><text x="1862" y="509" class="node">CI/CD</text>
 </svg>
