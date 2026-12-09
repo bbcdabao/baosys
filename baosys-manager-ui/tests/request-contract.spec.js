@@ -135,7 +135,7 @@ test('forbidden requests are not refreshed or retried', async ({ page }) => {
   })
   expect(await requestFailure(page)).toEqual({
     failed: true,
-    message: '请求被拒绝，请检查权限或刷新页面后重试',
+    message: 'Request denied. Check your permissions or refresh and try again.',
     status: 403,
     code: 'FORBIDDEN',
     traceId: 'denied'
@@ -147,7 +147,7 @@ test('network failures retain the transport fallback and have no HTTP status', a
   await page.route('**/api/contract', (route) => route.abort('failed'))
   expect(await requestFailure(page)).toEqual({
     failed: true,
-    message: '服务暂时不可用，请稍后重试',
+    message: 'Service is temporarily unavailable. Please try again later.',
     status: undefined,
     code: undefined,
     traceId: undefined
@@ -181,7 +181,7 @@ for (const clarifyTimeoutError of [false, true]) {
         })
       ).toEqual({
         failed: true,
-        message: '请求超时，请重试',
+        message: 'Request timed out. Please try again.',
         status: undefined,
         code: undefined,
         traceId: undefined

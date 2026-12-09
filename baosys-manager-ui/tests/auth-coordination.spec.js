@@ -152,7 +152,7 @@ test('old account write is not replayed after another tab logs in', async ({ con
   await b.evaluate(() => window.api.login('new-account', 'password'))
   release.resolve()
   expect(await old).toEqual({
-    message: '登录账户已变更，请重新操作',
+    message: 'Signed-in account changed. Please try again.',
     accountChanged: true,
     requestError: false
   })
@@ -263,7 +263,7 @@ test('lock wait times out without sending an uncoordinated login', async ({ cont
   await expect.poll(() => a.evaluate(() => window.lockHeld)).toBe(true)
   expect(
     await b.evaluate(() => window.api.login('account', 'password').catch((error) => error.message))
-  ).toContain('等待认证操作超时')
+  ).toContain('Authentication operation timed out')
   expect(state.operations).toEqual([])
 })
 

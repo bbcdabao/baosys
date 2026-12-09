@@ -9,12 +9,12 @@ export type AuthVersion = {
 
 export class AccountChangedError extends Error {
   constructor() {
-    super('登录账户已变更，请重新操作')
+    super('Signed-in account changed. Please try again.')
   }
 }
 export class LoginExpiredError extends Error {
   constructor() {
-    super('登录已失效，请重新登录')
+    super('Your session has expired. Please sign in again.')
   }
 }
 
@@ -101,7 +101,7 @@ function exclusive<T>(task: () => Promise<T>): Promise<T> {
         return task()
       })
     } catch (error) {
-      if (abort.signal.aborted) throw new Error('等待认证操作超时，请重试')
+      if (abort.signal.aborted) throw new Error('Authentication operation timed out. Please try again.')
       throw error
     } finally {
       clearTimeout(timer)

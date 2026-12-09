@@ -52,12 +52,12 @@ export function reportFailure(error: unknown): never {
     error.response?.data,
     error.response?.status,
     error.response?.status === 401
-      ? "账户凭证不正确或登录已失效，请重新登录"
+      ? "Invalid credentials or expired session. Please sign in again."
       : error.response?.status === 403
-        ? "请求被拒绝，请检查权限或刷新页面后重试"
+        ? "Request denied. Check your permissions or refresh and try again."
         : error.code === "ECONNABORTED" || error.code === "ETIMEDOUT"
-          ? "请求超时，请重试"
-          : "服务暂时不可用，请稍后重试",
+          ? "Request timed out. Please try again."
+          : "Service is temporarily unavailable. Please try again later.",
   );
 }
 
@@ -186,10 +186,10 @@ export function createRequests(options: RequestOptions) {
         typeof body.code !== "string" ||
         (body.code === "SUCCESS" && !("data" in body))
       ) {
-        throw responseError(body, response.status, "服务响应格式不正确");
+        throw responseError(body, response.status, "Invalid server response format.");
       }
       if (body.code !== "SUCCESS")
-        throw responseError(body, response.status, "请求失败");
+        throw responseError(body, response.status, "Request failed.");
       return body.data as T;
     } catch (error) {
       if (authentication) throw error;
