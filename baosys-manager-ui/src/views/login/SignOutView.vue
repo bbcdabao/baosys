@@ -116,9 +116,10 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import { useAuthStore } from '@/store/auth'
 
 const { t } = useI18n()
@@ -126,7 +127,10 @@ const auth = useAuthStore()
 const route = useRoute(),
   router = useRouter()
 const state = ref<'working' | 'done' | 'failed'>('working')
-const error = ref('')
+const failure = shallowRef<unknown>()
+const error = computed(() =>
+  failure.value !== undefined ? formatErrorMessage(failure.value, t, t('signOut.failedHint')) : ''
+)
 let pending = false,
   disposed = false
 let redirectTimer: ReturnType<typeof setTimeout> | undefined
@@ -144,16 +148,16 @@ const signOut = async () => {
   if (pending || state.value === 'done') return
   pending = true
   state.value = 'working'
-  error.value = ''
+  failure.value = undefined
   try {
     await auth.logout()
     if (disposed) return
     state.value = 'done'
     redirectTimer = setTimeout(goLogin, 1200)
-  } catch (failure) {
+  } catch (caught) {
     if (disposed) return
     state.value = 'failed'
-    error.value = failure instanceof Error ? failure.message : t('signOut.failedHint')
+    failure.value = caught
   } finally {
     pending = false
   }

@@ -8,13 +8,27 @@ export type AuthVersion = {
 }
 
 export class AccountChangedError extends Error {
+  static readonly defaultMessage = 'Signed-in account changed. Please try again.'
+
   constructor() {
-    super('Signed-in account changed. Please try again.')
+    super(AccountChangedError.defaultMessage)
+    this.name = 'AccountChangedError'
   }
 }
 export class LoginExpiredError extends Error {
+  static readonly defaultMessage = 'Your session has expired. Please sign in again.'
+
   constructor() {
-    super('Your session has expired. Please sign in again.')
+    super(LoginExpiredError.defaultMessage)
+    this.name = 'LoginExpiredError'
+  }
+}
+export class AuthTimeoutError extends Error {
+  static readonly defaultMessage = 'Authentication operation timed out. Please try again.'
+
+  constructor() {
+    super(AuthTimeoutError.defaultMessage)
+    this.name = 'AuthTimeoutError'
   }
 }
 
@@ -101,7 +115,7 @@ function exclusive<T>(task: () => Promise<T>): Promise<T> {
         return task()
       })
     } catch (error) {
-      if (abort.signal.aborted) throw new Error('Authentication operation timed out. Please try again.')
+      if (abort.signal.aborted) throw new AuthTimeoutError()
       throw error
     } finally {
       clearTimeout(timer)

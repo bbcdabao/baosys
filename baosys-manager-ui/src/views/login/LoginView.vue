@@ -98,9 +98,10 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import { login } from '@/api/auth'
 import { useAuthStore } from '@/store/auth'
 import { useLocale } from '@/composables/useLocale'
@@ -113,13 +114,16 @@ const route = useRoute()
 const auth = useAuthStore()
 const form = reactive({ username: '', password: '' })
 const submitting = ref(false)
-const error = ref('')
+const failure = shallowRef<unknown>()
+const error = computed(() =>
+  failure.value !== undefined ? formatErrorMessage(failure.value, t, t('login.failed')) : ''
+)
 const submit = async (): Promise<void> => {
   if (submitting.value) {
     return
   }
   submitting.value = true
-  error.value = ''
+  failure.value = undefined
   try {
     const target = route.query.redirect_url ?? route.query.redirect
     const result = await login(
@@ -130,8 +134,8 @@ const submit = async (): Promise<void> => {
     auth.clearSession()
     form.password = ''
     window.location.replace(result.redirectUrl)
-  } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : t('login.failed')
+  } catch (caught) {
+    failure.value = caught
     form.password = ''
   } finally {
     submitting.value = false

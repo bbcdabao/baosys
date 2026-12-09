@@ -77,9 +77,9 @@
 
     <PageCard :bordered="false">
       <PageState
-        v-if="loadError"
+        v-if="loadFailure !== undefined"
         error
-        :message="loadError.message"
+        :message="loadErrorMessage"
         :retry-label="t('common.retry')"
         @retry="loadNotes"
       />
@@ -116,11 +116,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, reactive, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Message } from '@arco-design/web-vue'
 import '@arco-design/web-vue/es/message/style/css.js'
 import { PageContainer, PageHeader, PageCard, PageState } from '@baosys/common-ui/components'
+import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import { createNote, listNotes, type NoteItem } from '@/api/notes'
 import { useAuthStore } from '@/store/auth'
 import { RequestError } from '@/utils/request'
@@ -137,9 +138,22 @@ onScopeDispose(() => {
 
 const notes = ref<NoteItem[]>([])
 const loading = ref(false)
-const loadError = ref<RequestError | null>(null)
+const loadFailure = shallowRef<unknown>()
+const loadErrorMessage = computed(() =>
+  loadFailure.value !== undefined
+    ? formatErrorMessage(loadFailure.value, t, t('common.serviceUnavailable'))
+    : ''
+)
 const submitting = ref(false)
-const submitError = ref<{ message: string; code?: string; traceId?: string } | null>(null)
+const submitFailure = shallowRef<unknown>()
+const submitError = computed(() => {
+  const error = submitFailure.value
+  if (error === undefined) return null
+  const message = formatErrorMessage(error, t, t('common.serviceUnavailable'))
+  return error instanceof RequestError
+    ? { message, code: error.code, traceId: error.traceId }
+    : { message }
+})
 const form = reactive({ title: '', content: '' })
 
 const canCreate = computed(
@@ -149,17 +163,14 @@ const canCreate = computed(
 const loadNotes = async (): Promise<void> => {
   const seq = ++requestSeq
   loading.value = true
-  loadError.value = null
+  loadFailure.value = undefined
   try {
     const items = await listNotes()
     if (!active || seq !== requestSeq) return
     notes.value = items
   } catch (error) {
     if (!active || seq !== requestSeq) return
-    loadError.value =
-      error instanceof RequestError
-        ? error
-        : new RequestError(error instanceof Error ? error.message : t('common.serviceUnavailable'))
+    loadFailure.value = error
   } finally {
     if (active && seq === requestSeq) loading.value = false
   }
@@ -168,7 +179,7 @@ const loadNotes = async (): Promise<void> => {
 const submitNote = async (): Promise<void> => {
   if (submitting.value || !active || !auth.isAuthenticated) return
   submitting.value = true
-  submitError.value = null
+  submitFailure.value = undefined
   try {
     await createNote({ title: form.title, content: form.content })
     if (!active || !auth.isAuthenticated) return
@@ -178,10 +189,7 @@ const submitNote = async (): Promise<void> => {
     await loadNotes()
   } catch (error) {
     if (!active || !auth.isAuthenticated) return
-    submitError.value =
-      error instanceof RequestError
-        ? { message: error.message, code: error.code, traceId: error.traceId }
-        : { message: error instanceof Error ? error.message : t('common.serviceUnavailable') }
+    submitFailure.value = error
   } finally {
     if (active) submitting.value = false
   }

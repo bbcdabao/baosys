@@ -9,21 +9,134 @@ import {
 } from "./authCoordinator";
 import type { ApiResponse } from "./api";
 
+export type RequestErrorDetails = Partial<
+  Pick<ApiResponse<unknown>, "code" | "traceId">
+> & {
+  fromServer?: boolean;
+};
+
 export class RequestError extends Error {
   readonly code?: string;
   readonly traceId?: string;
+  readonly fromServer: boolean;
 
   constructor(
     message: string,
     readonly status?: number,
-    details: Partial<Pick<ApiResponse<unknown>, "code" | "traceId">> = {},
+    details: RequestErrorDetails = {},
   ) {
     super(message);
     this.name = "RequestError";
     this.code = details.code;
     this.traceId = details.traceId;
+    this.fromServer = details.fromServer ?? false;
   }
 }
+
+export class UnauthorizedRequestError extends RequestError {
+  static readonly defaultMessage =
+    "Invalid credentials or expired session. Please sign in again.";
+
+  constructor(
+    message?: string,
+    status?: number,
+    details: RequestErrorDetails = {},
+  ) {
+    super(message ?? UnauthorizedRequestError.defaultMessage, status, {
+      ...details,
+      fromServer: details.fromServer ?? message !== undefined,
+    });
+    this.name = "UnauthorizedRequestError";
+  }
+}
+
+export class ForbiddenRequestError extends RequestError {
+  static readonly defaultMessage =
+    "Request denied. Check your permissions or refresh and try again.";
+
+  constructor(
+    message?: string,
+    status?: number,
+    details: RequestErrorDetails = {},
+  ) {
+    super(message ?? ForbiddenRequestError.defaultMessage, status, {
+      ...details,
+      fromServer: details.fromServer ?? message !== undefined,
+    });
+    this.name = "ForbiddenRequestError";
+  }
+}
+
+export class RequestTimeoutError extends RequestError {
+  static readonly defaultMessage = "Request timed out. Please try again.";
+
+  constructor(
+    message?: string,
+    status?: number,
+    details: RequestErrorDetails = {},
+  ) {
+    super(message ?? RequestTimeoutError.defaultMessage, status, {
+      ...details,
+      fromServer: details.fromServer ?? message !== undefined,
+    });
+    this.name = "RequestTimeoutError";
+  }
+}
+
+export class ServiceUnavailableError extends RequestError {
+  static readonly defaultMessage =
+    "Service is temporarily unavailable. Please try again later.";
+
+  constructor(
+    message?: string,
+    status?: number,
+    details: RequestErrorDetails = {},
+  ) {
+    super(message ?? ServiceUnavailableError.defaultMessage, status, {
+      ...details,
+      fromServer: details.fromServer ?? message !== undefined,
+    });
+    this.name = "ServiceUnavailableError";
+  }
+}
+
+export class InvalidResponseError extends RequestError {
+  static readonly defaultMessage = "Invalid server response format.";
+
+  constructor(
+    message?: string,
+    status?: number,
+    details: RequestErrorDetails = {},
+  ) {
+    super(message ?? InvalidResponseError.defaultMessage, status, {
+      ...details,
+      fromServer: details.fromServer ?? message !== undefined,
+    });
+    this.name = "InvalidResponseError";
+  }
+}
+
+export class RequestFailedError extends RequestError {
+  static readonly defaultMessage = "Request failed.";
+
+  constructor(
+    message?: string,
+    status?: number,
+    details: RequestErrorDetails = {},
+  ) {
+    super(message ?? RequestFailedError.defaultMessage, status, {
+      ...details,
+      fromServer: details.fromServer ?? message !== undefined,
+    });
+    this.name = "RequestFailedError";
+  }
+}
+
+type RequestErrorConstructor = new (
+  message?: string,
+  status?: number,
+  details?: RequestErrorDetails,
+) => RequestError;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -36,29 +149,30 @@ function text(value: unknown): string | undefined {
 function responseError(
   data: unknown,
   status: number | undefined,
-  fallback: string,
+  ErrorClass: RequestErrorConstructor,
 ): RequestError {
   const body = isRecord(data) ? data : {};
   const code = text(body.code);
-  return new RequestError(text(body.message) ?? fallback, status, {
+  const serverMessage = text(body.message);
+  return new ErrorClass(serverMessage, status, {
     code: code === "SUCCESS" ? undefined : code,
     traceId: text(body.traceId),
+    fromServer: serverMessage !== undefined,
   });
 }
 
 export function reportFailure(error: unknown): never {
   if (!axios.isAxiosError<unknown>(error)) throw error;
-  throw responseError(
-    error.response?.data,
-    error.response?.status,
-    error.response?.status === 401
-      ? "Invalid credentials or expired session. Please sign in again."
-      : error.response?.status === 403
-        ? "Request denied. Check your permissions or refresh and try again."
+  const status = error.response?.status;
+  const ErrorClass: RequestErrorConstructor =
+    status === 401
+      ? UnauthorizedRequestError
+      : status === 403
+        ? ForbiddenRequestError
         : error.code === "ECONNABORTED" || error.code === "ETIMEDOUT"
-          ? "Request timed out. Please try again."
-          : "Service is temporarily unavailable. Please try again later.",
-  );
+          ? RequestTimeoutError
+          : ServiceUnavailableError;
+  throw responseError(error.response?.data, status, ErrorClass);
 }
 
 type CsrfResponse =
@@ -186,10 +300,10 @@ export function createRequests(options: RequestOptions) {
         typeof body.code !== "string" ||
         (body.code === "SUCCESS" && !("data" in body))
       ) {
-        throw responseError(body, response.status, "Invalid server response format.");
+        throw responseError(body, response.status, InvalidResponseError);
       }
       if (body.code !== "SUCCESS")
-        throw responseError(body, response.status, "Request failed.");
+        throw responseError(body, response.status, RequestFailedError);
       return body.data as T;
     } catch (error) {
       if (authentication) throw error;

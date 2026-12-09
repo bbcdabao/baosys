@@ -2,7 +2,15 @@ import { AxiosError } from 'axios'
 import emitter from '@/event-bus'
 import { createRequests, reportFailure } from '@baosys/common-ui/request'
 import { changeLogin, refreshLogin, LoginExpiredError } from './authCoordinator'
-export { RequestError } from '@baosys/common-ui/request'
+export {
+  RequestError,
+  UnauthorizedRequestError,
+  ForbiddenRequestError,
+  RequestTimeoutError,
+  ServiceUnavailableError,
+  InvalidResponseError,
+  RequestFailedError
+} from '@baosys/common-ui/request'
 
 const authPrefix = '/api/baosys-manager/v1/browser-auth'
 const requests = createRequests({

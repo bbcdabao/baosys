@@ -23,14 +23,15 @@
 
 | 字段 | 含义 |
 | --- | --- |
-| `message` | 服务端合法的非空字符串消息，或请求层的失败提示 |
+| `message` | 服务端合法的非空字符串消息，或请求层的默认英文失败提示 |
 | `status` | 实际 HTTP 状态；业务失败可能是 `200`，断网和超时没有状态 |
 | `code` | 可选的服务端业务错误码，如 `USER_409_001`；不使用 Axios 技术码代替 |
 | `traceId` | 可选的服务端追踪标识，供页面按需展示或复制 |
+| `fromServer` | 布尔值，标识 `message` 是否来自服务端响应体；为 `false` 时上层可依据具体子类展示双语兜底文案 |
 
-原 `new RequestError(message, status)` 调用保持兼容，手工构造时可用第三个参数 `{ code, traceId }` 补充元数据。已有 `ApiResponse<T>` 契约不变；读取错误时只接受合法字符串字段，不将 HTML、空响应或异常字段类型拼接成错误消息。格式错误的成功响应也会抛出 `RequestError`，不会误当作业务成功。
+原 `new RequestError(message, status)` 调用保持兼容，手工构造时可用第三个参数 `{ code, traceId, fromServer }` 补充元数据。各类传输/协议/业务失败分别以独立子类抛出（均继承自 `RequestError`，可直接 `instanceof` 识别）：`UnauthorizedRequestError`（401）、`ForbiddenRequestError`（403）、`RequestTimeoutError`（超时）、`ServiceUnavailableError`（断网/服务不可用）、`InvalidResponseError`（响应格式异常）、`RequestFailedError`（业务 `code !== 'SUCCESS'`）。已有 `ApiResponse<T>` 契约不变；读取错误时只接受合法字符串字段，不将 HTML、空响应或异常字段类型拼接成错误消息。格式错误的成功响应也会抛出 `InvalidResponseError`（`instanceof RequestError`），不会误当作业务成功。
 
-`perform(config, true)` 是认证内部通道，保留 Axios HTTP 错误供刷新协调器判断 401；应用的登录/退出边界通过 `reportFailure` 转换。普通请求最多恢复并重试一次。`AccountChangedError`、`LoginExpiredError` 和已有 `RequestError` 原样传递，未知异常也不被包装掩盖。
+`perform(config, true)` 是认证内部通道，保留 Axios HTTP 错误供刷新协调器判断 401；应用的登录/退出边界通过 `reportFailure` 转换。普通请求最多恢复并重试一次。`AccountChangedError`、`LoginExpiredError`、`AuthTimeoutError` 和已有 `RequestError` 原样传递，未知异常也不被包装掩盖。
 
 请求实例的 `invalidate()` 使此前发起的普通请求失效，用于身份复核或清理会话。CSRF 等待后、响应返回时和 401 恢复前后都会检查版本，旧请求以 `AccountChangedError` 结束，不重放写请求。它不撤销已发送的服务端操作，也不直接改变跨标签认证标记。
 
@@ -216,8 +217,8 @@ Header 使用最小高度，窄屏必要时可增长，实际高度通过 Resize
 ## 语言
 
 语言选择继续内嵌在公共 `Header.vue`，不额外导出 LanguageSelect。
-`@baosys/common-ui/i18n` 提供 `createAppI18n`、`useLocale`、`localeOptions`、语言类型和存储键。
-应用只传入中英文业务字典；公共 Header 文案由公共包提供，业务字典可按需覆盖同名文案。
+`@baosys/common-ui/i18n` 提供 `createAppI18n`、`useLocale`、`formatErrorMessage`、`localeOptions`、语言类型和存储键。
+应用只传入中英文业务字典；公共 Header 与客户端错误兜底文案由公共包提供，业务字典可按需覆盖同名文案。页面捕获异常后通过 `formatErrorMessage(error, t, fallback?)` 统一双语化展示：优先展示来自服务端的 `RequestError.message`，客户端兜底错误与认证异常按具体异常子类映射到当前语言。
 `useLocale` 在组件 setup 中使用，联动 Vue I18n、Arco ConfigProvider、HTML lang 和本地存储。
 初始化先读 `baosys-locale`，再执行可选旧偏好迁移，最后按浏览器语言选择。
 本地存储不可用时仍可在当前页面切换。不同域名或端口不共享 localStorage。

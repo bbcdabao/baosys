@@ -308,6 +308,7 @@ import {
   DetailsDrawer,
   PageState
 } from '@baosys/common-ui/components'
+import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import type { FormInstance, TableColumnData } from '@arco-design/web-vue'
 import { Message } from '@arco-design/web-vue'
 import '@arco-design/web-vue/es/message/style/css.js'
@@ -429,7 +430,7 @@ const formRules = computed(() => ({
 }))
 
 const errorMessage = (error: unknown): string =>
-  error instanceof Error ? error.message : t('common.serviceUnavailable')
+  formatErrorMessage(error, t, t('common.serviceUnavailable'))
 
 const searchUsers = async (): Promise<void> => {
   currentPage.value = 1

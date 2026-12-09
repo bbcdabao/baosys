@@ -258,3 +258,150 @@ test('the previous RequestError constructor and repeated reporting preserve iden
     })
   ).toEqual({ same: true, message: 'legacy', status: 418, code: undefined, traceId: undefined })
 })
+
+test('client fallback errors throw distinct RequestError subclasses and localize in zh-CN and en-US', async ({
+  page
+}) => {
+  await page.route('**/api/contract-403', (route) =>
+    route.fulfill({ status: 403, json: { message: ' ', code: 'FORBIDDEN' } })
+  )
+  await page.route('**/api/contract-html', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>SPA fallback</h1>' })
+  )
+  await page.route('**/api/contract-biz-empty', (route) =>
+    route.fulfill({ status: 200, json: { code: 'BIZ_ERR' } })
+  )
+  await page.route('**/api/contract-server', (route) =>
+    route.fulfill({ status: 409, json: failure })
+  )
+  await page.route('**/api/contract-network', (route) => route.abort('failed'))
+
+  const result = await page.evaluate(async () => {
+    const {
+      api,
+      createAppI18n,
+      formatErrorMessage,
+      AccountChangedError,
+      LoginExpiredError,
+      AuthTimeoutError
+    } = window.requestHarness
+    const zhI18n = createAppI18n({ 'zh-CN': {}, 'en-US': {} }, () => 'zh-CN')
+    const enI18n = createAppI18n({ 'zh-CN': {}, 'en-US': {} }, () => 'en-US')
+    const zhT = (key) => zhI18n.global.t(key)
+    const enT = (key) => enI18n.global.t(key)
+
+    async function capture(url, ExpectedClass) {
+      try {
+        await api.get(url)
+      } catch (error) {
+        return {
+          isRequestError: error instanceof api.RequestError,
+          isExpected: error instanceof ExpectedClass,
+          name: error.name,
+          fromServer: error.fromServer,
+          zh: formatErrorMessage(error, zhT),
+          en: formatErrorMessage(error, enT)
+        }
+      }
+    }
+
+    return {
+      forbidden: await capture('/api/contract-403', api.ForbiddenRequestError),
+      invalidResponse: await capture('/api/contract-html', api.InvalidResponseError),
+      requestFailed: await capture('/api/contract-biz-empty', api.RequestFailedError),
+      serverMessage: await capture('/api/contract-server', api.ServiceUnavailableError),
+      unavailable: await capture('/api/contract-network', api.ServiceUnavailableError),
+      unauthorized: {
+        isRequestError: new api.UnauthorizedRequestError() instanceof api.RequestError,
+        zh: formatErrorMessage(new api.UnauthorizedRequestError(), zhT),
+        en: formatErrorMessage(new api.UnauthorizedRequestError(), enT)
+      },
+      timeout: {
+        isRequestError: new api.RequestTimeoutError() instanceof api.RequestError,
+        zh: formatErrorMessage(new api.RequestTimeoutError(), zhT),
+        en: formatErrorMessage(new api.RequestTimeoutError(), enT)
+      },
+      accountChanged: {
+        zh: formatErrorMessage(new AccountChangedError(), zhT),
+        en: formatErrorMessage(new AccountChangedError(), enT)
+      },
+      loginExpired: {
+        zh: formatErrorMessage(new LoginExpiredError(), zhT),
+        en: formatErrorMessage(new LoginExpiredError(), enT)
+      },
+      authTimeout: {
+        zh: formatErrorMessage(new AuthTimeoutError(), zhT),
+        en: formatErrorMessage(new AuthTimeoutError(), enT)
+      },
+      legacy: formatErrorMessage(new api.RequestError('legacy', 418), zhT),
+      unknownFallback: formatErrorMessage('non-error', zhT, '自定义兜底')
+    }
+  })
+
+  expect(result).toEqual({
+    forbidden: {
+      isRequestError: true,
+      isExpected: true,
+      name: 'ForbiddenRequestError',
+      fromServer: false,
+      zh: '无权限执行此操作，请检查权限或刷新后重试',
+      en: 'Request denied. Check your permissions or refresh and try again.'
+    },
+    invalidResponse: {
+      isRequestError: true,
+      isExpected: true,
+      name: 'InvalidResponseError',
+      fromServer: false,
+      zh: '服务响应格式异常，请稍后重试',
+      en: 'Invalid server response format.'
+    },
+    requestFailed: {
+      isRequestError: true,
+      isExpected: true,
+      name: 'RequestFailedError',
+      fromServer: false,
+      zh: '请求失败，请稍后重试',
+      en: 'Request failed.'
+    },
+    serverMessage: {
+      isRequestError: true,
+      isExpected: true,
+      name: 'ServiceUnavailableError',
+      fromServer: true,
+      zh: '账户名称已存在',
+      en: '账户名称已存在'
+    },
+    unavailable: {
+      isRequestError: true,
+      isExpected: true,
+      name: 'ServiceUnavailableError',
+      fromServer: false,
+      zh: '服务暂不可用，请稍后重试',
+      en: 'Service is temporarily unavailable. Please try again later.'
+    },
+    unauthorized: {
+      isRequestError: true,
+      zh: '凭据无效或登录已过期，请重新登录',
+      en: 'Invalid credentials or expired session. Please sign in again.'
+    },
+    timeout: {
+      isRequestError: true,
+      zh: '请求超时，请稍后重试',
+      en: 'Request timed out. Please try again.'
+    },
+    accountChanged: {
+      zh: '当前登录账号已变更，请重试',
+      en: 'Signed-in account changed. Please try again.'
+    },
+    loginExpired: {
+      zh: '登录已过期，请重新登录',
+      en: 'Your session has expired. Please sign in again.'
+    },
+    authTimeout: {
+      zh: '认证操作超时，请重试',
+      en: 'Authentication operation timed out. Please try again.'
+    },
+    legacy: 'legacy',
+    unknownFallback: '自定义兜底'
+  })
+})

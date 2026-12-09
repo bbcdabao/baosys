@@ -3,7 +3,15 @@ import { refreshLogin, LoginExpiredError } from '@baosys/common-ui/authCoordinat
 import { createRequests } from '@baosys/common-ui/request'
 import emitter from '@/event-bus'
 
-export { RequestError } from '@baosys/common-ui/request'
+export {
+  RequestError,
+  UnauthorizedRequestError,
+  ForbiddenRequestError,
+  RequestTimeoutError,
+  ServiceUnavailableError,
+  InvalidResponseError,
+  RequestFailedError
+} from '@baosys/common-ui/request'
 
 const authPrefix = '/api/baosys-manager/v1/browser-auth'
 

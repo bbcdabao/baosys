@@ -22,6 +22,7 @@ import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { PageState } from '@baosys/common-ui/components'
+import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import { RoutedAdminLayout } from '@baosys/common-ui/layout'
 
 import { useAuthStore } from '@/store/auth'
@@ -38,9 +39,7 @@ const allowed = computed(
 )
 const message = computed(() =>
   auth.state === 'error'
-    ? auth.failure instanceof Error
-      ? auth.failure.message
-      : t('auth.checkFailed')
+    ? formatErrorMessage(auth.failure, t, t('auth.checkFailed'))
     : t('auth.checking')
 )
 const restore = async (): Promise<void> => {
