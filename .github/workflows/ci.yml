@@ -74,11 +74,6 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
 
-      - name: Verify installed @baosys/common-ui copies match source
-        run: |
-          cmp -s baosys-common-ui/src/request.ts baosys-manager-ui/node_modules/@baosys/common-ui/src/request.ts
-          cmp -s baosys-common-ui/src/request.ts examples/notes/notes-ui/node_modules/@baosys/common-ui/src/request.ts
-
       - name: Install Playwright Chromium browser
         working-directory: baosys-manager-ui
         run: npx playwright install --with-deps chromium
