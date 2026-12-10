@@ -1,4 +1,4 @@
-package baosys.common.security.resource;
+package baosys.common.security.auth;
 
 /**
  * TOKEN Cookie 名称常量

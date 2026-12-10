@@ -78,6 +78,6 @@ baosys:
 实现依据：
 
 - [SystemCatalog](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/config/SystemCatalog.java)
-- [PermissionSet](../../../baosys-common-security-core/src/main/java/baosys/common/security/resource/PermissionSet.java)
-- [JwtPermissionConverter](../../../baosys-common-security-core/src/main/java/baosys/common/security/resource/JwtPermissionConverter.java)
+- [PermissionSet](../../../baosys-common-security-core/src/main/java/baosys/common/security/auth/PermissionSet.java)
+- [JwtPermissionConverter](../../../baosys-common-security-core/src/main/java/baosys/common/security/jwt/JwtPermissionConverter.java)
 - [UserAppServiceImpl](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/services/impl/UserAppServiceImpl.java)

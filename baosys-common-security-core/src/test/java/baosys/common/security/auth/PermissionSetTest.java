@@ -1,4 +1,4 @@
-package baosys.common.security.resource;
+package baosys.common.security.auth;
 
 import static org.assertj.core.api.Assertions.*;
 

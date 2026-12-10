@@ -1,6 +1,4 @@
-package baosys.common.security.resource;
-
-import baosys.common.security.jwt.JwtConstants;
+package baosys.common.security.jwt;
 
 import org.springframework.security.oauth2.server.resource.authentication.*;
 

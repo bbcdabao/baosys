@@ -7,7 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import baosys.common.security.jwt.JwtConstants;
 import baosys.common.security.jwt.TokenIssuer;
-import baosys.common.security.resource.SharedTokenCookies;
+import baosys.common.security.auth.SharedTokenCookies;
 import baosys.manager.PostgreSqlIntegrationTest;
 import baosys.manager.OAuth2TestClient;
 import tools.jackson.databind.json.JsonMapper;

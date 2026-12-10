@@ -1,6 +1,5 @@
-package baosys.common.security.resource;
+package baosys.common.security.jwt;
 
-import baosys.common.security.jwt.JwtConstants;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;

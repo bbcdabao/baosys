@@ -5,7 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import baosys.common.resource.security.config.ResourceSecurityProperties;
-import baosys.common.security.resource.JwtPermissionConverter;
+import baosys.common.security.jwt.JwtPermissionConverter;
 import baosys.common.resource.security.ResourceServerSecurityConfig;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;

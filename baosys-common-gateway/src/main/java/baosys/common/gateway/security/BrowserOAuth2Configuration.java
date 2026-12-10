@@ -1,6 +1,6 @@
 package baosys.common.gateway.security;
 
-import baosys.common.security.resource.JwtPermissionConverter;
+import baosys.common.security.jwt.JwtPermissionConverter;
 import baosys.common.gateway.web.ReactiveApiResponses;
 import io.netty.channel.ChannelOption;
 import java.time.Duration;

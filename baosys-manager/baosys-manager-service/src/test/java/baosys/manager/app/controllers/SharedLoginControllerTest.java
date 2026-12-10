@@ -4,7 +4,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import baosys.common.security.resource.SharedTokenCookies;
+import baosys.common.security.auth.SharedTokenCookies;
 import baosys.manager.app.error.GlobalExceptionHandler;
 import baosys.manager.app.services.BrowserAuthAppService;
 import tools.jackson.databind.json.JsonMapper;

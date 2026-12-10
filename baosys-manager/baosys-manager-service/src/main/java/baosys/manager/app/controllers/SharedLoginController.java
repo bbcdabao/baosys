@@ -1,7 +1,7 @@
 package baosys.manager.app.controllers;
 
 import baosys.common.api.ApiResponse;
-import baosys.common.security.resource.SharedTokenCookies;
+import baosys.common.security.auth.SharedTokenCookies;
 import baosys.manager.api.module.contract.BrowserAuthApi;
 import baosys.manager.api.module.payloads.BrowserLoginRequest;
 import baosys.manager.api.module.responses.BrowserLoginResponse;

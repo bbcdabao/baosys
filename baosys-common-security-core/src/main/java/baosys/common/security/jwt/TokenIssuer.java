@@ -1,6 +1,6 @@
 package baosys.common.security.jwt;
 
-import baosys.common.security.resource.PermissionSet;
+import baosys.common.security.auth.PermissionSet;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;

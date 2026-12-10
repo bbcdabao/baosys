@@ -1,8 +1,8 @@
 package baosys.common.gateway.security;
 
 import baosys.common.gateway.security.config.GatewaySecurityProperties;
-import baosys.common.security.resource.JwtPermissionConverter;
-import baosys.common.security.resource.SharedTokenCookies;
+import baosys.common.security.auth.SharedTokenCookies;
+import baosys.common.security.jwt.JwtPermissionConverter;
 import baosys.common.gateway.web.ReactiveApiResponses;
 import baosys.common.gateway.web.ReactiveApiSecurityHandler;
 import java.util.ArrayList;

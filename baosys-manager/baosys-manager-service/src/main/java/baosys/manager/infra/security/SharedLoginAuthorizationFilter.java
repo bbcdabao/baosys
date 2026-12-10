@@ -1,6 +1,6 @@
 package baosys.manager.infra.security;
 
-import baosys.common.security.resource.SharedTokenCookies;
+import baosys.common.security.auth.SharedTokenCookies;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;

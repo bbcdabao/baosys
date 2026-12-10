@@ -194,7 +194,7 @@ public record SystemCatalog(List<SystemDefinition> systems) {
      */
     public Set<String> validateGrants(Set<String> grants) {
         var normalized = Set.copyOf(
-            baosys.common.security.resource.PermissionSet.normalize(grants)
+            baosys.common.security.auth.PermissionSet.normalize(grants)
         );
         if (!effectiveGrants(normalized).equals(normalized)) {
             throw new IllegalArgumentException(

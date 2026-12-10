@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import baosys.common.security.resource.SharedTokenCookies;
+import baosys.common.security.auth.SharedTokenCookies;
 import baosys.manager.PostgreSqlIntegrationTest;
 import com.nimbusds.jwt.SignedJWT;
 import jakarta.servlet.http.Cookie;

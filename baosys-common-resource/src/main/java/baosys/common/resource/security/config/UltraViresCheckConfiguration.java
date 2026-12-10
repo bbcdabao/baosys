@@ -1,6 +1,6 @@
 package baosys.common.resource.security.config;
 
-import baosys.common.security.resource.JwtPermissionConverter;
+import baosys.common.security.jwt.JwtPermissionConverter;
 import baosys.common.resource.security.ResourceServerSecurityConfig;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
