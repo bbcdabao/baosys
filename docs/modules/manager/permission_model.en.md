@@ -16,7 +16,7 @@ At startup, `SystemCatalog` validates that the catalog is nonempty; every `syste
 
 The default catalog contains only MGR. CAT below is an example for an extended catalog.
 
-System access uses codes such as `MGR`, `CAT`, or `CRM2` directly; do not add them to the API permission list. The frontend derives system entries and labels from catalog membership instead of an uppercase-letter-only regex; `PermissionSet.isSystem` uses the same `[A-Z][A-Z0-9_]*` rule, and `PermissionPersistenceConverter.encode` also rejects codes containing commas or surrounding whitespace.
+System access uses codes such as `MGR`, `CAT`, or `CRM2` directly; do not add them to the API permission list. The frontend derives system entries and labels from catalog membership instead of an uppercase-letter-only regex, and `PermissionPersistenceConverter.encode` also rejects codes containing commas or surrounding whitespace.
 
 ## 2. Writes and reads
 
@@ -78,6 +78,5 @@ Default administrator initialization runs only with `DEFAULT_ADMIN_ENABLED=true`
 Implementation references:
 
 - [SystemCatalog](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/config/SystemCatalog.java)
-- [PermissionSet](../../../baosys-common-security-core/src/main/java/baosys/common/security/auth/PermissionSet.java)
 - [JwtPermissionConverter](../../../baosys-common-security-core/src/main/java/baosys/common/security/jwt/JwtPermissionConverter.java)
 - [UserAppServiceImpl](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/services/impl/UserAppServiceImpl.java)

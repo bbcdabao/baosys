@@ -3,6 +3,7 @@ package baosys.common.security.jwt;
 import static org.assertj.core.api.Assertions.*;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -51,5 +52,14 @@ class TokenIssuerTest {
         assertThat(first.getExpiresAt()).isEqualTo(now.plusSeconds(600));
         assertThatThrownBy(() -> issuer.issueRefreshToken(now, now))
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void normalizesNullAndDuplicatePermissions() {
+        assertThat(new TokenIssuer.AccessTokenSubject("100", 1L, "client", null).permissions()).isEmpty();
+        assertThat(
+            new TokenIssuer.AccessTokenSubject("100", 1L, "client", Arrays.asList("MGR:z", null, "MGR", "MGR"))
+                .permissions()
+        ).containsExactly("MGR", "MGR:z");
     }
 }

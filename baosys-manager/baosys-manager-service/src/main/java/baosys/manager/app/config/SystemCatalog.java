@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -193,9 +194,9 @@ public record SystemCatalog(List<SystemDefinition> systems) {
      * @return
      */
     public Set<String> validateGrants(Set<String> grants) {
-        var normalized = Set.copyOf(
-            baosys.common.security.auth.PermissionSet.normalize(grants)
-        );
+        var normalized = grants == null
+            ? Set.<String>of()
+            : grants.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
         if (!effectiveGrants(normalized).equals(normalized)) {
             throw new IllegalArgumentException(
                 "Unknown permission or missing system entry permission"

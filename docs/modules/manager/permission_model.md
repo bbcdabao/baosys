@@ -16,7 +16,7 @@
 
 默认目录仅包含 MGR。下文 CAT 仅作为扩展目录后的权限示例。
 
-系统入口直接使用 `MGR`、`CAT`、`CRM2` 等编码，无需放入接口权限列表。前端按当前系统目录成员判断系统入口及展示标签，不再使用仅大写字母的正则推断；`PermissionSet.isSystem` 与后端目录采用相同的 `[A-Z][A-Z0-9_]*` 规则，`PermissionPersistenceConverter.encode` 也会拒绝含逗号或首尾空白的非法编码。
+系统入口直接使用 `MGR`、`CAT`、`CRM2` 等编码，无需放入接口权限列表。前端按当前系统目录成员判断系统入口及展示标签，不再使用仅大写字母的正则推断；`PermissionPersistenceConverter.encode` 也会拒绝含逗号或首尾空白的非法编码。
 
 ## 2. 写入和读取
 
@@ -78,6 +78,5 @@ baosys:
 实现依据：
 
 - [SystemCatalog](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/config/SystemCatalog.java)
-- [PermissionSet](../../../baosys-common-security-core/src/main/java/baosys/common/security/auth/PermissionSet.java)
 - [JwtPermissionConverter](../../../baosys-common-security-core/src/main/java/baosys/common/security/jwt/JwtPermissionConverter.java)
 - [UserAppServiceImpl](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/services/impl/UserAppServiceImpl.java)

@@ -1,6 +1,5 @@
 package baosys.common.security.jwt;
 
-import baosys.common.security.auth.PermissionSet;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
@@ -36,7 +35,9 @@ public final class TokenIssuer {
             Objects.requireNonNull(subject);
             Objects.requireNonNull(clientId);
             if (accountId <= 0) throw new IllegalArgumentException("Account ID must be positive");
-            permissions = PermissionSet.normalize(permissions);
+            permissions = permissions == null
+                ? List.of()
+                : permissions.stream().filter(Objects::nonNull).distinct().sorted().toList();
         }
     }
 
