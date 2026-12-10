@@ -210,7 +210,7 @@ flowchart TB
 | Module | Responsibility |
 | :--- | :--- |
 | `baosys-common-api` | Shared response (`ApiResponse`) and pagination (`PageResponse`) contracts; zero dependencies |
-| `baosys-common` | Base utilities, trace IDs, bounded executors, storage JSON, unified `PasswordEncoder`, logging & ops defaults |
+| `baosys-common` | Base utilities, trace IDs, bounded executors, unified `PasswordEncoder`, logging & ops defaults |
 | `baosys-common-security-core` | Shared JWT verification/issuance, permission converter, shared cookies, and endpoint-access config base |
 | `baosys-common-resource` | MVC resource security (`ResourceSecurityProperties`, `JwtAccountId`), Servlet error handling, tracing & async |
 | `baosys-common-gateway` | WebFlux gateway security (`GatewaySecurityProperties`, CSRF), reactive errors, tracing & SPA hosting |

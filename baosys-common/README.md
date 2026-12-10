@@ -1,7 +1,7 @@
 # baosys-common
 
 跨业务应用复用的基础实现，Maven 坐标为 `baosys:baosys-common`。协议模型仍在 `baosys-common-api`；
-基础模块保留 ApiErrors、TraceIds、受管执行器、StorageJson、密码编码自动配置、日志和运维资源，仅依赖 spring-security-crypto，不依赖 Servlet、MVC、WebFlux、Reactor 或 Spring Security 核心。
+基础模块保留 ApiErrors、TraceIds、受管执行器、密码编码自动配置、日志和运维资源，仅依赖 spring-security-crypto，不依赖 Servlet、MVC、WebFlux、Reactor 或 Spring Security 核心。
 Web 适配按应用角色归属：
 
 | 模块 | 实现 |
@@ -91,4 +91,4 @@ mvn -pl baosys-manager/baosys-manager-service -am test-compile failsafe:integrat
 本机 HTTP 测试需要允许回环端口。
 
 
-公共 SPA、Logback 片段、运维配置和 StorageJson 的接入规则见 [公共基础设施](../docs/shared-infrastructure.md)。
+公共 SPA、Logback 片段和运维配置的接入规则见 [公共基础设施](../docs/shared-infrastructure.md)。

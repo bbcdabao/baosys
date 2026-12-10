@@ -114,16 +114,6 @@ Manager Web 的额外 gateway 端点采用后续文档覆盖。
 线程池自己的 `shutdown-timeout-seconds` 与 Spring 停机阶段等待是不同配置，前者仍可能先等待、
 中断后再等待一次。强制杀进程不能保证执行关闭回调。
 
-## 存储 JSON 兼容性
-
-HTTP（包括 SSE）使用 Spring 管理的 ObjectMapper，遵循应用的 Jackson 配置。
-公共 `StorageJson.legacy()` 为接入应用提供兼容旧 Jackson 默认行为的存储序列化能力。
-存储 mapper 在创建后不再修改、不对外暴露，可被多线程共享；不再为每个线程创建 mapper。
-
-存储配置刻意保持旧 `new ObjectMapper()` 行为：字段名、类注解、枚举、null、数值和日期规则不变，
-未知字段仍报错，不自动注册 HTTP 的日期模块或命名策略。现有 UTF-8 转换不变，Properties 等非 JSON 节点格式不变。
-当前平台仓库不包含使用 `StorageJson.legacy()` 的业务存储服务，也不执行数据迁移，因此仓内未预置业务存储样本测试；未来业务接入或改变存储格式时，须增加版本与迁移策略，并使用实际脱敏历史样本补充兼容性与并发测试。
-
 ## 验证
 
 根目录运行 `mvn verify -Pintegration-tests`：包含前端安装/构建、默认后端测试、Manager 网关及 PostgreSQL 集成测试；运行 `node scripts/check-dependency-isolation.cjs --examples` 检查运行时依赖边界。

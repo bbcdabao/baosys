@@ -290,4 +290,4 @@ For small teams deploying both automated Jenkins CI/CD and the BaoSys runtime en
 
 Base error codes, trace IDs and bounded executors live in baosys-common. WebFlux error handling and tracing live in baosys-common-gateway; Servlet error handling, tracing and MVC async configuration live in baosys-common-resource. Generic errors now use VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN and INTERNAL_ERROR (see [component reference](../baosys-common/README.md)); domain-specific codes and OAuth2/OIDC protocol responses are preserved. Trace IDs flow through gateway forwarding, Servlet dispatch, Reactor Context and managed tasks. The executor setting shutdown-timeout-seconds controls the grace wait and a second wait after interruption. MVC Callable uses common.mvc.async-executor.*. Forced process termination cannot guarantee cleanup.
 
-See [shared infrastructure](shared-infrastructure.en.md) for SPA hosting, the frontend package, Logback fragments, build and operations defaults, and storage JSON serialization compatibility.
+See [shared infrastructure](shared-infrastructure.en.md) for SPA hosting, the frontend package, Logback fragments, and build and operations defaults.

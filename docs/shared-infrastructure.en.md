@@ -104,16 +104,6 @@ Default probes reflect Spring availability, not the correctness of all external 
 Executor `shutdown-timeout-seconds` is separate from Spring's phase timeout and can involve a second wait after interruption.
 Forced process termination cannot guarantee cleanup. Existing ports and environment names remain compatible.
 
-## Storage JSON compatibility
-
-HTTP, including SSE, uses Spring's ObjectMapper and application Jackson settings.
-Applications can use `StorageJson.legacy()` for storage serialization compatible with legacy Jackson defaults.
-Its mapper is configured once, never exposed or mutated, and shared safely across threads.
-
-Storage intentionally retains the old `new ObjectMapper()` behavior: field names, annotations, enums, nulls, numbers and dates.
-Unknown fields still fail. HTTP modules and naming strategies are not inherited. UTF-8 conversion and non-JSON formats such as Properties remain unchanged.
-The current repository includes no business storage service consuming `StorageJson.legacy()` and performs no data migration, so no business storage compatibility test suite is pre-packaged. Future consumers or format changes must introduce versioning, migration, and compatibility/concurrency tests backed by anonymized historical fixtures.
-
 ## Verification
 
 Run `mvn verify -Pintegration-tests` at the root for frontend install/build, default backend tests, Manager gateway tests and PostgreSQL integration tests, and run `node scripts/check-dependency-isolation.cjs --examples` to verify runtime dependency boundaries.

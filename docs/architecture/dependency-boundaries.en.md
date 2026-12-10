@@ -71,4 +71,4 @@ This is the verification command for dependency changes, not a claim that it pas
 
 `skip.frontend=true` skips frontend plugin execution. A complete release build should generate up-to-date frontend static resources.
 
-`baosys-manager-ui` and the optional example `examples/notes/notes-ui` both depend on the local npm package `baosys-common-ui`. SPA hosting lives in `baosys-common-gateway`; Logback, operations defaults and storage JSON live in `baosys-common`; the root POM manages frontend builds. See [shared infrastructure](../shared-infrastructure.en.md).
+`baosys-manager-ui` and the optional example `examples/notes/notes-ui` both depend on the local npm package `baosys-common-ui`. SPA hosting lives in `baosys-common-gateway`; Logback and operations defaults live in `baosys-common`; the root POM manages frontend builds. See [shared infrastructure](../shared-infrastructure.en.md).

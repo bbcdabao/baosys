@@ -306,4 +306,4 @@ OAuth 浏览器用例失败时输出当前地址、页面 JavaScript 异常及�
 
 面向小团队希望在单台 Linux 服务器上同时搭建自动化构建（Jenkins）与本机应用运行环境（可选内置 PostgreSQL 17 + Nginx 路径路由）的场景，仓库根目录提供了独立自包含的 [cicd/](../cicd/README.md) 部署包，支持 **Webhook 推送触发** 与 **SCM 定时轮询** 双模式、自动生成强密码与持久化签名密钥、以及历史镜像秒级回滚。
 
-公共 SPA、前端请求包、Logback 片段、构建和运维基线及 存储 JSON 序列化兼容性见 [公共基础设施](shared-infrastructure.md)。
+公共 SPA、前端请求包、Logback 片段、构建和运维基线见 [公共基础设施](shared-infrastructure.md)。

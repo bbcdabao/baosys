@@ -210,7 +210,7 @@ flowchart TB
 | 模块 | 职责 |
 | :--- | :--- |
 | `baosys-common-api` | 统一响应（`ApiResponse`）与分页协议（`PageResponse`），零第三方依赖 |
-| `baosys-common` | 基础工具、追踪标识、受管执行器、存储 JSON、统一 `PasswordEncoder` 与公共运维/日志资源 |
+| `baosys-common` | 基础工具、追踪标识、受管执行器、统一 `PasswordEncoder` 与公共运维/日志资源 |
 | `baosys-common-security-core` | 跨端共享的 JWT 校验、令牌签发、权限转换、共享 Cookie 常量与公开路径配置基类 |
 | `baosys-common-resource` | MVC 资源服务安全（`ResourceSecurityProperties`、`JwtAccountId`）、Servlet 错误处理、请求追踪与异步配置 |
 | `baosys-common-gateway` | WebFlux 网关安全（`GatewaySecurityProperties`、CSRF）、响应式错误处理、请求追踪与 SPA 托管 |
