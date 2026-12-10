@@ -1,0 +1,57 @@
+server:
+  # Gateway 5 uses its trusted-proxies Netty customizer (httpserver.customizer-enabled)
+  # for inbound headers. Do not combine it with Boot's framework/native parsing; see docs/development.md.
+  forward-headers-strategy: none
+  compression:
+    enabled: true
+
+spring:
+  config:
+    import:
+      - classpath:baosys/operations.yml
+      - classpath:baosys/jwt.yml
+  cloud:
+    gateway:
+      server:
+        webflux:
+          trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
+          httpserver:
+            customizer-enabled: true
+          # Gateway 5 removes X-Forwarded-* headers when x-forwarded is disabled.
+          # Re-emit restored inbound headers cleanly for Service without adding
+          # StripPrefix's /api as X-Forwarded-Prefix.
+          forwarded:
+            enabled: false
+          x-forwarded:
+            enabled: true
+            prefix-enabled: false
+            for-append: false
+            host-append: false
+            port-append: false
+            proto-append: false
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          max-age: 1h
+          cache-public: true
+
+baosys:
+  security:
+    gateway:
+      csrf-enabled: ${CSRF_ENABLED:false}
+      # 默认放行通用健康探针与 info；Spring Boot 对列表属性采用整表替换，
+      # 若具体网关需要追加公开路径，须在自身 application.yml 的后续 `---` 文档中显式写全列表。
+      permit-all-paths:
+        - /actuator/health/**
+        - /actuator/info
+
+common:
+  spa:
+    enabled: true
+    resource-location: classpath:/static/
+    fallback:
+      # 默认关闭（纯 Hash 模式）；此处开启以兼容旧 History 链接及书签自动跳转。
+      enabled: true
+      excluded-prefixes:
+        - baosys-

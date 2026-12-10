@@ -10,7 +10,7 @@ spring:
     name: baosys-manager
   config:
     import:
-      - classpath:baosys/operations.yml
+      - classpath:baosys/resource.yml
       - ${BAOSYS_SYSTEMS_CONFIG:classpath:baosys-systems.yml}
   security:
     oauth2:
@@ -31,12 +31,6 @@ spring:
               access-token-time-to-live: 30m
               refresh-token-time-to-live: 30d
               reuse-refresh-tokens: false
-      resourceserver:
-        jwt:
-          issuer-uri: ${JWT_ISSUER:http://localhost:9090/baosys-manager}
-          jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:9090/baosys-manager/oauth2/jwks}
-          jws-algorithms: [RS256]
-          audiences: [def]
   session:
     jdbc:
       initialize-schema: never
@@ -65,14 +59,18 @@ common:
     enabled: true
     strength: 10
 baosys:
+  shared-login:
+    manager-origin: ${MANAGER_PUBLIC_ORIGIN:http://localhost:8080}
+  authorization:
+    jwk-set-location: ${JWT_JWK_SET_LOCATION}
+---
+# Application overrides follow the shared imported baseline.
+baosys:
   security:
     resource:
+      # 覆盖基线列表：在保留通用探针的同时放行 OpenAPI/Swagger 文档路径。
       permit-all-paths:
         - /actuator/health/**
         - /actuator/info
         - /swagger-ui/**
         - /v3/api-docs/**
-  shared-login:
-    manager-origin: ${MANAGER_PUBLIC_ORIGIN:http://localhost:8080}
-  authorization:
-    jwk-set-location: ${JWT_JWK_SET_LOCATION}

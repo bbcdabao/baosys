@@ -1,0 +1,14 @@
+spring:
+  config:
+    import:
+      - classpath:baosys/operations.yml
+      - classpath:baosys/jwt.yml
+
+baosys:
+  security:
+    resource:
+      # 默认放行通用健康探针与 info；Spring Boot 对列表属性采用整表替换，
+      # 若具体微服务需要追加公开路径（如 Swagger），须在自身 application.yml 的后续 `---` 文档中显式写全列表。
+      permit-all-paths:
+        - /actuator/health/**
+        - /actuator/info

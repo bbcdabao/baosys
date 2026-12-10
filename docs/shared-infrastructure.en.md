@@ -40,10 +40,10 @@ Changing the hosting prefix still requires matching Vite/Router bases, proxy rul
 
 ## Logging
 
-The Manager Service and Manager Web `logback-spring.xml` files include `baosys/logging/logback-common.xml`.
-Defaults remain INFO, console and UTF-8 file output, MDC traceId, daily/10MB rotation and 7-day/1GB archive limits.
+`baosys/operations.yml` configures `logging.config=classpath:baosys/logging/logback-spring.xml` (which includes `baosys/logging/logback-common.xml`), so applications do not need to duplicate `logback-spring.xml`.
+Defaults remain INFO, console and UTF-8 file output, MDC traceId, and rolling file policy.
 Use `logging.file.*`, `logging.level.*` and `logging.logback.rollingpolicy.*` for overrides.
-Application-specific loggers may follow the include; edit shared policies in the common fragment only.
+If an application needs custom Logback configuration, provide its own `logback-spring.xml` (including `baosys/logging/logback-common.xml`) and override `logging.config` in a later `---` document.
 
 ## Frontend requests and authentication
 
@@ -89,9 +89,15 @@ The root POM provides application artifact collection through `pluginManagement`
 
 ## Operations
 
-Manager Service and Manager Web import `classpath:baosys/operations.yml` through `spring.config.import`.
+Shared configuration baselines are layered by module and composed via nested `spring.config.import`:
+- `baosys-common`: `classpath:baosys/operations.yml` (graceful shutdown, default `logging.config`, health/metrics defaults)
+- `baosys-common-security-core`: `classpath:baosys/jwt.yml` (single source of truth for JWT verification defaults)
+- `baosys-common-gateway`: `classpath:baosys/gateway.yml` (imports `operations.yml` + `jwt.yml`, plus gateway forwarded-header, cache, SPA, CSRF toggle, and probe defaults)
+- `baosys-common-resource`: `classpath:baosys/resource.yml` (imports `operations.yml` + `jwt.yml`, plus resource-server probe defaults)
+
+Gateways therefore import only `classpath:baosys/gateway.yml`, and resource services import only `classpath:baosys/resource.yml`.
 Imports override values in the importing YAML document. Put application overrides in a later `---` document,
-a profile or environment variables; Manager Web uses a later document for its additional gateway endpoint.
+a profile or environment variables; Manager Web uses a later document for its expanded `permit-all-paths` (including shared browser login) and its additional gateway endpoint, and Manager Service uses a later document for its expanded `permit-all-paths` (including Swagger), while each gateway declares its own `csrf-path`, `csrf-cookie-name`, `access-rules`, `routes`, and `spa.base-path`.
 Web services shut down gracefully; `SHUTDOWN_TIMEOUT` defaults to `20s` per Spring shutdown phase.
 The baseline exposes health/info/metrics, hides health details, enables liveness/readiness and tags metrics with the application name.
 

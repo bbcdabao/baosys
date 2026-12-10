@@ -29,10 +29,10 @@ common:
 
 ## 日志
 
-Manager Service 和 Manager Web的 `logback-spring.xml` 只包含公共片段 `baosys/logging/logback-common.xml`。
-默认 INFO、控制台和 UTF-8 文件、MDC traceId、每日/10MB 滚动、7 天/1GB 归档限制保持不变。
+`baosys/operations.yml` 默认通过 `logging.config=classpath:baosys/logging/logback-spring.xml` 引入公共日志入口（内部包含 `baosys/logging/logback-common.xml`），各应用无需再复制 `logback-spring.xml`。
+默认 INFO、控制台和 UTF-8 文件、MDC traceId、文件滚动策略保持不变。
 仍使用 `logging.file.*`、`logging.level.*` 和 `logging.logback.rollingpolicy.*` 覆盖。
-新增 logger 或其他应用专属配置可放在入口文件的 include 之后；公共策略只修改公共片段。
+如需应用专属 Logback 配置，可在自身保留 `logback-spring.xml`（包含 `baosys/logging/logback-common.xml` 并在其后追加 logger），并在后续 `---` 文档覆盖 `logging.config`。
 
 ## 稳定账户身份
 
@@ -98,10 +98,15 @@ UI 与公共 npm 包不加入 Maven Reactor，构建时需要保留仓库内的�
 
 ## 运维
 
-Manager Service 和 Manager Web通过 `spring.config.import=classpath:baosys/operations.yml` 使用统一基线：
+平台配置基线按职责分四层，通过嵌套 `spring.config.import` 一键复用：
+- `baosys-common`：`classpath:baosys/operations.yml`（优雅停机、默认日志入口 `logging.config`、健康/指标基线）
+- `baosys-common-security-core`：`classpath:baosys/jwt.yml`（全平台唯一的 JWT 验签基线）
+- `baosys-common-gateway`：`classpath:baosys/gateway.yml`（自动导入 `operations.yml` + `jwt.yml`，附加代理头、缓存、SPA 默认项、CSRF 开关及探针白名单）
+- `baosys-common-resource`：`classpath:baosys/resource.yml`（自动导入 `operations.yml` + `jwt.yml`，附加资源服务探针白名单）
 
+因此网关应用只需导入 `classpath:baosys/gateway.yml`，资源服务只需导入 `classpath:baosys/resource.yml`。
 导入配置优先于同一 YAML 文档中的本地值；应用专属覆盖放在后续 `---` 文档、profile 或环境变量中。
-Manager Web 的额外 gateway 端点采用后续文档覆盖。
+Manager Web 的额外 `permit-all-paths`（含共享登录接口）和 gateway 端点、Manager Service 的额外 `permit-all-paths`（含 Swagger）均采用后续文档覆盖；`csrf-path`、`csrf-cookie-name`、`access-rules`、`routes`、`spa.base-path` 等由各网关自行声明。
 
 - Web 服务正常关闭使用 graceful shutdown；`SHUTDOWN_TIMEOUT` 默认 `20s`，控制 Spring 每个停机阶段的等待。
 - 暴露 `health,info,metrics`，健康详情默认隐藏，启用 liveness/readiness，指标带 application 标签。

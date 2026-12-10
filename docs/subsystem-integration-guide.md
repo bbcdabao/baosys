@@ -103,12 +103,12 @@ BaoSys 支持两类接入形态，接入前先明确归属：
      ```
      **严禁**将 `jwt.getSubject()`（登录记录 ID）当作账户 ID，**严禁**信任前端参数传入的账户/用户 ID。
 3. **异常处理与日志**：
-   - `src/main/resources/logback-spring.xml` 仅需 `<include resource="baosys/logging/logback-common.xml"/>`，按需在其后补充本服务专属 logger。
+   - 日志由公共基线自动引入 `classpath:baosys/logging/logback-spring.xml`，**无需**在各服务重复创建 `logback-spring.xml`；若需自定义 logger，可优先使用 `logging.level.*`，或自行提供 `logback-spring.xml`（`<include resource="baosys/logging/logback-common.xml"/>`）并在 `---` 覆盖段覆写 `logging.config`。
    - 通用错误（参数校验、401、403、500）由 `baosys-common-resource` 的 `ApiExceptionHandler` 自动处理；业务专有错误（如重名冲突 `409`）通过独立 `@RestControllerAdvice` 返回稳定业务码（如 `<PREFIX>_409_001`）与 `TraceIds.current()`，不得暴露堆栈。
 4. **数据库与 Flyway**：
    - 使用独立 PostgreSQL schema 与独立 Flyway 历史表（`V1__init_<slug>.sql`），时间列统一使用 `TIMESTAMPTZ`（UTC）。
    - **严禁**查询、关联或外键引用 `manager` schema 下的任何表（如 `user_info`、`user_login`）。
-5. **`application.yml` 必需配置模板**：
+5. **`application.yml` 必需配置模板**（导入 `classpath:baosys/resource.yml` 会自动嵌套加载运维基线、日志基线、JWT 验签基线与 `/actuator/health/**`、`/actuator/info` 探针放行；如需追加 `permit-all-paths`，请在文件末尾 `---` 覆盖段中显式写全列表）：
    ```yaml
    server:
      forward-headers-strategy: ${<UPPER_SLUG>_FORWARD_HEADERS_STRATEGY:none}
@@ -119,16 +119,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
      application:
        name: baosys-<slug>
      config:
-       import:
-         - classpath:baosys/operations.yml
-     security:
-       oauth2:
-         resourceserver:
-           jwt:
-             issuer-uri: ${JWT_ISSUER:http://localhost:9090/baosys-manager}
-             jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:9090/baosys-manager/oauth2/jwks}
-             jws-algorithms: [RS256]
-             audiences: [def]
+       import: classpath:baosys/resource.yml
      datasource:
        url: ${DB_URL:jdbc:postgresql://localhost:5432/app_db}
        username: ${DB_USERNAME:postgres}
@@ -142,13 +133,6 @@ BaoSys 支持两类接入形态，接入前先明确归属：
        schemas: ${<UPPER_SLUG>_DB_SCHEMA:<slug>}
        locations: classpath:db/migration
        table: flyway_schema_history_<slug>
-
-   baosys:
-     security:
-       resource:
-         permit-all-paths:
-           - /actuator/health/**
-           - /actuator/info
    ```
 
 ---
@@ -161,45 +145,22 @@ BaoSys 支持两类接入形态，接入前先明确归属：
    - 在 `<properties>` 声明 `<ui.path>` 指向本子系统 UI 目录，`<finalName>baosys-<slug>-web</finalName>`；在 `<build><plugins>` 启用根 POM 管理的 `frontend-maven-plugin`、`maven-resources-plugin`（将 `${ui.path}/dist` 复制到 `${project.build.outputDirectory}/static`）、`spring-boot-maven-plugin` 与 `maven-antrun-plugin`。
 2. **启动类与日志**：
    - 启动类必须标注 `@EnableAuthenticationCheck`。
-   - `logback-spring.xml` 引入 `baosys/logging/logback-common.xml`。
+   - 日志由公共基线自动引入 `classpath:baosys/logging/logback-spring.xml`，无需单独创建 `logback-spring.xml`。
    - 网关只负责路由、JWT 认证、入口权限校验、CSRF 校验与 SPA 静态资源托管，**不承载业务 CRUD，不直连数据库**。
-3. **`application.yml` 必需配置模板**：
+3. **`application.yml` 必需配置模板**（导入 `classpath:baosys/gateway.yml` 会自动嵌套加载运维基线、日志基线、JWT 验签基线，并复用代理头、静态资源缓存、SPA 默认设置、CSRF 开关及 `/actuator/health/**`、`/actuator/info` 探针放行；如需追加 `permit-all-paths`，请在文件末尾 `---` 覆盖段中显式写全列表）：
    ```yaml
    server:
-     forward-headers-strategy: none
      port: ${<UPPER_SLUG>_GATEWAY_PORT:8081}
-     compression:
-       enabled: true
 
    spring:
      application:
        name: baosys-<slug>-web
      config:
-       import: classpath:baosys/operations.yml
-     security:
-       oauth2:
-         resourceserver:
-           jwt:
-             issuer-uri: ${JWT_ISSUER:http://localhost:9090/baosys-manager}
-             jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:9090/baosys-manager/oauth2/jwks}
-             jws-algorithms: [RS256]
-             audiences: [def]
+       import: classpath:baosys/gateway.yml
      cloud:
        gateway:
          server:
            webflux:
-             trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
-             httpserver:
-               customizer-enabled: true
-             forwarded:
-               enabled: false
-             x-forwarded:
-               enabled: true
-               prefix-enabled: false
-               for-append: false
-               host-append: false
-               port-append: false
-               proto-append: false
              routes:
                - id: baosys-<slug>
                  uri: ${<UPPER_SLUG>_SERVICE_URL:http://localhost:9091}
@@ -211,27 +172,17 @@ BaoSys 支持两类接入形态，接入前先明确归属：
    baosys:
      security:
        gateway:
-         csrf-enabled: ${CSRF_ENABLED:false}
          csrf-path: /api/baosys-<slug>/csrf
          csrf-cookie-name: BAOSYS-<SYS_CODE>-XSRF-TOKEN
          access-rules:
            - path: /api/baosys-<slug>/**
              permission: <SYS_CODE>
-         permit-all-paths:
-           - /actuator/health/**
-           - /actuator/info
 
    common:
      spa:
-       enabled: true
        base-path: /baosys-<slug>
-       resource-location: classpath:/static/
-       fallback:
-         enabled: true
-         excluded-prefixes:
-           - baosys-
    ```
-   > 代理头红线：网关必须保持 `server.forward-headers-strategy: none`、启用 `httpserver.customizer-enabled: true`、关闭 `forwarded` 并开启无前缀无追加的 `x-forwarded`（`prefix-enabled: false` 与 `*-append: false`），通过 `GATEWAY_TRUSTED_PROXIES`（精确 Java 正则，默认空、严禁 `.*`）还原公网入站地址并干净透传代理头给下游 Service。
+   > 代理头红线：`baosys/gateway.yml` 默认固化了 `server.forward-headers-strategy: none`、启用 `httpserver.customizer-enabled: true`、关闭 `forwarded` 并开启无前缀无追加的 `x-forwarded`（`prefix-enabled: false` 与 `*-append: false`），请勿在业务网关中破坏这些基线；公网入站代理通过 `GATEWAY_TRUSTED_PROXIES`（精确 Java 正则，默认空、严禁 `.*`）配置。
 
 ---
 

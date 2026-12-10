@@ -3,6 +3,8 @@ server:
 spring:
   lifecycle:
     timeout-per-shutdown-phase: ${SHUTDOWN_TIMEOUT:20s}
+logging:
+  config: classpath:baosys/logging/logback-spring.xml
 management:
   endpoints:
     web:

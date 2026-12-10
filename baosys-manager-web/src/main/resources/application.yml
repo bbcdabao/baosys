@@ -1,43 +1,15 @@
 server:
-  # Gateway 5 uses its trusted-proxies Netty customizer (httpserver.customizer-enabled)
-  # for inbound headers. Do not combine it with Boot's framework/native parsing; see docs/development.md.
-  forward-headers-strategy: none
   port: ${GATEWAY_PORT:8080}
-  compression:
-    enabled: true
 
 spring:
   config:
-    import: classpath:baosys/operations.yml
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: ${JWT_ISSUER:http://localhost:9090/baosys-manager}
-          jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:9090/baosys-manager/oauth2/jwks}
-          jws-algorithms: [RS256]
-          audiences: [def]
+    import: classpath:baosys/gateway.yml
   application:
     name: baosys-manager-web
   cloud:
     gateway:
       server:
         webflux:
-          trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:}
-          httpserver:
-            customizer-enabled: true
-          # Gateway 5 removes X-Forwarded-* headers when x-forwarded is disabled.
-          # Re-emit restored inbound headers cleanly for Service without adding
-          # StripPrefix's /api as X-Forwarded-Prefix.
-          forwarded:
-            enabled: false
-          x-forwarded:
-            enabled: true
-            prefix-enabled: false
-            for-append: false
-            host-append: false
-            port-append: false
-            proto-append: false
           routes:
             - id: baosys-manager
               uri: ${MANAGER_SERVICE_URL:http://localhost:9090}
@@ -57,17 +29,10 @@ spring:
     #     group: ${NACOS_GROUP:DEFAULT_GROUP}
     #     username: ${NACOS_USERNAME:nacos}
     #     password: ${NACOS_PASSWORD:nacos}
-  web:
-    resources:
-      cache:
-        cachecontrol:
-          max-age: 1h
-          cache-public: true
 
 baosys:
   security:
     gateway:
-      csrf-enabled: ${CSRF_ENABLED:false}
       csrf-path: /api/baosys-manager/csrf
       csrf-cookie-name: BAOSYS-MGR-XSRF-TOKEN
       access-rules:
@@ -76,23 +41,21 @@ baosys:
         - path: /api/baosys-manager/v1/systems
         - path: /api/baosys-manager/**
           permission: MGR
+
+common:
+  spa:
+    base-path: /baosys-manager
+---
+# Application overrides follow the shared imported baseline.
+baosys:
+  security:
+    gateway:
+      # 覆盖基线列表：在保留通用探针的同时放行浏览器共享登录/刷新/登出接口。
       permit-all-paths:
         - /api/baosys-manager/v1/browser-auth/**
         - /actuator/health/**
         - /actuator/info
 
-common:
-  spa:
-    enabled: true
-    base-path: /baosys-manager
-    resource-location: classpath:/static/
-    fallback:
-      # 默认关闭（纯 Hash 模式）；此处开启以兼容旧 History 链接及书签自动跳转。
-      enabled: true
-      excluded-prefixes:
-        - baosys-
----
-# Application overrides follow the shared imported baseline.
 management:
   endpoints:
     web:

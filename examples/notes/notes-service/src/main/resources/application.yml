@@ -7,16 +7,7 @@ spring:
   application:
     name: baosys-notes
   config:
-    import:
-      - classpath:baosys/operations.yml
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: ${JWT_ISSUER:http://localhost:9090/baosys-manager}
-          jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:9090/baosys-manager/oauth2/jwks}
-          jws-algorithms: [RS256]
-          audiences: [def]
+    import: classpath:baosys/resource.yml
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/app_db}
     username: ${DB_USERNAME:postgres}
@@ -30,10 +21,3 @@ spring:
     schemas: ${NOTES_DB_SCHEMA:notes}
     locations: classpath:db/migration
     table: flyway_schema_history_notes
-
-baosys:
-  security:
-    resource:
-      permit-all-paths:
-        - /actuator/health/**
-        - /actuator/info
