@@ -22,20 +22,20 @@ public ApiResponse<Void> create(@AuthenticationPrincipal Jwt jwt, @Valid @Reques
 
 The complete [executable ownership example](../baosys-manager/baosys-manager-service/src/test/java/baosys/example/AccountOwnedRecordController.java) writes to its own table and filters reads by the same account ID, without querying Manager's account or session tables. The [identity integration test](../baosys-manager/baosys-manager-service/src/test/java/baosys/manager/app/controllers/AccountIdentityIntegrationTest.java) uses real PostgreSQL and signed tokens to verify writes, reads after signing in again, account isolation, and legacy-token refresh. The test-only example is excluded from production JARs; for the runnable minimal second subsystem, see [examples/notes/](../examples/notes/README.md) (built optionally via `-Pexamples`). Applications still configure operation permissions as needed.
 
-A missing or invalid `account_id` raises `InvalidBearerTokenException`. Shared error handling returns HTTP 401, `UNAUTHORIZED`, and a `WWW-Authenticate: Bearer ... error="invalid_token"` challenge whose description requests refresh or sign-in. The helper never falls back to `sub`. `JwtVerification` does not globally require the new claim, so existing Manager endpoints remain compatible with legacy tokens. `/users/me`, auditing operations, and session management continue resolving accounts through login records and checking revocation. Offline JWT consumers do not gain immediate revocation checks.
+A missing or invalid `account_id` raises `InvalidBearerTokenException`. Shared error handling returns HTTP 401, `UNAUTHORIZED`, and a `WWW-Authenticate: Bearer ... error="invalid_token"` challenge whose description requests refresh or sign-in. The helper never falls back to `sub`. `JwtTokenValidators` does not globally require the new claim, so existing Manager endpoints remain compatible with legacy tokens. `/users/me`, auditing operations, and session management continue resolving accounts through login records and checking revocation. Offline JWT consumers do not gain immediate revocation checks.
 
 Upgrade the issuer before enabling account-aware business endpoints. Existing shared-login and OAuth refresh tokens can obtain a new Access JWT containing `account_id`; sign in again if refresh is no longer valid. Custom issuance code must supply a verified account ID to `TokenIssuer.AccessTokenSubject`; there is no compatibility constructor that derives it from `sub`. MVC resource services read this claim via `JwtAccountId` in `common-resource`. The account `sub` semantics of OIDC ID Tokens remain unchanged.
 
 ## SPA hosting
 
-Manager Web uses the shared `SpaWebConfiguration`. Enable it with `common.spa.enabled=true`.
-Set `common.spa.base-path` to `/baosys-manager`, and
-`common.spa.resource-location` to `classpath:/static/` (the default) or a `file:/` directory.
+Manager Web uses the shared `SpaWebAutoConfiguration`. Enable it with `baosys.spa.enabled=true`.
+Set `baosys.spa.base-path` to `/baosys-manager`, and
+`baosys.spa.resource-location` to `classpath:/static/` (the default) or a `file:/` directory.
 The prefix must be an absolute, non-root path without a trailing slash. Resource directories get a trailing slash automatically.
 The entry document is `index.html` in that directory.
 
 Both prefixed requests and proxy-stripped root requests are supported. A missing trailing slash gets a 308 redirect preserving the raw query.
-`common.spa.fallback.enabled` defaults to `false` (Hash mode, no client-route fallback). When enabled, GET/HEAD HTML requests without a filename extension fall back to the entry document while always excluding `api`, `actuator`, `assets`, `oauth2`, `login/oauth2`, `logout`, and `csrf`; additional exclusions can be configured via `common.spa.fallback.excluded-paths` (segment match) and `common.spa.fallback.excluded-prefixes` (prefix match).
+`baosys.spa.fallback.enabled` defaults to `false` (Hash mode, no client-route fallback). When enabled, GET/HEAD HTML requests without a filename extension fall back to the entry document while always excluding `api`, `actuator`, `assets`, `oauth2`, `login/oauth2`, `logout`, and `csrf`; additional exclusions can be configured via `baosys.spa.fallback.excluded-paths` (segment match) and `baosys.spa.fallback.excluded-prefixes` (prefix match).
 Changing the hosting prefix still requires matching Vite/Router bases, proxy rules and login return URLs.
 
 ## Logging

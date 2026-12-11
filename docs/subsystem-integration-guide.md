@@ -12,10 +12,10 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 
 | 模式 | 适用场景 | 浏览器认证方式 | 网关配置 |
 | --- | --- | --- | --- |
-| **内部业务子系统（默认）** | 同平台、同主机（推荐同源按路径部署）的自研业务系统 | 共享 Manager 登录页与 HttpOnly Cookie（`BAOSYS_ACCESS_TOKEN` / `BAOSYS_REFRESH_TOKEN`） | `baosys.browser-oauth2.enabled=false`（默认） |
-| **外部 / OAuth 2.1 子系统** | 独立域名系统，或需要走标准 OAuth 2.1 授权码流程的网关/第三方应用 | 标准 OAuth 2.1 授权码 + 强制 PKCE `S256`（未登录时仍跳转 Manager 共用 Vue 登录页） | 若复用 `baosys-common-gateway`，显式设 `baosys.browser-oauth2.enabled=true` |
+| **内部业务子系统（默认）** | 同平台、同主机（推荐同源按路径部署）的自研业务系统 | 共享 Manager 登录页与 HttpOnly Cookie（`BAOSYS_ACCESS_TOKEN` / `BAOSYS_REFRESH_TOKEN`） | `baosys.security.gateway.browser-oauth2-enabled=false`（默认） |
+| **外部 / OAuth 2.1 子系统** | 独立域名系统，或需要走标准 OAuth 2.1 授权码流程的网关/第三方应用 | 标准 OAuth 2.1 授权码 + 强制 PKCE `S256`（未登录时仍跳转 Manager 共用 Vue 登录页） | 若复用 `baosys-common-gateway`，显式设 `baosys.security.gateway.browser-oauth2-enabled=true` |
 
-> 双模式严格互斥：开启 `baosys.browser-oauth2.enabled=true` 的网关仅接受显式 `Authorization: Bearer` 头与自身 OAuth2 WebSession，不再回退读取共享 `BAOSYS_ACCESS_TOKEN` Cookie；默认内部网关（`false`）行为不变。
+> 双模式严格互斥：开启 `baosys.security.gateway.browser-oauth2-enabled=true` 的网关仅接受显式 `Authorization: Bearer` 头与自身 OAuth2 WebSession，不再回退读取共享 `BAOSYS_ACCESS_TOKEN` Cookie；默认内部网关（`false`）行为不变。
 
 下文第 2～9 节详述**内部业务子系统**的完整接入步骤；第 10 节补充**外部 OAuth 2.1 系统**接入要点。
 
@@ -95,7 +95,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
      </properties>
      ```
 2. **启动类与安全配置**：
-   - 启动类必须标注 `@EnableUltraViresCheck`（启用资源服务 JWT 验签、权限转换与方法级 `@PreAuthorize`）。
+   - 启动类必须标注 `@EnableResourceSecurity`（启用资源服务 JWT 验签、权限转换与方法级 `@PreAuthorize`）。
    - Controller 实现 `baosys-<slug>-api` 契约，每个业务接口显式声明 `@PreAuthorize("hasAuthority('<SYS_CODE>:<resource>:<action>')")`。
    - **稳定账户身份**：凡涉及数据归属、创建人、更新人或业务审计，**必须**调用 `JwtAccountId.require(jwt)`（位于 `baosys-common-resource`）获取 `long` 型稳定账户 ID：
      ```java
@@ -104,7 +104,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
      **严禁**将 `jwt.getSubject()`（登录记录 ID）当作账户 ID，**严禁**信任前端参数传入的账户/用户 ID。
 3. **异常处理与日志**：
    - 日志由公共基线自动引入 `classpath:baosys/logging/logback-spring.xml`，**无需**在各服务重复创建 `logback-spring.xml`；若需自定义 logger，可优先使用 `logging.level.*`，或自行提供 `logback-spring.xml`（`<include resource="baosys/logging/logback-common.xml"/>`）并在 `---` 覆盖段覆写 `logging.config`。
-   - 通用错误（参数校验、401、403、500）由 `baosys-common-resource` 的 `ApiExceptionHandler` 自动处理；业务专有错误（如重名冲突 `409`）通过独立 `@RestControllerAdvice` 返回稳定业务码（如 `<PREFIX>_409_001`）与 `TraceIds.current()`，不得暴露堆栈。
+   - 通用错误（参数校验、401、403、500）由 `baosys-common-resource` 的 `AbstractServletApiExceptionHandler` 自动处理；业务专有错误（如重名冲突 `409`）通过独立 `@RestControllerAdvice` 返回稳定业务码（如 `<PREFIX>_409_001`）与 `TraceIds.current()`，不得暴露堆栈。
 4. **数据库与 Flyway**：
    - 使用独立 PostgreSQL schema 与独立 Flyway 历史表（`V1__init_<slug>.sql`），时间列统一使用 `TIMESTAMPTZ`（UTC）。
    - **严禁**查询、关联或外键引用 `manager` schema 下的任何表（如 `user_info`、`user_login`）。
@@ -144,7 +144,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
    - **严禁依赖** Servlet API、Spring MVC、Tomcat、`baosys-common-resource` 或任何 `baosys-manager-*` 模块。
    - 在 `<properties>` 声明 `<ui.path>` 指向本子系统 UI 目录，`<finalName>baosys-<slug>-web</finalName>`；在 `<build><plugins>` 启用根 POM 管理的 `frontend-maven-plugin`、`maven-resources-plugin`（将 `${ui.path}/dist` 复制到 `${project.build.outputDirectory}/static`）、`spring-boot-maven-plugin` 与 `maven-antrun-plugin`。
 2. **启动类与日志**：
-   - 启动类必须标注 `@EnableAuthenticationCheck`。
+   - 启动类必须标注 `@EnableGatewaySecurity`。
    - 日志由公共基线自动引入 `classpath:baosys/logging/logback-spring.xml`，无需单独创建 `logback-spring.xml`。
    - 网关只负责路由、JWT 认证、入口权限校验、CSRF 校验与 SPA 静态资源托管，**不承载业务 CRUD，不直连数据库**。
 3. **`application.yml` 必需配置模板**（导入 `classpath:baosys/gateway.yml` 会自动嵌套加载运维基线、日志基线、JWT 验签基线，并复用代理头、静态资源缓存、SPA 默认设置、CSRF 开关及 `/actuator/health/**`、`/actuator/info` 探针放行；如需追加 `permit-all-paths`，请在文件末尾 `---` 覆盖段中显式写全列表）：
@@ -178,7 +178,6 @@ BaoSys 支持两类接入形态，接入前先明确归属：
            - path: /api/baosys-<slug>/**
              permission: <SYS_CODE>
 
-   common:
      spa:
        base-path: /baosys-<slug>
    ```
@@ -320,7 +319,7 @@ location ^~ /baosys-<slug>/ {
 若接入方是独立域名的第三方应用，或某业务网关需要启用 OAuth 2.1 授权码模式：
 
 1. **在 Manager Service 注册独立客户端**：通过 `SPRING_CONFIG_ADDITIONAL_LOCATION=file:./clients.yml` 注册独立 `client-id` 与 `{bcrypt}` 编码密钥，**严禁复用 `baosys-web`**；必须设置 `require-proof-key: true`（Manager 授权端点全局强制 `code_challenge_method=S256`，拒绝无 PKCE 或 `plain`）。配置示例见 [启动与部署 - 独立 OAuth 客户端](development.md#独立-oauth-客户端)。
-2. **若业务网关复用 `baosys-common-gateway`**：显式配置 `baosys.browser-oauth2.enabled=true` 并提供 `spring.security.oauth2.client` 注册；`BrowserOAuth2Configuration` 会自动附加 PKCE `S256` 并关闭共享 `BAOSYS_ACCESS_TOKEN` Cookie 回退，避免与内部共享 Cookie 互相干扰。
+2. **若业务网关复用 `baosys-common-gateway`**：显式配置 `baosys.security.gateway.browser-oauth2-enabled=true` 并提供 `spring.security.oauth2.client` 注册；`BrowserOAuth2Configuration` 会自动附加 PKCE `S256` 并关闭共享 `BAOSYS_ACCESS_TOKEN` Cookie 回退，避免与内部共享 Cookie 互相干扰。
 3. **发现与协议端点**：客户端从公开 OIDC Discovery（`<JWT_ISSUER>/.well-known/openid-configuration`）或 OAuth Metadata 读取端点；未登录用户自动跳转 Manager 共用 Vue 登录页，登录后回跳授权端点并签发授权码。
 
 ---

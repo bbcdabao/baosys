@@ -2,7 +2,7 @@ package baosys.common.resource.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import baosys.common.resource.security.config.ResourceSecurityProperties;
+import baosys.common.resource.security.ResourceSecurityProperties;
 import ch.qos.logback.classic.Logger;
 import java.nio.file.Files;
 import java.nio.file.Path;

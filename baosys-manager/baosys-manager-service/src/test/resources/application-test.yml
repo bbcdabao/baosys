@@ -22,9 +22,8 @@ auth:
   default-admin-enabled: true
   default-admin-username: admin
   default-admin-password: Admin123!test
-common:
+baosys:
   password:
     strength: 4
-baosys:
   authorization:
     jwk-set-location: classpath:test-jwks.json

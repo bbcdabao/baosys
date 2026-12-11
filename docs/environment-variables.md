@@ -63,7 +63,7 @@
 
 Web 保持 `server.forward-headers-strategy=none`，由 Gateway 的可信代理解析器处理入站地址，并保留 Nginx 已清洗的头转发到 Service。不要把通用 `SERVER_FORWARD_HEADERS_STRATEGY=framework` 同时注入 Service/Web；一键启动使用上面的 Service 专用变量。详见 [公网代理配置](development.md#运行配置与代理头)。
 
-各基于 `baosys-common-gateway` 的网关默认关闭 OAuth2 浏览器登录模式（`baosys.browser-oauth2.enabled=false`），走内部共享 Cookie 认证；显式设为 `true` 时，该网关切换为 OAuth 2.1 授权码模式（强制 PKCE `S256`）且不再回退读取共享 `BAOSYS_ACCESS_TOKEN` Cookie。
+各基于 `baosys-common-gateway` 的网关默认关闭 OAuth2 浏览器登录模式（`baosys.security.gateway.browser-oauth2-enabled=false`），走内部共享 Cookie 认证；显式设为 `true` 时，该网关切换为 OAuth 2.1 授权码模式（强制 PKCE `S256`）且不再回退读取共享 `BAOSYS_ACCESS_TOKEN` Cookie。
 
 正式 HTTPS 部署开启 CSRF 后，还应按实际域名、代理和 TLS 配置 Cookie；当前 Cookie 实现尚未提供环境变量控制的 `Secure` 属性。
 

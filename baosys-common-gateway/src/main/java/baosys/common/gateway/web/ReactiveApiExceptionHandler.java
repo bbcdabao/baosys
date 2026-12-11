@@ -48,7 +48,7 @@ public final class ReactiveApiExceptionHandler implements WebExceptionHandler, O
             status = resolveStatus(ex);
         }
         if (status >= 500) {
-            log.error("Gateway request failed, status={}, traceId={}", status, TraceWebFilter.traceId(exchange), ex);
+            log.error("Gateway request failed, status={}, traceId={}", status, ReactiveTraceFilter.traceId(exchange), ex);
         }
         return ReactiveApiResponses.write(exchange, status, mapper);
     }

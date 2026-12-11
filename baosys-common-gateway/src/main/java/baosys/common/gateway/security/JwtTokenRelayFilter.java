@@ -1,6 +1,5 @@
 package baosys.common.gateway.security;
 
-import baosys.common.gateway.security.config.GatewaySecurityProperties;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -16,7 +15,7 @@ import reactor.core.publisher.Mono;
 /**
  * 网关 JWT 转发过滤器：清除外部传入的用户、租户身份头，并将当前 JWT 身份中的令牌写入下游请求。
  *
- * <p><strong>接入方式：</strong>由 {@code AuthenticationCheckConfiguration} 注册为 Bean，
+ * <p><strong>接入方式：</strong>由 {@link GatewaySecurityConfiguration} 注册为 Bean，
  * Spring Cloud Gateway 在请求匹配网关路由后，通过全局过滤器链调用本类。
  * 本类属于网关路由过滤链，与负责认证、CSRF 和权限检查的 Spring Security 过滤链分工不同。</p>
  *

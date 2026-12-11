@@ -1,11 +1,12 @@
 package baosys.manager.app.controllers;
 
-import baosys.common.security.jwt.JwtConstants;
+import baosys.common.security.token.JwtConstants;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import baosys.common.security.auth.SharedTokenCookies;
+import baosys.common.security.TokenCookies;
+import baosys.manager.infra.security.SharedLoginProperties;
 import baosys.manager.PostgreSqlIntegrationTest;
 import com.nimbusds.jwt.SignedJWT;
 import jakarta.servlet.http.Cookie;
@@ -70,15 +71,15 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
                 user.id(), user.name(), "", java.util.Set.of(), true, "CAT"), 1L);
             var result = loginAs(user.name(), null, fallback);
             loginAs(user.name(), fallback, fallback);
-            String token = result.getResponse().getCookie(SharedTokenCookies.ACCESS).getValue();
+            String token = result.getResponse().getCookie(TokenCookies.ACCESS_COOKIE_NAME).getValue();
             mvc.perform(get("/v1/users/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.permissions").isEmpty());
             mvc.perform(get("/v1/systems").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data[1].uiBaseUrl").value("http://localhost:8081/"));
             mvc.perform(post(PREFIX + "/logout")
-                .cookie(result.getResponse().getCookie(SharedTokenCookies.REFRESH))
+                .cookie(result.getResponse().getCookie(TokenCookies.REFRESH_COOKIE_NAME))
                 .contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isOk()).andExpect(cookie().maxAge(SharedTokenCookies.ACCESS, 0));
+                .andExpect(status().isOk()).andExpect(cookie().maxAge(TokenCookies.ACCESS_COOKIE_NAME, 0));
         } finally {
             users.delete(user.id(), 1L);
         }
@@ -92,7 +93,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
         return mvc.perform(post(PREFIX + "/login")
             .contentType(MediaType.APPLICATION_JSON).content(tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(body)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.data.redirectUrl").value(expected))
-            .andExpect(cookie().httpOnly(SharedTokenCookies.ACCESS, true)).andReturn();
+            .andExpect(cookie().httpOnly(TokenCookies.ACCESS_COOKIE_NAME, true)).andReturn();
     }
 
     private MvcResult login(Cookie... cookies) throws Exception {
@@ -119,13 +120,13 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
     @Test
     void loginRotatesRefreshAndLogoutRevokesPersistentGrant() throws Exception {
         var result = login();
-        var access = result.getResponse().getCookie(SharedTokenCookies.ACCESS);
-        var refresh = result.getResponse().getCookie(SharedTokenCookies.REFRESH);
+        var access = result.getResponse().getCookie(TokenCookies.ACCESS_COOKIE_NAME);
+        var refresh = result.getResponse().getCookie(TokenCookies.REFRESH_COOKIE_NAME);
         assertThat(access.isHttpOnly()).isTrue();
         assertThat(access.getPath()).isEqualTo("/");
         assertThat(access.getDomain()).isNull();
         assertThat(refresh.isHttpOnly()).isTrue();
-        assertThat(refresh.getPath()).isEqualTo(SharedTokenCookies.REFRESH_PATH);
+        assertThat(refresh.getPath()).isEqualTo(SharedLoginProperties.DEFAULT_REFRESH_COOKIE_PATH);
         var jwt = SignedJWT.parse(access.getValue());
         assertThat(jwt.getHeader().getType().toString()).isEqualTo("at+jwt");
         assertThat(jwt.getJWTClaimsSet().getClaims()).doesNotContainKey("scope");
@@ -143,7 +144,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
             .andExpect(status().isOk())
             .andReturn()
             .getResponse()
-            .getCookie(SharedTokenCookies.REFRESH);
+            .getCookie(TokenCookies.REFRESH_COOKIE_NAME);
         assertThat(renewed.getValue()).isNotEqualTo(refresh.getValue());
         mvc.perform(
             post(PREFIX + "/refresh")
@@ -161,7 +162,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
             .andExpect(status().isOk())
             .andReturn();
         assertThat(
-            loggedOut.getResponse().getCookie(SharedTokenCookies.ACCESS).getMaxAge()
+            loggedOut.getResponse().getCookie(TokenCookies.ACCESS_COOKIE_NAME).getMaxAge()
         ).isZero();
         assertThat(
             jdbc.queryForObject("SELECT count(*) FROM user_login WHERE id=?", Integer.class, id)
@@ -172,14 +173,14 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
     void newLoginReplacesPreviousBrowserGrant() throws Exception {
         var first = login();
         long id = Long.parseLong(
-            SignedJWT.parse(first.getResponse().getCookie(SharedTokenCookies.ACCESS).getValue())
+            SignedJWT.parse(first.getResponse().getCookie(TokenCookies.ACCESS_COOKIE_NAME).getValue())
                 .getJWTClaimsSet()
                 .getSubject()
         );
-        var second = login(first.getResponse().getCookie(SharedTokenCookies.REFRESH));
+        var second = login(first.getResponse().getCookie(TokenCookies.REFRESH_COOKIE_NAME));
         assertThat(
-            second.getResponse().getCookie(SharedTokenCookies.ACCESS).getValue()
-        ).isNotEqualTo(first.getResponse().getCookie(SharedTokenCookies.ACCESS).getValue());
+            second.getResponse().getCookie(TokenCookies.ACCESS_COOKIE_NAME).getValue()
+        ).isNotEqualTo(first.getResponse().getCookie(TokenCookies.ACCESS_COOKIE_NAME).getValue());
         assertThat(
             jdbc.queryForObject("SELECT count(*) FROM user_login WHERE id=?", Integer.class, id)
         ).isZero();
@@ -193,7 +194,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
                 .content("{\"username\":\"admin\",\"password\":\"wrong\"}")
         )
             .andExpect(status().isUnauthorized())
-            .andExpect(cookie().doesNotExist(SharedTokenCookies.ACCESS));
+            .andExpect(cookie().doesNotExist(TokenCookies.ACCESS_COOKIE_NAME));
         mvc.perform(
             post(PREFIX + "/login")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -202,7 +203,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
                 )
         )
             .andExpect(status().isBadRequest())
-            .andExpect(cookie().doesNotExist(SharedTokenCookies.ACCESS));
+            .andExpect(cookie().doesNotExist(TokenCookies.ACCESS_COOKIE_NAME));
     }
 
     @Test
@@ -223,7 +224,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
             var result = mvc
                 .perform(
                     post(PREFIX + "/login")
-                        .cookie(first.getResponse().getCookie(SharedTokenCookies.REFRESH))
+                        .cookie(first.getResponse().getCookie(TokenCookies.REFRESH_COOKIE_NAME))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + name + "\",\"password\":\"Other123!test\"}")
                 )
@@ -233,7 +234,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
                 )
                 .andReturn();
             var jwt = SignedJWT.parse(
-                result.getResponse().getCookie(SharedTokenCookies.ACCESS).getValue()
+                result.getResponse().getCookie(TokenCookies.ACCESS_COOKIE_NAME).getValue()
             );
             assertThat(
                 jdbc.queryForObject(

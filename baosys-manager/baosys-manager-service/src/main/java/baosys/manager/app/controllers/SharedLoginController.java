@@ -1,12 +1,13 @@
 package baosys.manager.app.controllers;
 
 import baosys.common.api.ApiResponse;
-import baosys.common.security.auth.SharedTokenCookies;
+import baosys.common.security.TokenCookies;
 import baosys.manager.api.module.contract.BrowserAuthApi;
 import baosys.manager.api.module.payloads.BrowserLoginRequest;
 import baosys.manager.api.module.responses.BrowserLoginResponse;
 import baosys.common.web.TraceIds;
 import baosys.manager.app.services.BrowserAuthAppService;
+import baosys.manager.infra.security.SharedLoginProperties;
 import java.time.*;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
@@ -20,9 +21,11 @@ import org.springframework.web.bind.annotation.*;
 public class SharedLoginController implements BrowserAuthApi {
 
     private final BrowserAuthAppService service;
+    private final SharedLoginProperties properties;
 
-    public SharedLoginController(BrowserAuthAppService service) {
+    public SharedLoginController(BrowserAuthAppService service, SharedLoginProperties properties) {
         this.service = service;
+        this.properties = properties;
     }
 
     @Override
@@ -50,11 +53,11 @@ public class SharedLoginController implements BrowserAuthApi {
             .cacheControl(CacheControl.noStore())
             .header(
                 HttpHeaders.SET_COOKIE,
-                cookie(SharedTokenCookies.ACCESS, "", "/", Duration.ZERO),
+                cookie(TokenCookies.ACCESS_COOKIE_NAME, "", "/", Duration.ZERO),
                 cookie(
-                    SharedTokenCookies.REFRESH,
+                    TokenCookies.REFRESH_COOKIE_NAME,
                     "",
-                    SharedTokenCookies.REFRESH_PATH,
+                    properties.refreshCookiePath(),
                     Duration.ZERO
                 )
             )
@@ -72,15 +75,15 @@ public class SharedLoginController implements BrowserAuthApi {
             .header(
                 HttpHeaders.SET_COOKIE,
                 cookie(
-                    SharedTokenCookies.ACCESS,
+                    TokenCookies.ACCESS_COOKIE_NAME,
                     tokens.accessToken(),
                     "/",
                     Duration.between(Instant.now(), tokens.accessExpiry())
                 ),
                 cookie(
-                    SharedTokenCookies.REFRESH,
+                    TokenCookies.REFRESH_COOKIE_NAME,
                     tokens.refreshToken(),
-                    SharedTokenCookies.REFRESH_PATH,
+                    properties.refreshCookiePath(),
                     Duration.between(Instant.now(), tokens.refreshExpiry())
                 )
             );

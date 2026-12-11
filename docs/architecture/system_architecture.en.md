@@ -78,14 +78,14 @@ The root reactor aggregates five shared modules, the Manager aggregator, and Man
 | **Frontend SPA & central auth views** | `/baosys-<slug>/` (Hash routing)<br/>`/baosys-manager/#/login`<br/>`/baosys-manager/#/sign-out` | Nginx strips prefix → subsystem Gateway static hosting | Static assets are public; all subsystems redirect sign-in and sign-out to Manager `#/login` and `#/sign-out` | Yes (via Nginx → Gateway) |
 | **OAuth 2.1 / OIDC endpoints** | `/baosys-manager/oauth2/**` (`authorize`/`token`/`jwks`/`revoke`/`introspect`)<br/>`/baosys-manager/userinfo`<br/>`/baosys-manager/connect/logout` | Nginx preserves path directly to Manager Service (bypasses Gateway) | Managed by Spring Authorization Server; PKCE `S256` is mandatory for authorization code requests; internal verifiers can fetch JWKS over the private network | Optional (expose via Nginx only when serving external OAuth clients) |
 | **OAuth / OIDC discovery** | `/baosys-manager/.well-known/openid-configuration`<br/>`/.well-known/oauth-authorization-server/baosys-manager` | Nginx directly to Manager Service (the latter rewrites to `/baosys-manager/.well-known/oauth-authorization-server`) | Public read-only metadata following OIDC Discovery and RFC 8414 conventions | Optional (same as above) |
-| **Gateway OAuth2 client (optional)** | `/oauth2/authorization/*`<br/>`/login/oauth2/code/*`<br/>`/logout` | Subsystem Gateway (only when `baosys.browser-oauth2.enabled=true`) | Mutually exclusive with the default shared-cookie mode; disabled by default on Manager Web | Only for gateways enabling this mode |
+| **Gateway OAuth2 client (optional)** | `/oauth2/authorization/*`<br/>`/login/oauth2/code/*`<br/>`/logout` | Subsystem Gateway (only when `baosys.security.gateway.browser-oauth2-enabled=true`) | Mutually exclusive with the default shared-cookie mode; disabled by default on Manager Web | Only for gateways enabling this mode |
 | **Service framework paths** | `/login`, `/logout`, `/error` | Manager Service (under context path) | Intercepted by `AuthorizationServerConfiguration`'s `loginChain`; redirects to the shared Vue login page instead of rendering Spring's default login form | No |
 | **Health probes & Actuator** | `/actuator/health/**`, `/actuator/info`<br/>`/actuator/metrics`, `/actuator/gateway` (gateway read-only) | Local on each Gateway and Service | Shared baselines permit only `/actuator/health/**` and `/actuator/info` (`health.show-details=never`); all other `/actuator/**` endpoints require authentication | **No (internal / probes only)** |
 | **API docs** | `/swagger-ui/**`, `/v3/api-docs/**` | Manager Service (under context path) | Permitted in Manager Service's override section for local/internal debugging | **No (internal / dev only)** |
 
 ### 4.3 Fallback exclusions and configuration rules
 
-- **SPA fallback exclusions**: `SpaWebConfiguration` always excludes `api`, `actuator`, `assets`, `oauth2`, `login/oauth2`, `logout`, and `csrf` from falling back to `index.html`; the shared gateway baseline (`baosys/gateway.yml`) also sets `common.spa.fallback.excluded-prefixes: [baosys-]` so one gateway does not swallow another subsystem's paths.
+- **SPA fallback exclusions**: `SpaWebAutoConfiguration` always excludes `api`, `actuator`, `assets`, `oauth2`, `login/oauth2`, `logout`, and `csrf` from falling back to `index.html`; the shared gateway baseline (`baosys/gateway.yml`) also sets `baosys.spa.fallback.excluded-prefixes: [baosys-]` so one gateway does not swallow another subsystem's paths.
 - **Full-list override semantics**: Spring Boot replaces list properties rather than appending. Any application overriding `permit-all-paths` must explicitly keep `/actuator/health/**` and `/actuator/info`.
 - See [nginx-path-routing.conf](../nginx-path-routing.conf) and [Setup and deployment](../development.en.md#path-based-deployment-and-subsystem-integration) for reverse-proxy routing templates, and [Subsystem Integration Guide](../subsystem-integration-guide.md) for naming constraints when adding new subsystems.
 
@@ -136,7 +136,7 @@ The system and permission catalog comes from the root [baosys-systems.yml](../..
 | Capability | Implementation |
 |---|---|
 | Response wrappers and pagination | common-api |
-| Business exceptions and Trace ID | Manager `GlobalExceptionHandler` and `TraceIdFilter` |
+| Business exceptions and Trace ID | Manager `GlobalExceptionHandler` and `ServletTraceFilter` |
 | Log formatting | Executable modules' `logback-spring.xml` |
 | Health checks | Spring Boot Actuator |
 | Database migrations | Manager Flyway |

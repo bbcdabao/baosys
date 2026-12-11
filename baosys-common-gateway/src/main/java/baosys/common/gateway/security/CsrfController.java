@@ -1,6 +1,5 @@
 package baosys.common.gateway.security;
 
-import baosys.common.gateway.security.config.GatewaySecurityProperties;
 import java.util.Map;
 import org.springframework.security.web.server.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,7 +9,6 @@ import reactor.core.publisher.Mono;
 
 /**
  * Materializes Spring's deferred, BREACH-masked token for the same-origin SPA.
- * CsrfController
  */
 @RestController
 public class CsrfController {

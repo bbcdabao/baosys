@@ -178,7 +178,7 @@ UserResponse.status 表示是否存在未过期登录记录，enabled 表示账�
 | 资源接口安全与目录 | ResourceApiSecurityTest、SystemCatalogTest、SystemCatalogIntegrationTest |
 | 密钥和登录配置 | SigningKeysConfigurationTest、SharedLoginPropertiesTest |
 | 初始化、清理、生命周期 | ManagerInitializationIntegrationTest、UserLoginCleanupFunctionIntegrationTest、AccountLifecycleIntegrationTest |
-| 网关和公共安全 | GatewaySecurityIntegrationTest、JwtVerificationTest、JwtPermissionConverterTest、JwksContractTest |
+| 网关和公共安全 | GatewaySecurityIntegrationTest、JwtTokenValidatorsTest、JwtAuthenticationConvertersTest、JwksContractTest |
 
 AccountLifecycleIntegrationTest 覆盖 V1 初始化与删除后审计保留、并发刷新仅一次成功、禁用与刷新竞争后的授权撤销。数据库测试继承 PostgreSqlIntegrationTest，容器镜像为 postgres:17-alpine，并由 Flyway 初始化。
 

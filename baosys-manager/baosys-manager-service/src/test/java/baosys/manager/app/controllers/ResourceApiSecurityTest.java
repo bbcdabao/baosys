@@ -1,12 +1,12 @@
 package baosys.manager.app.controllers;
 
-import baosys.common.security.jwt.JwtConstants;
+import baosys.common.security.token.JwtConstants;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import baosys.common.resource.security.config.ResourceSecurityProperties;
-import baosys.common.security.jwt.JwtPermissionConverter;
-import baosys.common.resource.security.ResourceServerSecurityConfig;
+import baosys.common.resource.security.ResourceSecurityProperties;
+import baosys.common.security.token.JwtAuthenticationConverters;
+import baosys.common.resource.security.ResourceServerSecurityConfiguration;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,7 +42,7 @@ class ResourceApiSecurityTest {
     @BeforeEach
     void setup() {
         mvc = MockMvcBuilders.webAppContextSetup(context)
-            .addFilters(new baosys.common.resource.web.TraceIdFilter())
+            .addFilters(new baosys.common.resource.web.ServletTraceFilter())
             .apply(
                 org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()
             )
@@ -103,12 +103,12 @@ class ResourceApiSecurityTest {
     @EnableWebSecurity
     @EnableMethodSecurity
     @EnableConfigurationProperties(ResourceSecurityProperties.class)
-    @Import({ ResourceServerSecurityConfig.class, Endpoints.class })
+    @Import({ ResourceServerSecurityConfiguration.class, Endpoints.class })
     static class Config {
 
         @Bean
         JwtAuthenticationConverter converter() {
-            return JwtPermissionConverter.create();
+            return JwtAuthenticationConverters.create();
         }
 
         @Bean

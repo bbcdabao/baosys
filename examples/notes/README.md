@@ -7,8 +7,8 @@
 | 目录 | 职责 |
 | --- | --- |
 | `notes-api/` | 业务接口契约与 DTO，仅依赖 `baosys-common-api` |
-| `notes-service/` | Servlet 资源服务（`@EnableUltraViresCheck`），独立 PostgreSQL schema `notes` 与表 `demo_note`，按稳定 `JwtAccountId.require(jwt)` 隔离归属，声明 `DEMO:note:list` / `DEMO:note:create` 与业务错误 `NOTE_409_001` |
-| `notes-web/` | WebFlux 网关与 SPA 托管（`@EnableAuthenticationCheck`），入口规则要求 `DEMO` 权限，使用独立 CSRF 端点 `/api/baosys-notes/csrf` 与独立 Cookie `BAOSYS-NOTES-XSRF-TOKEN` |
+| `notes-service/` | Servlet 资源服务（`@EnableResourceSecurity`），独立 PostgreSQL schema `notes` 与表 `demo_note`，按稳定 `JwtAccountId.require(jwt)` 隔离归属，声明 `DEMO:note:list` / `DEMO:note:create` 与业务错误 `NOTE_409_001` |
+| `notes-web/` | WebFlux 网关与 SPA 托管（`@EnableGatewaySecurity`），入口规则要求 `DEMO` 权限，使用独立 CSRF 端点 `/api/baosys-notes/csrf` 与独立 Cookie `BAOSYS-NOTES-XSRF-TOKEN` |
 | `notes-ui/` | Vue 3 + TypeScript SPA，复用 `@baosys/common-ui`（布局、请求/错误契约、跨标签认证协调、已授权系统页）；业务写请求使用 `/api/baosys-notes/csrf`，刷新令牌使用 `authCsrfPath: '/api/baosys-manager/csrf'` |
 
 ## 构建与隔离约定

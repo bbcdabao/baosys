@@ -1,6 +1,6 @@
 package baosys.manager.infra.database;
 
-import baosys.common.security.jwt.JwtConstants;
+import baosys.common.security.token.JwtConstants;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

@@ -78,14 +78,14 @@ flowchart TD
 | **前端 SPA 与统一登录/登出** | `/baosys-<slug>/`（Hash 路由）<br/>`/baosys-manager/#/login`<br/>`/baosys-manager/#/sign-out` | Nginx 剥离前缀 → 对应子系统 Gateway 静态托管 | 静态资源公开；所有子系统登录与退出统一跳转 Manager 的 `#/login` 与 `#/sign-out` | 是（经 Nginx → Gateway） |
 | **OAuth 2.1 / OIDC 协议端点** | `/baosys-manager/oauth2/**`（`authorize`/`token`/`jwks`/`revoke`/`introspect`）<br/>`/baosys-manager/userinfo`<br/>`/baosys-manager/connect/logout` | Nginx 保留路径直转 Manager Service（不经 Gateway） | 由 Spring Authorization Server 托管，授权码强制 PKCE `S256`；内部服务验签 JWKS 可直连内网 Service | 按需（仅接入外部 OAuth 客户端时经 Nginx 暴露） |
 | **OAuth / OIDC 发现端点** | `/baosys-manager/.well-known/openid-configuration`<br/>`/.well-known/oauth-authorization-server/baosys-manager` | Nginx 直转 Manager Service（后者映射至 `/baosys-manager/.well-known/oauth-authorization-server`） | 公开只读元数据；遵循 OIDC Discovery 与 RFC 8414 路径约定 | 按需（同上） |
-| **网关 OAuth2 客户端（可选）** | `/oauth2/authorization/*`<br/>`/login/oauth2/code/*`<br/>`/logout` | 业务子系统 Gateway（仅 `baosys.browser-oauth2.enabled=true` 时启用） | 与默认共享 Cookie 模式严格互斥；Manager Web 默认关闭 | 仅启用该模式的外部网关 |
+| **网关 OAuth2 客户端（可选）** | `/oauth2/authorization/*`<br/>`/login/oauth2/code/*`<br/>`/logout` | 业务子系统 Gateway（仅 `baosys.security.gateway.browser-oauth2-enabled=true` 时启用） | 与默认共享 Cookie 模式严格互斥；Manager Web 默认关闭 | 仅启用该模式的外部网关 |
 | **Service 框架保留路径** | `/login`、`/logout`、`/error` | Manager Service（基于 `context-path`） | 由 `AuthorizationServerConfiguration` 的 `loginChain` 拦截，不生成默认表单，统一跳转共用 Vue 登录页 | 否 |
 | **健康探针与运维端点** | `/actuator/health/**`、`/actuator/info`<br/>`/actuator/metrics`、`/actuator/gateway`（仅网关只读） | 各 Gateway 与 Service 本地 | 基线默认仅放行 `/actuator/health/**` 与 `/actuator/info`（`health.show-details=never`）；其余 `/actuator/**` 一律要求有效认证 | **否（仅内网 / 探针）** |
 | **API 文档** | `/swagger-ui/**`、`/v3/api-docs/**` | Manager Service（基于 `context-path`） | Manager Service 覆盖段中放行，仅用于开发与内网调试 | **否（仅内网 / 开发）** |
 
 ### 4.3 保留前缀与配置约束
 
-- **SPA 回退排除清单**：`SpaWebConfiguration` 内置排除 `api`、`actuator`、`assets`、`oauth2`、`login/oauth2`、`logout`、`csrf`，不将其回退到 `index.html`；网关基线（`baosys/gateway.yml`）同时配置 `common.spa.fallback.excluded-prefixes: [baosys-]`，避免误吞其他子系统路径。
+- **SPA 回退排除清单**：`SpaWebAutoConfiguration` 内置排除 `api`、`actuator`、`assets`、`oauth2`、`login/oauth2`、`logout`、`csrf`，不将其回退到 `index.html`；网关基线（`baosys/gateway.yml`）同时配置 `baosys.spa.fallback.excluded-prefixes: [baosys-]`，避免误吞其他子系统路径。
 - **公开路径列表整表覆盖**：Spring Boot 对列表属性采用整表替换而非追加，应用覆写 `permit-all-paths` 时必须显式保留 `/actuator/health/**` 与 `/actuator/info`。
 - 完整 Nginx 路由模板见 [nginx-path-routing.conf](../nginx-path-routing.conf) 与 [启动与部署](../development.md#按路径部署与子系统接入)；新增子系统的命名与路径约束见 [新子系统接入规范](../subsystem-integration-guide.md#2-接入前必须确定的命名与元参数)。
 
@@ -136,7 +136,7 @@ Flyway 另维护 `flyway_schema_history_manager`。V1 同时创建空闲清理�
 | 能力 | 实现位置 |
 |---|---|
 | 响应包装与分页 | common-api |
-| 业务异常与 Trace ID | Manager `GlobalExceptionHandler`、`TraceIdFilter` |
+| 业务异常与 Trace ID | Manager `GlobalExceptionHandler`、`ServletTraceFilter` |
 | 日志格式 | 可启动模块的 `logback-spring.xml` |
 | 健康检查 | Spring Boot Actuator |
 | 数据迁移 | Manager Flyway |

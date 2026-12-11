@@ -46,7 +46,7 @@ API 的账户和当前用户响应只提供 `permissions`，不额外返回 `sys
 
 ## 3. 网关与资源服务
 
-`JwtPermissionConverter` 仅把 JWT 的 `permissions` 原样映射成无前缀 authority，不再合并 `scope` 或 `SCOPE_` 权限。内部共享登录和外部 OAuth2 业务 Access Token 均使用这一契约。
+`JwtAuthenticationConverters` 仅把 JWT 的 `permissions` 原样映射成无前缀 authority，不再合并 `scope` 或 `SCOPE_` 权限。内部共享登录和外部 OAuth2 业务 Access Token 均使用这一契约。
 
 默认网关配置：
 
@@ -78,5 +78,5 @@ baosys:
 实现依据：
 
 - [SystemCatalog](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/config/SystemCatalog.java)
-- [JwtPermissionConverter](../../../baosys-common-security-core/src/main/java/baosys/common/security/jwt/JwtPermissionConverter.java)
+- [JwtAuthenticationConverters](../../../baosys-common-security-core/src/main/java/baosys/common/security/token/JwtAuthenticationConverters.java)
 - [UserAppServiceImpl](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/services/impl/UserAppServiceImpl.java)

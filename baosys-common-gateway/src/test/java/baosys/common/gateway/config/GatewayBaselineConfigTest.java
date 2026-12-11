@@ -2,7 +2,7 @@ package baosys.common.gateway.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import baosys.common.gateway.security.config.GatewaySecurityProperties;
+import baosys.common.gateway.security.GatewaySecurityProperties;
 import baosys.common.gateway.web.SpaProperties;
 import ch.qos.logback.classic.Logger;
 import java.nio.file.Files;
@@ -39,7 +39,6 @@ class GatewayBaselineConfigTest {
                 gateway:
                   csrf-path: /api/baosys-demo/csrf
                   csrf-cookie-name: BAOSYS-DEMO-XSRF-TOKEN
-            common:
               spa:
                 base-path: /baosys-demo
             """

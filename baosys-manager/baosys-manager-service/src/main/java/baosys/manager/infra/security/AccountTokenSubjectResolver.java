@@ -1,6 +1,6 @@
 package baosys.manager.infra.security;
 
-import baosys.common.security.jwt.TokenIssuer.AccessTokenSubject;
+import baosys.common.security.token.TokenIssuer.AccessTokenSubject;
 import baosys.manager.app.config.SystemCatalog;
 import baosys.manager.infra.database.converter.PermissionPersistenceConverter;
 import baosys.manager.infra.database.mapper.UserInfoMapper;

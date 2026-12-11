@@ -3,7 +3,7 @@ package baosys.manager.app.services.impl;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import baosys.common.security.jwt.TokenIssuer;
+import baosys.common.security.token.TokenIssuer;
 import baosys.manager.infra.database.mapper.UserInfoMapper;
 import baosys.manager.infra.security.*;
 import java.time.Clock;

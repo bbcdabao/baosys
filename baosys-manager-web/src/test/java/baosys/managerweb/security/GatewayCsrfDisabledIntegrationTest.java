@@ -2,7 +2,7 @@ package baosys.managerweb.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import baosys.common.gateway.security.config.GatewaySecurityProperties;
+import baosys.common.gateway.security.GatewaySecurityProperties;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;

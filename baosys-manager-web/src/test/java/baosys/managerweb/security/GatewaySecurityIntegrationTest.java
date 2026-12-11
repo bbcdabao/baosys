@@ -1,6 +1,6 @@
 package baosys.managerweb.security;
 
-import baosys.common.security.jwt.JwtConstants;
+import baosys.common.security.token.JwtConstants;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
@@ -27,7 +27,7 @@ import reactor.netty.http.server.HttpServer;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = { "baosys.browser-oauth2.enabled=true", "baosys.security.gateway.csrf-enabled=true" }
+    properties = { "baosys.security.gateway.browser-oauth2-enabled=true", "baosys.security.gateway.csrf-enabled=true" }
 )
 @AutoConfigureWebTestClient
 @Import(GatewaySecurityIntegrationTest.JwtTestConfiguration.class)

@@ -5,9 +5,9 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import baosys.common.security.jwt.JwtConstants;
-import baosys.common.security.jwt.TokenIssuer;
-import baosys.common.security.auth.SharedTokenCookies;
+import baosys.common.security.TokenCookies;
+import baosys.common.security.token.JwtConstants;
+import baosys.common.security.token.TokenIssuer;
 import baosys.manager.PostgreSqlIntegrationTest;
 import baosys.manager.OAuth2TestClient;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,7 +41,7 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
             .content("{\"username\":\"admin\",\"password\":\"Admin123!test\"}"))
             .andExpect(status().isOk()).andReturn().getResponse();
         assertThat(response.getCookie("SESSION")).isNull();
-        return response.getCookie(SharedTokenCookies.ACCESS).getValue();
+        return response.getCookie(TokenCookies.ACCESS_COOKIE_NAME).getValue();
     }
 
     private MockHttpServletRequestBuilder authorize() throws Exception {
@@ -125,7 +125,7 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
     @Test
     void directCookieAlsoWorksButCannotOverrideInvalidExplicitBearer() throws Exception {
         var token = internalLogin();
-        var cookie = new jakarta.servlet.http.Cookie(SharedTokenCookies.ACCESS, token);
+        var cookie = new jakarta.servlet.http.Cookie(TokenCookies.ACCESS_COOKIE_NAME, token);
         mvc.perform(authorize().cookie(cookie)).andExpect(status().is3xxRedirection())
             .andExpect(header().string("Location", org.hamcrest.Matchers.startsWith(CALLBACK + "?code=")));
         mvc.perform(authorize().cookie(cookie).header("Authorization", "Bearer invalid").accept(MediaType.APPLICATION_JSON))
@@ -142,7 +142,7 @@ class SharedLoginAuthorizationIntegrationTest extends PostgreSqlIntegrationTest 
             Long.parseLong(SignedJWT.parse(staleToken).getJWTClaimsSet().getSubject()));
         String state = "state+with & reserved/字符";
         var response = mvc.perform(authorize().queryParam("state", state).queryParam("nonce", "nonce-value")
-            .cookie(new jakarta.servlet.http.Cookie(SharedTokenCookies.ACCESS, staleToken)))
+            .cookie(new jakarta.servlet.http.Cookie(TokenCookies.ACCESS_COOKIE_NAME, staleToken)))
             .andExpect(status().is3xxRedirection()).andReturn().getResponse();
         var location = response.getRedirectedUrl();
         assertThat(location).startsWith("http://localhost:8080/baosys-manager/#/login?redirect_url=");

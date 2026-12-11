@@ -1,3 +1,3 @@
 baosys.common.gateway.autoconfigure.ReactiveTraceAutoConfiguration
 baosys.common.gateway.autoconfigure.ReactiveApiAutoConfiguration
-baosys.common.gateway.web.SpaWebConfiguration
+baosys.common.gateway.autoconfigure.SpaWebAutoConfiguration

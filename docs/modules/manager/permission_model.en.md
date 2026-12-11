@@ -46,7 +46,7 @@ Read behavior differs by context:
 
 ## 3. Gateway and resource services
 
-`JwtPermissionConverter` maps JWT `permissions` directly to authorities without adding prefixes or merging `scope`/`SCOPE_` permissions. Internal shared login and external OAuth2 business Access Tokens use the same contract.
+`JwtAuthenticationConverters` maps JWT `permissions` directly to authorities without adding prefixes or merging `scope`/`SCOPE_` permissions. Internal shared login and external OAuth2 business Access Tokens use the same contract.
 
 Default gateway configuration:
 
@@ -78,5 +78,5 @@ Default administrator initialization runs only with `DEFAULT_ADMIN_ENABLED=true`
 Implementation references:
 
 - [SystemCatalog](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/config/SystemCatalog.java)
-- [JwtPermissionConverter](../../../baosys-common-security-core/src/main/java/baosys/common/security/jwt/JwtPermissionConverter.java)
+- [JwtAuthenticationConverters](../../../baosys-common-security-core/src/main/java/baosys/common/security/token/JwtAuthenticationConverters.java)
 - [UserAppServiceImpl](../../../baosys-manager/baosys-manager-service/src/main/java/baosys/manager/app/services/impl/UserAppServiceImpl.java)

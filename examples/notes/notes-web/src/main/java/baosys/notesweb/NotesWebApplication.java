@@ -1,11 +1,11 @@
 package baosys.notesweb;
 
-import baosys.common.gateway.security.annotation.EnableAuthenticationCheck;
+import baosys.common.gateway.security.EnableGatewaySecurity;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-@EnableAuthenticationCheck
+@EnableGatewaySecurity
 public class NotesWebApplication {
 
     public static void main(String[] args) {

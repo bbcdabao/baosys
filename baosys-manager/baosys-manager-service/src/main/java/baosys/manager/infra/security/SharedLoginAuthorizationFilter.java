@@ -1,6 +1,6 @@
 package baosys.manager.infra.security;
 
-import baosys.common.security.auth.SharedTokenCookies;
+import baosys.common.security.TokenCookies;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
@@ -34,7 +34,7 @@ public final class SharedLoginAuthorizationFilter extends BearerTokenAuthenticat
             if (!settings.getAuthorizationEndpoint().equals(path)) return null;
             // 显式请求头优先，无效时由框架拒绝，不能回退到 Cookie。
             if (request.getHeader("Authorization") != null) return bearer.resolve(request);
-            var cookie = WebUtils.getCookie(request, SharedTokenCookies.ACCESS);
+            var cookie = WebUtils.getCookie(request, TokenCookies.ACCESS_COOKIE_NAME);
             return cookie != null && StringUtils.hasText(cookie.getValue()) ? cookie.getValue() : null;
         });
         // 不另存 Session，后续授权请求仍需检查原内部登录是否有效。

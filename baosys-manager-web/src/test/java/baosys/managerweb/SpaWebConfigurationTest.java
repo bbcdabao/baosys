@@ -1,7 +1,7 @@
 package baosys.managerweb;
 
 import org.junit.jupiter.api.Test;
-import baosys.common.gateway.web.SpaWebConfiguration;
+import baosys.common.gateway.autoconfigure.SpaWebAutoConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
@@ -26,7 +26,7 @@ class SpaWebConfigurationTest {
     @org.junit.jupiter.api.BeforeEach
     void resourceDiagnostics() {
         System.out.println(
-            "SPA_CONFIG=" + diagnosticContext.getBeansOfType(SpaWebConfiguration.class)
+            "SPA_CONFIG=" + diagnosticContext.getBeansOfType(SpaWebAutoConfiguration.class)
         );
         for (String path : java.util.List.of(
             "static/",

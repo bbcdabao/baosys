@@ -6,15 +6,15 @@ Web 适配按应用角色归属：
 
 | 模块 | 实现 |
 |---|---|
-| baosys-common-gateway | ReactiveApiExceptionHandler/Responses/SecurityHandler、TraceWebFilter、Reactive 自动配置、SpaWebConfiguration/Properties，以及网关安全 |
-| baosys-common-resource | ApiExceptionHandler、ServletApiSecurityHandler、TraceIdFilter、TraceAutoConfiguration、MvcAsyncAutoConfiguration，以及 MVC 资源服务安全 |
+| baosys-common-gateway | ReactiveApiExceptionHandler/Responses/SecurityHandler、ReactiveTraceFilter、Reactive 自动配置、SpaWebAutoConfiguration/Properties，以及网关安全 |
+| baosys-common-resource | AbstractServletApiExceptionHandler、ServletApiSecurityHandler、ServletTraceFilter、ServletTraceAutoConfiguration、MvcAsyncAutoConfiguration，以及 MVC 资源服务安全 |
 
 两者依赖基础 common 和 security-core，互不依赖。common-api、security-core 保持独立。
 以下记录跨模块共享的行为契约；Java 包名和配置属性保持兼容，业务 Advice 仅处理业务专有异常。
 
 ## 异常协议
 
-`ApiErrors` 定义通用错误码，`ApiExceptionHandler` 是 Servlet Advice 基类。
+`ApiErrors` 定义通用错误码，`AbstractServletApiExceptionHandler` 是 Servlet Advice 基类。
 保留 HTTP 状态和 Allow 等框架响应头，统一返回 code/message/data/traceId/timestamp。
 业务模块继承基类并添加业务异常处理，不重复定义兜底处理器。
 
@@ -44,16 +44,16 @@ SSE 等响应提交后只记录错误，不尝试追加 JSON。
 
 ## 请求追踪
 
-- Servlet：TraceIdFilter 在安全链之前执行，使用请求属性在异步/错误分派间保持 ID，并恢复原 MDC。
-- WebFlux：TraceWebFilter 在安全链之前执行，将同一 X-Trace-Id 写入下游请求和响应；
+- Servlet：ServletTraceFilter 在安全链之前执行，使用请求属性在异步/错误分派间保持 ID，并恢复原 MDC。
+- WebFlux：ReactiveTraceFilter 在安全链之前执行，将同一 X-Trace-Id 写入下游请求和响应；
   Reactor Context 通过 Micrometer accessor 和 Reactor 自动传播与 MDC 对接。
 - 输入 ID 限制为 1～128 个 ASCII 字母、数字、点、下划线或连字符；缺失或非法时生成 32 位 UUID。
 - ID 仅用于日志关联，不是可信身份。无上下文的 TraceIds.current() 返回新 ID，但不写入 MDC。
 - ManagedExecutor、ManagedSchedulers 和 MVC Callable 在提交时捕获 MDC，执行结束（包括异常）后恢复工作线程上下文。
   普通手工创建的线程、外部库线程和任意自建线程池不会自动获得请求上下文。
-- TraceAutoConfiguration / ReactiveTraceAutoConfiguration 按 Web 类型注册，可通过同类型 Bean 覆盖过滤器。
+- ServletTraceAutoConfiguration / ReactiveTraceAutoConfiguration 按 Web 类型注册，可通过同类型 Bean 覆盖过滤器。
 
-MVC 异步执行器使用 common.mvc.async-executor.*，默认 core-pool-size=8、max-pool-size=32、
+MVC 异步执行器使用 baosys.mvc.async-executor.*，默认 core-pool-size=8、max-pool-size=32、
 queue-capacity=256、keep-alive-seconds=30、shutdown-timeout-seconds=20。
 请求超时仍使用 spring.mvc.async.request-timeout。可提供名为 mvcAsyncExecutor 的 Executor Bean 覆盖默认执行器。
 
@@ -72,7 +72,7 @@ ManagedBackgroundTask 将阻塞后台服务的启动和停止回调接入 Spring
 
 ## 密码编码
 
-设置 `common.password.enabled=true` 后注册唯一的 Spring `PasswordEncoder`，`common.password.strength` 为 BCrypt cost（4～31，默认 10）。
+设置 `baosys.password.enabled=true` 后注册唯一的 Spring `PasswordEncoder`，`baosys.password.strength` 为 BCrypt cost（4～31，默认 10）。
 新密码以 `{bcrypt}` 前缀写入；校验兼容历史无前缀 BCrypt 摘要及 Spring 标准前缀（如 `{noop}`）。
 账户密码写入、登录校验和 OAuth2 客户端密钥共用同一个 Bean；应用提供自己的 `PasswordEncoder` 时自动退让。
 

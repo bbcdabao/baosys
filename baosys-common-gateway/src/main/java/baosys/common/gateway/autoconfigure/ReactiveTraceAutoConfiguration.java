@@ -1,7 +1,7 @@
 package baosys.common.gateway.autoconfigure;
 
 import baosys.common.web.TraceIds;
-import baosys.common.gateway.web.TraceWebFilter;
+import baosys.common.gateway.web.ReactiveTraceFilter;
 import io.micrometer.context.ContextRegistry;
 import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -29,7 +29,7 @@ public class ReactiveTraceAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    TraceWebFilter traceWebFilter() {
-        return new TraceWebFilter();
+    ReactiveTraceFilter reactiveTraceFilter() {
+        return new ReactiveTraceFilter();
     }
 }

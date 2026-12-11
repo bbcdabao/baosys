@@ -2,8 +2,7 @@ package baosys.common.gateway.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import baosys.common.gateway.security.annotation.EnableAuthenticationCheck;
-import baosys.common.security.jwt.JwtConstants;
+import baosys.common.security.token.JwtConstants;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -169,7 +168,7 @@ class GatewaySecurityConfigTest {
     }
 
     @Configuration(proxyBeanMethods = false)
-    @EnableAuthenticationCheck
+    @EnableGatewaySecurity
     static class GatewayApp {
 
         @Bean

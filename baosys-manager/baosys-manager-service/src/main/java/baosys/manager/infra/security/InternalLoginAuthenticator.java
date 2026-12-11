@@ -1,5 +1,5 @@
 package baosys.manager.infra.security;
-import baosys.common.security.jwt.JwtConstants;
+import baosys.common.security.token.JwtConstants;
 import baosys.manager.infra.database.mapper.UserLoginMapper;
 import java.time.Instant;
 import java.util.List;

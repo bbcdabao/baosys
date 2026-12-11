@@ -63,7 +63,7 @@ Fixed gateway names:
 
 Web keeps `server.forward-headers-strategy=none`, uses Gateway's trusted-proxy parser for inbound addresses, and passes Nginx's sanitized headers to Service. Do not inject the generic `SERVER_FORWARD_HEADERS_STRATEGY=framework` into both applications; shared startup scripts can use the Service-specific variable above. See [Public proxy configuration](development.en.md#runtime-configuration-and-forwarding).
 
-Gateways built on `baosys-common-gateway` keep browser OAuth2 login disabled by default (`baosys.browser-oauth2.enabled=false`) and use shared-cookie authentication. Setting it to `true` switches that gateway to OAuth 2.1 authorization code mode (enforcing PKCE `S256`) and disables fallback reading of the shared `BAOSYS_ACCESS_TOKEN` cookie.
+Gateways built on `baosys-common-gateway` keep browser OAuth2 login disabled by default (`baosys.security.gateway.browser-oauth2-enabled=false`) and use shared-cookie authentication. Setting it to `true` switches that gateway to OAuth 2.1 authorization code mode (enforcing PKCE `S256`) and disables fallback reading of the shared `BAOSYS_ACCESS_TOKEN` cookie.
 
 For production HTTPS, configure CSRF, TLS, cookies, and external origins consistently. The current cookie implementation has no environment-variable-controlled `Secure` attribute.
 

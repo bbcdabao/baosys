@@ -16,8 +16,8 @@ class PasswordAutoConfigurationTest {
         );
 
     private final ApplicationContextRunner enabled = runner.withPropertyValues(
-        "common.password.enabled=true",
-        "common.password.strength=4"
+        "baosys.password.enabled=true",
+        "baosys.password.strength=4"
     );
 
     @Test
@@ -53,7 +53,7 @@ class PasswordAutoConfigurationTest {
     void rejectsStrengthOutsideBcryptRange() {
         for (String strength : new String[] {"3", "32"}) {
             runner
-                .withPropertyValues("common.password.enabled=true", "common.password.strength=" + strength)
+                .withPropertyValues("baosys.password.enabled=true", "baosys.password.strength=" + strength)
                 .run(context -> assertThat(context)
                     .hasFailed()
                     .getFailure()

@@ -26,7 +26,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @ConditionalOnClass(WebMvcConfigurer.class)
 public class MvcAsyncAutoConfiguration {
     @Bean
-    @ConfigurationProperties("common.mvc.async-executor")
+    @ConfigurationProperties("baosys.mvc.async-executor")
     ExecutorProperties mvcAsyncExecutorProperties() {
         var properties = new ExecutorProperties();
         properties.setCorePoolSize(8);

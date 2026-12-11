@@ -7,10 +7,10 @@
 
 ## SPA 托管
 
-Manager Web使用公共 `SpaWebConfiguration`，配置如下：
+Manager Web使用公共 `SpaWebAutoConfiguration`，配置如下：
 
 ```yaml
-common:
+baosys:
   spa:
     enabled: true
     base-path: /baosys-manager
@@ -24,7 +24,7 @@ common:
 组件默认不启用；前缀必须是非根绝对路径，不带尾斜杠。
 资源位置支持 `classpath:/` 和 `file:/`，目录末尾自动补 `/`，入口是该目录的 `index.html`。
 同时支持带前缀访问和反向代理剥离前缀后的根路径访问。无尾斜杠的入口以 308 跳转并保留原始查询参数。
-`common.spa.fallback.enabled` 默认 `false`（纯 Hash 模式，不回退未命中路径）；开启后，GET/HEAD 且接受 HTML 且无文件扩展名的客户端路由会回退到入口，内置排除 `api`、`actuator`、`assets`、`oauth2`、`login/oauth2`、`logout`、`csrf`，并可通过 `fallback.excluded-paths`（按路径段追加）与 `fallback.excluded-prefixes`（按前缀追加）扩展排除规则。
+`baosys.spa.fallback.enabled` 默认 `false`（纯 Hash 模式，不回退未命中路径）；开启后，GET/HEAD 且接受 HTML 且无文件扩展名的客户端路由会回退到入口，内置排除 `api`、`actuator`、`assets`、`oauth2`、`login/oauth2`、`logout`、`csrf`，并可通过 `fallback.excluded-paths`（按路径段追加）与 `fallback.excluded-prefixes`（按前缀追加）扩展排除规则。
 修改托管前缀时，仍需同步 Vite base、Router base、反向代理和登录回跳地址。
 
 ## 日志
@@ -51,7 +51,7 @@ public ApiResponse<Void> create(@AuthenticationPrincipal Jwt jwt, @Valid @Reques
 
 完整的[可执行归属示例](../baosys-manager/baosys-manager-service/src/test/java/baosys/example/AccountOwnedRecordController.java)只操作自己的表，列表查询也以该账户 ID 过滤，不访问 Manager 账户或会话表。[身份集成测试](../baosys-manager/baosys-manager-service/src/test/java/baosys/manager/app/controllers/AccountIdentityIntegrationTest.java)使用真实 PostgreSQL 和签名令牌验证写入、重登后读取、换号隔离及旧令牌刷新。该测试示例不进入生产 JAR；完整的最小第二子系统实现见 [examples/notes/](../examples/notes/README.md)（通过 `-Pexamples` 可选构建）。实际业务仍按需配置操作权限。
 
-缺失或非法 `account_id` 抛出 `InvalidBearerTokenException`，经公共错误处理返回 HTTP 401、`UNAUTHORIZED` 和 `WWW-Authenticate: Bearer ... error="invalid_token"`，challenge 描述要求刷新或重登。绝不把 `sub` 当作账户 ID。`JwtVerification` 不全局强制新增声明，因此 Manager 现有接口继续兼容旧令牌；其 `/users/me`、审计操作和会话管理仍按登录记录解析账户并检查撤销。只依赖离线 JWT 的业务不会因此获得即时撤销能力。
+缺失或非法 `account_id` 抛出 `InvalidBearerTokenException`，经公共错误处理返回 HTTP 401、`UNAUTHORIZED` 和 `WWW-Authenticate: Bearer ... error="invalid_token"`，challenge 描述要求刷新或重登。绝不把 `sub` 当作账户 ID。`JwtTokenValidators` 不全局强制新增声明，因此 Manager 现有接口继续兼容旧令牌；其 `/users/me`、审计操作和会话管理仍按登录记录解析账户并检查撤销。只依赖离线 JWT 的业务不会因此获得即时撤销能力。
 
 升级时先更新签发端，再启用依赖账户声明的业务。已有共享登录或 OAuth 刷新令牌可换取包含 `account_id` 的新 Access JWT；刷新失效时重新登录。自定义签发调用需要为 `TokenIssuer.AccessTokenSubject` 显式传入已验证的账户 ID，没有从 `sub` 推导的兼容构造器。MVC 资源服务统一通过 `common-resource` 的 `JwtAccountId` 读取该声明；OIDC ID Token 的账户 `sub` 语义不变。
 

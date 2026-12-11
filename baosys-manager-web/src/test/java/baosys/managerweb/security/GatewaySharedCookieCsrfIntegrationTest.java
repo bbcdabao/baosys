@@ -2,7 +2,7 @@ package baosys.managerweb.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import baosys.common.security.jwt.JwtConstants;
+import baosys.common.security.token.JwtConstants;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,7 +26,7 @@ import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 
 /**
- * 验证默认内部共享 Cookie 网关模式（baosys.browser-oauth2.enabled=false）在开启 CSRF 时的认证与防护行为。
+ * 验证默认内部共享 Cookie 网关模式（baosys.security.gateway.browser-oauth2-enabled=false）在开启 CSRF 时的认证与防护行为。
  */
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,

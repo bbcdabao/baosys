@@ -5,7 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import baosys.common.resource.security.JwtAccountId;
-import baosys.common.security.jwt.JwtConstants;
+import baosys.common.security.token.JwtConstants;
 import baosys.example.AccountOwnedRecordController;
 import baosys.manager.OAuth2TestClient;
 import baosys.manager.PostgreSqlIntegrationTest;

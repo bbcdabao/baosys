@@ -22,11 +22,11 @@ class MvcAsyncTraceTest {
     void callableUsesManagedExecutorAndKeepsTraceThroughRedispatch() {
         new WebApplicationContextRunner().withUserConfiguration(Mvc.class)
             .withConfiguration(AutoConfigurations.of(MvcAsyncAutoConfiguration.class))
-            .withPropertyValues("common.mvc.async-executor.core-pool-size=1", "common.mvc.async-executor.max-pool-size=1")
+            .withPropertyValues("baosys.mvc.async-executor.core-pool-size=1", "baosys.mvc.async-executor.max-pool-size=1")
             .run(context -> {
                 assertThat(context).hasNotFailed();
                 assertThat(context.getBean("mvcAsyncExecutor", ManagedExecutor.class).getCorePoolSize()).isEqualTo(1);
-                var mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(new TraceIdFilter()).build();
+                var mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(new ServletTraceFilter()).build();
                 var pending = mvc.perform(get("/async").header("X-Trace-Id", "async-trace"))
                     .andExpect(request().asyncStarted()).andReturn();
                 mvc.perform(asyncDispatch(pending)).andExpect(status().isOk()).andExpect(content().string("async-trace"))

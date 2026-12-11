@@ -2,7 +2,7 @@ package baosys.common.resource.security;
 
 import static org.assertj.core.api.Assertions.*;
 
-import baosys.common.security.jwt.JwtConstants;
+import baosys.common.security.token.JwtConstants;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

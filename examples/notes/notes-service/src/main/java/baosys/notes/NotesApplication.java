@@ -1,11 +1,11 @@
 package baosys.notes;
 
-import baosys.common.resource.security.annotation.EnableUltraViresCheck;
+import baosys.common.resource.security.EnableResourceSecurity;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
-@EnableUltraViresCheck
+@EnableResourceSecurity
 public class NotesApplication {
 
     public static void main(String[] args) {

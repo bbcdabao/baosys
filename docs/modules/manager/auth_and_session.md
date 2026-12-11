@@ -32,7 +32,7 @@ Vue 登录页是 Manager Web 的 `/baosys-manager/#/login?redirect_url=...`。�
 
 不设置 Domain，因此 Cookie 在同一主机的不同端口共享，不跨子域共享。Cookie 不设置 Secure 属性。响应使用 Cache-Control: no-store。
 
-网关优先读取显式 Authorization 头，无效的显式头不会回退到 Cookie。默认内部共享登录模式（`baosys.browser-oauth2.enabled=false`）在无 Authorization 头时读取 Access Cookie；当某个网关显式开启 `baosys.browser-oauth2.enabled=true` 时，资源服务器不再回退读取 Access Cookie，浏览器请求完全交由该网关自身的 OAuth2 WebSession 与自动续期处理，两者严格互斥。公开的共享认证端点不依赖旧 Access JWT，避免过期 JWT 阻止刷新。
+网关优先读取显式 Authorization 头，无效的显式头不会回退到 Cookie。默认内部共享登录模式（`baosys.security.gateway.browser-oauth2-enabled=false`）在无 Authorization 头时读取 Access Cookie；当某个网关显式开启 `baosys.security.gateway.browser-oauth2-enabled=true` 时，资源服务器不再回退读取 Access Cookie，浏览器请求完全交由该网关自身的 OAuth2 WebSession 与自动续期处理，两者严格互斥。公开的共享认证端点不依赖旧 Access JWT，避免过期 JWT 阻止刷新。
 
 浏览器写请求先取得 `/api/baosys-manager/csrf` 的 token 并放入指定请求头。网关负责 CSRF 校验；Service 位于网关后的内网，不重复校验请求 Origin。Service 该链本身为无状态且关闭 CSRF。网关仅对受保护 API 中显式 Bearer 请求豁免 CSRF，公开登录/刷新/退出不能据此豁免。
 
@@ -60,7 +60,7 @@ Manager UI 对非认证接口的 401 合并并发刷新，每个请求最多重�
 
 配置驱动的 RegisteredClient 由 Spring Boot 装配，默认客户端支持 authorization_code、refresh_token 和 openid/profile；配置 map key 作为记录 ID，已持久化授权依赖这个 ID。没有数据库 registered-client 表。
 
-网关保留 `BrowserOAuth2Configuration` 作为可选 OAuth 2.1 客户端适配，仅在 `baosys.browser-oauth2.enabled=true` 时启用，并需要配置 Spring OAuth2 客户端注册；启用后通过 `OAuth2AuthorizationRequestCustomizers.withPkce()` 自动附加 PKCE（S256），且网关不再回退读取 `BAOSYS_ACCESS_TOKEN` Cookie（仅保留显式 Bearer 头与 WebSession）。当前 Manager Web 默认未启用该开关，因此内部登录不走网关授权码回调或 WebSession。
+网关保留 `BrowserOAuth2Configuration` 作为可选 OAuth 2.1 客户端适配，仅在 `baosys.security.gateway.browser-oauth2-enabled=true` 时启用，并需要配置 Spring OAuth2 客户端注册；启用后通过 `OAuth2AuthorizationRequestCustomizers.withPkce()` 自动附加 PKCE（S256），且网关不再回退读取 `BAOSYS_ACCESS_TOKEN` Cookie（仅保留显式 Bearer 头与 WebSession）。当前 Manager Web 默认未启用该开关，因此内部登录不走网关授权码回调或 WebSession。
 
 ## 3. JWT 契约
 
@@ -83,7 +83,7 @@ Manager UI 对非认证接口的 401 合并并发刷新，每个请求最多重�
 
 新增业务使用 `JwtAccountId.require(jwt)` 从已验签的 Access JWT 取得账户 ID；缺失或非法声明返回 401，要求刷新或重登，不回退到 sub。公共验签不全局要求该声明，旧令牌仍可访问 Manager 原有接口；已有刷新令牌会获得带声明的新 Access JWT。Manager 原有账户解析、审计和撤销检查继续依赖登录记录。接入示例与升级顺序见[公共基础设施](../../shared-infrastructure.md#稳定账户身份)。
 
-公共 `JwtVerification` 组合 Spring 标准校验器与平台契约校验，检查 issuer、audience、时效、at+jwt 类型、必需声明、非空 kid 和字符串列表 permissions；算法及签名由 decoder 校验。它不逐个查询目录或数据库。
+公共 `JwtTokenValidators` 组合 Spring 标准校验器与平台契约校验，检查 issuer、audience、时效、at+jwt 类型、必需声明、非空 kid 和字符串列表 permissions；算法及签名由 decoder 校验。它不逐个查询目录或数据库。
 
 签名密钥文件必须包含且仅包含一个私有 RSA 签名密钥，可附带旧公钥；所有 key 必须具有唯一非空 kid、至少 2048 位、use=sig、alg=RS256。当前没有权限长度预算或签发后 JWT 字符数上限检查。
 

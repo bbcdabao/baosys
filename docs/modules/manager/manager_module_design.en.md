@@ -178,7 +178,7 @@ Existing tests include these actual classes:
 | Resource API security and catalog | ResourceApiSecurityTest, SystemCatalogTest, SystemCatalogIntegrationTest |
 | Keys and login configuration | SigningKeysConfigurationTest, SharedLoginPropertiesTest |
 | Initialization, cleanup, lifecycle | ManagerInitializationIntegrationTest, UserLoginCleanupFunctionIntegrationTest, AccountLifecycleIntegrationTest |
-| Gateway and shared security | GatewaySecurityIntegrationTest, JwtVerificationTest, JwtPermissionConverterTest, JwksContractTest |
+| Gateway and shared security | GatewaySecurityIntegrationTest, JwtTokenValidatorsTest, JwtAuthenticationConvertersTest, JwksContractTest |
 
 AccountLifecycleIntegrationTest covers V1 initialization, audit retention after deletion, a single successful concurrent refresh, and authorization revocation after a disable/refresh race. Database tests extend PostgreSqlIntegrationTest, use postgres:17-alpine, and initialize with Flyway.
 

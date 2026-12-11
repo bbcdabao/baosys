@@ -20,7 +20,7 @@ class ReactiveTraceTest {
         new ReactiveWebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(ReactiveTraceAutoConfiguration.class))
             .run(context -> {
-                var filter = context.getBean(TraceWebFilter.class);
+                var filter = context.getBean(ReactiveTraceFilter.class);
                 Flux.range(0, 40).flatMap(index -> {
                     String trace = "request-" + index;
                     var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/test")
@@ -40,7 +40,7 @@ class ReactiveTraceTest {
 
     @Test
     void deduplicatesTraceResponseHeaderOnCommit() {
-        var filter = new TraceWebFilter();
+        var filter = new ReactiveTraceFilter();
         var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/test")
             .header(TraceIds.HEADER_NAME, "single-trace"));
         filter.filter(exchange, forwarded -> {
@@ -56,9 +56,9 @@ class ReactiveTraceTest {
     void contextPropagationRemainsActiveWhenCustomTraceFilterIsProvided() {
         new ReactiveWebApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(ReactiveTraceAutoConfiguration.class))
-            .withBean("customTraceWebFilter", TraceWebFilter.class, TraceWebFilter::new)
+            .withBean("customReactiveTraceFilter", ReactiveTraceFilter.class, ReactiveTraceFilter::new)
             .run(context -> {
-                assertThat(context).hasSingleBean(TraceWebFilter.class);
+                assertThat(context).hasSingleBean(ReactiveTraceFilter.class);
                 String observed = Mono.delay(Duration.ofMillis(1))
                     .publishOn(Schedulers.parallel())
                     .map(ignored -> MDC.get(TraceIds.MDC_KEY))

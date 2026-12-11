@@ -1,6 +1,6 @@
 package baosys.common.gateway.security;
 
-import baosys.common.security.jwt.JwtPermissionConverter;
+import baosys.common.security.token.JwtAuthenticationConverters;
 import baosys.common.gateway.web.ReactiveApiResponses;
 import io.netty.channel.ChannelOption;
 import java.time.Duration;
@@ -51,7 +51,7 @@ import reactor.netty.http.client.HttpClient;
 /**
  * 浏览器 OAuth2 授权码登录及 WebSession 令牌续期配置，将访问令牌中的业务权限应用于网关请求。
  *
- * <p>仅在 {@code baosys.browser-oauth2.enabled=true} 时启用，并需要配置 Spring OAuth2 客户端注册。
+ * <p>仅在 {@code baosys.security.gateway.browser-oauth2-enabled=true} 时启用，并需要配置 Spring OAuth2 客户端注册。
  * 当前 manager-web 默认配置未启用此模式；其共享 Cookie 登录通过前端收到 401 后调用
  * {@code /api/baosys-manager/v1/browser-auth/refresh}，由 manager 的 BrowserAuthAppService 刷新，
  * 不经过本类的客户端管理器。</p>
@@ -76,7 +76,7 @@ import reactor.netty.http.client.HttpClient;
  * 不由网关业务路由的 MANAGER_SERVICE_URL 决定；这里既不签发令牌，也不直接操作 manager 数据库。</p>
  */
 @Configuration(proxyBeanMethods = false)
-@ConditionalOnProperty(name = "baosys.browser-oauth2.enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "baosys.security.gateway", name = "browser-oauth2-enabled", havingValue = "true")
 public class BrowserOAuth2Configuration {
 
     private static final Logger log = LoggerFactory.getLogger(BrowserOAuth2Configuration.class);
@@ -93,7 +93,7 @@ public class BrowserOAuth2Configuration {
      */
     private final ReactiveJwtDecoder decoder;
     private final ObjectMapper mapper;
-    private final JwtAuthenticationConverter jwtConverter = JwtPermissionConverter.create();
+    private final JwtAuthenticationConverter jwtConverter = JwtAuthenticationConverters.create();
     private final WebClient revocationClient;
 
     /**
@@ -149,9 +149,9 @@ public class BrowserOAuth2Configuration {
      * 浏览器 OAuth2 会话模式的配置接入入口：将登录、按需续期和注销处理接入网关安全过滤链。
      *
      * <p><strong>调用方与调用时机：</strong>Spring 创建网关的 {@code SecurityWebFilterChain} Bean 时，
-     * {@link GatewaySecurityConfig} 的 {@code gatewaySecurityWebFilterChain(...)} 方法通过
+     * {@link GatewaySecurityFilterChainConfiguration} 的 {@code gatewaySecurityWebFilterChain(...)} 方法通过
      * {@code browser.ifAvailable(config -> config.configure(http))} 显式调用本方法。
-     * 本类仅在 {@code baosys.browser-oauth2.enabled=true} 时注册为 Bean；未启用时跳过调用。
+     * 本类仅在 {@code baosys.security.gateway.browser-oauth2-enabled=true} 时注册为 Bean；未启用时跳过调用。
      * 本方法没有访问修饰符，属于包级可见，供同包的网关配置类使用；它不是 Spring 按名称自动调用的回调。</p>
      *
      * <p><strong>配置阶段与请求阶段：</strong>本方法在构建过滤链时执行，负责注册处理逻辑，
@@ -162,7 +162,7 @@ public class BrowserOAuth2Configuration {
      * <ol>
      *   <li><strong>登录：</strong>根据客户端注册信息解析 OAuth2 授权请求，启用授权码登录，
      *       并使用共享的 {@code clients} 仓库将授权客户端及令牌保存在网关 WebSession 中。
-     *       未认证与拒绝访问响应由 {@link GatewaySecurityConfig} 统一配置处理。</li>
+     *       未认证与拒绝访问响应由 {@link GatewaySecurityFilterChainConfiguration} 统一配置处理。</li>
      *   <li><strong>API 访问：</strong>在权限判断前执行 {@link #authorizeBrowser}。
      *       该处理器仅对没有显式 {@code Authorization} 头且已有 OAuth2 登录身份的 API 请求，
      *       按需取得或刷新访问令牌，验签并建立携带业务权限的 JWT 身份，供后续权限检查使用。

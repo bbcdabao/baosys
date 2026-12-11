@@ -261,7 +261,7 @@ spring:
             require-authorization-consent: false
 ```
 
-客户端从公开 Discovery 读取协议端点，使用 `state`、PKCE S256 和 OIDC `nonce` 发起授权，服务端使用自己的密钥兑换 code。认证中心全局强制所有授权码请求携带 PKCE `S256`（拒绝无 PKCE 或 `plain` 方式）。密钥摘要遵循 Spring 的 `{bcrypt}…` 等编码格式，是否需要同意页由接入约定决定。这里没有开启动态客户端注册，也不要求内部 Web 网关启用 OAuth 登录。若某个业务网关显式启用 `baosys.browser-oauth2.enabled=true`，该网关发起授权时自动附加 PKCE `S256`，且资源服务器鉴权仅读取显式 `Authorization` 头与自身 OAuth2 WebSession，不再回退读取共享 `BAOSYS_ACCESS_TOKEN` Cookie，与内部默认共享 Cookie 模式严格互斥。
+客户端从公开 Discovery 读取协议端点，使用 `state`、PKCE S256 和 OIDC `nonce` 发起授权，服务端使用自己的密钥兑换 code。认证中心全局强制所有授权码请求携带 PKCE `S256`（拒绝无 PKCE 或 `plain` 方式）。密钥摘要遵循 Spring 的 `{bcrypt}…` 等编码格式，是否需要同意页由接入约定决定。这里没有开启动态客户端注册，也不要求内部 Web 网关启用 OAuth 登录。若某个业务网关显式启用 `baosys.security.gateway.browser-oauth2-enabled=true`，该网关发起授权时自动附加 PKCE `S256`，且资源服务器鉴权仅读取显式 `Authorization` 头与自身 OAuth2 WebSession，不再回退读取共享 `BAOSYS_ACCESS_TOKEN` Cookie，与内部默认共享 Cookie 模式严格互斥。
 
 未登录时，授权端点跳到同一公开来源的 Vue 登录页；登录完成返回授权端点，再由授权服务器校验注册的 `redirect_uri` 并跳往第三方域名。共享登录接口本身仍拒绝异主机返回地址；它只额外允许返回本平台的精确授权端点。异域 OAuth 回调不依赖跨域 Cookie。
 

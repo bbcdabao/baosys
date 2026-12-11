@@ -1,7 +1,7 @@
 package baosys.manager.app.services.impl;
 
-import baosys.common.security.jwt.JwtConstants;
-import baosys.common.security.jwt.TokenIssuer;
+import baosys.common.security.token.JwtConstants;
+import baosys.common.security.token.TokenIssuer;
 import baosys.manager.app.services.BrowserAuthAppService.Tokens;
 import baosys.manager.infra.database.mapper.UserInfoMapper;
 import baosys.manager.infra.security.*;

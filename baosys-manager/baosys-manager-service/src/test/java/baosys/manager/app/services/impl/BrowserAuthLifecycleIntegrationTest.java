@@ -42,7 +42,7 @@ class BrowserAuthLifecycleIntegrationTest extends PostgreSqlIntegrationTest {
     void oauthProjectionUsesCodeThenActualTokenExpiryWithoutRefreshToken() {
         var user = createUser();
         try {
-            var client = clients.findByClientId(baosys.common.security.jwt.JwtConstants.BROWSER_CLIENT_ID);
+            var client = clients.findByClientId(baosys.common.security.token.JwtConstants.BROWSER_CLIENT_ID);
             var now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
             var codeExpiry = now.plusSeconds(60);
             var authorization = org.springframework.security.oauth2.server.authorization.OAuth2Authorization

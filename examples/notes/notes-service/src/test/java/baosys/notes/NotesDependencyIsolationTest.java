@@ -11,7 +11,7 @@ class NotesDependencyIsolationTest {
         for (String banned : new String[] {
             "org.springframework.web.reactive.DispatcherHandler",
             "reactor.core.publisher.Mono",
-            "baosys.common.gateway.security.GatewaySecurityConfig",
+            "baosys.common.gateway.security.GatewaySecurityFilterChainConfiguration",
             "baosys.manager.ManagerApplication",
             "baosys.manager.infra.database.mapper.UserInfoMapper"
         }) {

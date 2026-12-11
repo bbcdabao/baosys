@@ -54,11 +54,10 @@ auth:
   default-admin-enabled: ${DEFAULT_ADMIN_ENABLED:false}
   default-admin-username: ${DEFAULT_ADMIN_USERNAME:admin}
   default-admin-password: ${DEFAULT_ADMIN_PASSWORD:}
-common:
+baosys:
   password:
     enabled: true
     strength: 10
-baosys:
   shared-login:
     manager-origin: ${MANAGER_PUBLIC_ORIGIN:http://localhost:8080}
   authorization:

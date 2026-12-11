@@ -8,7 +8,7 @@ import org.springframework.util.StringUtils;
 /**
  * UI hosting configuration. Root aliases support reverse proxies stripping the UI prefix.
  */
-@ConfigurationProperties("common.spa")
+@ConfigurationProperties("baosys.spa")
 public class SpaProperties {
     private boolean enabled = false;
     private String basePath = "/ui";
@@ -21,7 +21,7 @@ public class SpaProperties {
     public String getBasePath() { return basePath; }
     public void setBasePath(String value) {
         if (value == null || !value.matches("/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*")) {
-            throw new IllegalArgumentException("common.spa.base-path must be an absolute non-root path without trailing slash");
+            throw new IllegalArgumentException("baosys.spa.base-path must be an absolute non-root path without trailing slash");
         }
         basePath = value;
     }
@@ -64,7 +64,7 @@ public class SpaProperties {
             List<String> normalized = new ArrayList<>(values.size());
             for (String raw : values) {
                 if (raw == null) {
-                    throw new IllegalArgumentException("common.spa.fallback.excluded-paths entries must not be blank");
+                    throw new IllegalArgumentException("baosys.spa.fallback.excluded-paths entries must not be blank");
                 }
                 String value = StringUtils.trimTrailingCharacter(
                     StringUtils.trimLeadingCharacter(raw.trim(), '/'),
@@ -72,7 +72,7 @@ public class SpaProperties {
                 );
                 if (!StringUtils.hasText(value) || value.contains("..") || value.contains("//")) {
                     throw new IllegalArgumentException(
-                        "common.spa.fallback.excluded-paths entry is invalid: " + raw
+                        "baosys.spa.fallback.excluded-paths entry is invalid: " + raw
                     );
                 }
                 normalized.add(value);
@@ -87,12 +87,12 @@ public class SpaProperties {
             List<String> normalized = new ArrayList<>(values.size());
             for (String raw : values) {
                 if (raw == null) {
-                    throw new IllegalArgumentException("common.spa.fallback.excluded-prefixes entries must not be blank");
+                    throw new IllegalArgumentException("baosys.spa.fallback.excluded-prefixes entries must not be blank");
                 }
                 String value = StringUtils.trimLeadingCharacter(raw.trim(), '/');
                 if (!StringUtils.hasText(value) || value.contains("..") || value.contains("//")) {
                     throw new IllegalArgumentException(
-                        "common.spa.fallback.excluded-prefixes entry is invalid: " + raw
+                        "baosys.spa.fallback.excluded-prefixes entry is invalid: " + raw
                     );
                 }
                 normalized.add(value);

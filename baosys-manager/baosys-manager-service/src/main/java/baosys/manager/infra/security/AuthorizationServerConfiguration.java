@@ -1,6 +1,6 @@
 package baosys.manager.infra.security;
 
-import baosys.common.security.jwt.TokenIssuer;
+import baosys.common.security.token.TokenIssuer;
 import baosys.manager.infra.database.mapper.UserInfoMapper;
 import org.springframework.context.annotation.*;
 import org.springframework.core.annotation.Order;

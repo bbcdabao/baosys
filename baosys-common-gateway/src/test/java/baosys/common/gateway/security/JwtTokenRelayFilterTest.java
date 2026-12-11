@@ -1,6 +1,5 @@
 package baosys.common.gateway.security;
 
-import baosys.common.gateway.security.config.GatewaySecurityProperties;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;

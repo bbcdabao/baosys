@@ -22,7 +22,7 @@ public final class ReactiveApiResponses {
         if (response.isCommitted()) {
             return Mono.empty();
         }
-        String traceId = TraceWebFilter.traceId(exchange);
+        String traceId = ReactiveTraceFilter.traceId(exchange);
         try {
             byte[] body = mapper.writeValueAsBytes(ApiErrors.response(status, traceId));
             response.setStatusCode(HttpStatusCode.valueOf(status));

@@ -32,7 +32,7 @@ Ordinary return addresses are validated against the `ui-base-url` and `home-path
 
 Domain is not set, so cookies are shared across ports on the same host, not across subdomains. Cookies do not set the Secure attribute. Responses use Cache-Control: no-store.
 
-The gateway prioritizes explicit Authorization headers, and an invalid explicit header never falls back to cookies. In the default internal shared-login mode (`baosys.browser-oauth2.enabled=false`), the gateway reads the Access Cookie when no Authorization header is present. When a gateway explicitly enables `baosys.browser-oauth2.enabled=true`, resource-server authentication no longer falls back to the Access Cookie so browser requests stay strictly on that gateway's OAuth2 WebSession and automatic refresh flow. Public shared authentication endpoints do not depend on an old Access JWT, so expiry cannot block refresh.
+The gateway prioritizes explicit Authorization headers, and an invalid explicit header never falls back to cookies. In the default internal shared-login mode (`baosys.security.gateway.browser-oauth2-enabled=false`), the gateway reads the Access Cookie when no Authorization header is present. When a gateway explicitly enables `baosys.security.gateway.browser-oauth2-enabled=true`, resource-server authentication no longer falls back to the Access Cookie so browser requests stay strictly on that gateway's OAuth2 WebSession and automatic refresh flow. Public shared authentication endpoints do not depend on an old Access JWT, so expiry cannot block refresh.
 
 Before browser writes, the UI obtains a token from `/api/baosys-manager/csrf` and sends it in the specified header. The gateway validates CSRF. Service runs on the internal network behind the gateway and does not repeat request Origin validation. This Service chain is stateless with CSRF disabled. Gateway CSRF exemptions apply only to protected APIs carrying explicit Bearer credentials, not public login/refresh/logout requests.
 
@@ -62,7 +62,7 @@ The authorization server enforces OAuth 2.1 PKCE (`code_challenge` with `code_ch
 
 Spring Boot assembles RegisteredClient entries from configuration. The default client supports authorization_code, refresh_token, and openid/profile. The configuration map key is the record ID, which persisted authorizations depend on. There is no database registered-client table.
 
-The gateway retains `BrowserOAuth2Configuration` for opt-in OAuth 2.1 client integration. It is enabled only with `baosys.browser-oauth2.enabled=true` and requires Spring OAuth2 client registration; when enabled, it attaches PKCE (`S256`) via `OAuth2AuthorizationRequestCustomizers.withPkce()` and disables shared `BAOSYS_ACCESS_TOKEN` cookie fallback (keeping explicit Bearer headers and WebSession). Manager Web defaults neither enable this switch nor provide `spring.security.oauth2.client` registration, so internal login does not use gateway authorization-code callbacks or WebSession.
+The gateway retains `BrowserOAuth2Configuration` for opt-in OAuth 2.1 client integration. It is enabled only with `baosys.security.gateway.browser-oauth2-enabled=true` and requires Spring OAuth2 client registration; when enabled, it attaches PKCE (`S256`) via `OAuth2AuthorizationRequestCustomizers.withPkce()` and disables shared `BAOSYS_ACCESS_TOKEN` cookie fallback (keeping explicit Bearer headers and WebSession). Manager Web defaults neither enable this switch nor provide `spring.security.oauth2.client` registration, so internal login does not use gateway authorization-code callbacks or WebSession.
 
 ## 3. JWT contract
 
@@ -85,7 +85,7 @@ The shared issuer does not write scope, system_type, or systemType. Permission c
 
 New business endpoints use `JwtAccountId.require(jwt)` with a verified Access JWT. Missing or malformed claims produce 401 and require refresh or sign-in, with no fallback to sub. Shared JWT validation does not globally require this claim: legacy tokens remain usable at existing Manager endpoints, and existing refresh tokens obtain new Access JWTs with the claim. Manager's account resolution, auditing, and revocation checks continue using login records. See [shared infrastructure](../../shared-infrastructure.en.md#stable-account-identity) for the consumption example and upgrade order.
 
-Shared `JwtVerification` combines standard Spring validators with platform contract validation: issuer, audience, temporal validity, at+jwt type, required claims, nonempty kid, and a string-list permissions claim. The decoder validates algorithm and signature. Validation does not query the catalog or database for each token.
+Shared `JwtTokenValidators` combines standard Spring validators with platform contract validation: issuer, audience, temporal validity, at+jwt type, required claims, nonempty kid, and a string-list permissions claim. The decoder validates algorithm and signature. Validation does not query the catalog or database for each token.
 
 The signing key file must contain exactly one private RSA signing key and may include old public keys. Every key needs a unique nonempty kid, at least 2048 bits, use=sig, and alg=RS256. There is currently no permission-size budget or post-issuance JWT character limit check.
 

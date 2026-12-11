@@ -12,20 +12,20 @@ class DependencyIsolationTest {
         for (String resource : new String[]{
             "org/springframework/web/servlet/DispatcherServlet.class",
             "jakarta/servlet/Servlet.class",
-            "baosys/common/resource/web/TraceIdFilter.class",
-            "baosys/common/resource/web/ApiExceptionHandler.class",
-            "baosys/common/resource/web/ServletApiSecurityHandler.class",
+            "baosys/common/resource/web/ServletTraceFilter.class",
+            "baosys/common/resource/web/AbstractServletApiExceptionHandler.class",
+            "baosys/common/resource/security/ServletApiSecurityHandler.class",
             "baosys/common/resource/autoconfigure/MvcAsyncAutoConfiguration.class",
             "baosys/common/resource/security/JwtAccountId.class",
-            "baosys/common/resource/security/config/ResourceSecurityProperties.class"
+            "baosys/common/resource/security/ResourceSecurityProperties.class"
         }) {
             assertThat(loader.getResource(resource)).as(resource).isNull();
         }
         assertThat(ImportCandidates.load(AutoConfiguration.class, loader))
             .contains("baosys.common.gateway.autoconfigure.ReactiveTraceAutoConfiguration",
                 "baosys.common.gateway.autoconfigure.ReactiveApiAutoConfiguration",
-                "baosys.common.gateway.web.SpaWebConfiguration")
-            .doesNotContain("baosys.common.resource.autoconfigure.TraceAutoConfiguration",
+                "baosys.common.gateway.autoconfigure.SpaWebAutoConfiguration")
+            .doesNotContain("baosys.common.resource.autoconfigure.ServletTraceAutoConfiguration",
                 "baosys.common.resource.autoconfigure.MvcAsyncAutoConfiguration");
     }
 }

@@ -3,7 +3,7 @@ package baosys.manager.infra.security;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import baosys.common.security.jwt.TokenIssuer;
+import baosys.common.security.token.TokenIssuer;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.core.*;
@@ -41,7 +41,7 @@ class AccountTokenGeneratorTest {
         var access = (Jwt) generator.generate(context);
         verify(issuer).issueAccessToken(eq("https://issuer.example"), eq(subject), any(), any());
         assertThat(access.getClaims()).doesNotContainKey("scope").containsEntry("sub", "100")
-            .containsEntry(baosys.common.security.jwt.JwtConstants.ACCOUNT_ID_CLAIM, "7");
+            .containsEntry(baosys.common.security.token.JwtConstants.ACCOUNT_ID_CLAIM, "7");
         assertThat(access.getExpiresAt()).isEqualTo(access.getIssuedAt().plus(client.getTokenSettings().getAccessTokenTimeToLive()));
 
         when(context.getTokenType()).thenReturn(OAuth2TokenType.REFRESH_TOKEN);

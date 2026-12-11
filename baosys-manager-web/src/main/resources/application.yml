@@ -42,7 +42,6 @@ baosys:
         - path: /api/baosys-manager/**
           permission: MGR
 
-common:
   spa:
     base-path: /baosys-manager
 ---

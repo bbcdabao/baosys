@@ -46,7 +46,6 @@ baosys:
         - /actuator/health/**
         - /actuator/info
 
-common:
   spa:
     enabled: true
     resource-location: classpath:/static/

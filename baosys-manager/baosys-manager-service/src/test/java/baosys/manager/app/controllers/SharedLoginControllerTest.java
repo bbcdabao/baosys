@@ -4,9 +4,10 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import baosys.common.security.auth.SharedTokenCookies;
+import baosys.common.security.TokenCookies;
 import baosys.manager.app.error.GlobalExceptionHandler;
 import baosys.manager.app.services.BrowserAuthAppService;
+import baosys.manager.infra.security.SharedLoginProperties;
 import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
@@ -29,7 +30,7 @@ class SharedLoginControllerTest {
     void setUp() {
         service = mock(BrowserAuthAppService.class);
         mvc = MockMvcBuilders.standaloneSetup(
-            new SharedLoginController(service)
+            new SharedLoginController(service, new SharedLoginProperties(null, null))
         ).setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
@@ -38,16 +39,16 @@ class SharedLoginControllerTest {
         when(service.login("admin", "password", "previous", null)).thenReturn(tokens());
         mvc.perform(
             post("/v1/browser-auth/login")
-                .cookie(new Cookie(SharedTokenCookies.REFRESH, "previous"))
+                .cookie(new Cookie(TokenCookies.REFRESH_COOKIE_NAME, "previous"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"password\":\"password\"}")
         )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.redirectUrl").value("http://localhost:8080/baosys-manager/users-management"))
             .andExpect(jsonPath("$.data.accessToken").doesNotExist())
-            .andExpect(cookie().value(SharedTokenCookies.ACCESS, "access"))
-            .andExpect(cookie().httpOnly(SharedTokenCookies.ACCESS, true))
-            .andExpect(cookie().value(SharedTokenCookies.REFRESH, "renewed"))
+            .andExpect(cookie().value(TokenCookies.ACCESS_COOKIE_NAME, "access"))
+            .andExpect(cookie().httpOnly(TokenCookies.ACCESS_COOKIE_NAME, true))
+            .andExpect(cookie().value(TokenCookies.REFRESH_COOKIE_NAME, "renewed"))
             .andExpect(header().string("Cache-Control", "no-store"));
         verify(service).login("admin", "password", "previous", null);
     }
@@ -69,7 +70,7 @@ class SharedLoginControllerTest {
             )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
-                .andExpect(cookie().doesNotExist(SharedTokenCookies.ACCESS));
+                .andExpect(cookie().doesNotExist(TokenCookies.ACCESS_COOKIE_NAME));
         }
         verifyNoInteractions(service);
     }
@@ -79,19 +80,19 @@ class SharedLoginControllerTest {
         when(service.refresh("previous")).thenReturn(tokens());
         mvc.perform(
             post("/v1/browser-auth/refresh")
-                .cookie(new Cookie(SharedTokenCookies.REFRESH, "previous"))
+                .cookie(new Cookie(TokenCookies.REFRESH_COOKIE_NAME, "previous"))
                 .contentType(MediaType.APPLICATION_JSON).content("{}")
         ).andExpect(status().isOk())
-            .andExpect(cookie().value(SharedTokenCookies.REFRESH, "renewed"));
+            .andExpect(cookie().value(TokenCookies.REFRESH_COOKIE_NAME, "renewed"));
         verify(service).refresh("previous");
 
         mvc.perform(
             post("/v1/browser-auth/logout")
-                .cookie(new Cookie(SharedTokenCookies.REFRESH, "renewed"))
+                .cookie(new Cookie(TokenCookies.REFRESH_COOKIE_NAME, "renewed"))
                 .contentType(MediaType.APPLICATION_JSON).content("{}")
         ).andExpect(status().isOk())
-            .andExpect(cookie().maxAge(SharedTokenCookies.ACCESS, 0))
-            .andExpect(cookie().maxAge(SharedTokenCookies.REFRESH, 0));
+            .andExpect(cookie().maxAge(TokenCookies.ACCESS_COOKIE_NAME, 0))
+            .andExpect(cookie().maxAge(TokenCookies.REFRESH_COOKIE_NAME, 0));
         verify(service).revoke("renewed");
 
         mvc.perform(

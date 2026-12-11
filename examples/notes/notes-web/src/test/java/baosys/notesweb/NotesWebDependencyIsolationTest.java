@@ -12,7 +12,7 @@ class NotesWebDependencyIsolationTest {
             "jakarta.servlet.Servlet",
             "org.springframework.web.servlet.DispatcherServlet",
             "org.apache.catalina.startup.Tomcat",
-            "baosys.common.resource.security.ResourceServerSecurityConfig",
+            "baosys.common.resource.security.ResourceServerSecurityConfiguration",
             "baosys.manager.ManagerApplication"
         }) {
             assertThat(isPresent(banned)).as("Class must not be on classpath: %s", banned).isFalse();

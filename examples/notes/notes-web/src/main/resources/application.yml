@@ -27,6 +27,5 @@ baosys:
         - path: /api/baosys-notes/**
           permission: DEMO
 
-common:
   spa:
     base-path: /baosys-notes

@@ -1,6 +1,6 @@
 package baosys.manager.infra.security;
 
-import baosys.common.security.jwt.TokenIssuer;
+import baosys.common.security.token.TokenIssuer;
 import java.time.Clock;
 import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
