@@ -44,36 +44,36 @@ class UserAppServiceImplTest {
     );
 
     @Test
-    void shouldValidateNameLengthOnCreateAndUpdateRequests() {
+    void shouldValidateNameLengthOnCreateRequest() {
         try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator();
             for (String name : new String[] { "a".repeat(32), "名".repeat(32), "a".repeat(33) }) {
                 var create = new baosys.manager.api.module.payloads.UserCreateRequest(
                     name, "password123", Set.of("MGR"), true, "MGR"
                 );
-                var update = new UserUpdateRequest(1001L, name, "", Set.of("MGR"), true, "MGR");
                 assertThat(validator.validate(create).isEmpty()).isEqualTo(name.length() <= 32);
-                assertThat(validator.validate(update).isEmpty()).isEqualTo(name.length() <= 32);
             }
         }
     }
 
     @Test
-    void shouldRejectUsernamesLongerThanThirtyTwoCharacters() {
-        when(userMapper.findByIdForUpdate(1001L)).thenReturn(Optional.of(user("MGR", "")));
-        assertThatThrownBy(() -> userAppService.update(
-            new UserUpdateRequest(1001L, "a".repeat(33), "", Set.of("MGR"), true, "MGR"), 9001L
+    void shouldRejectUsernamesLongerThanThirtyTwoCharactersOnCreate() {
+        assertThatThrownBy(() -> userAppService.create(
+            new UserCreateRequest("a".repeat(33), "secure123", Set.of("MGR"), true, "MGR"), 9001L
         )).isInstanceOf(BusinessException.class).hasMessageContaining("32 个字符");
     }
 
     @Test
-    void shouldAcceptThirtyTwoCharacterUsername() {
-        UserInfoEntity user = user("MGR", "");
-        when(userMapper.findByIdForUpdate(1001L)).thenReturn(Optional.of(user));
-        var updated = userAppService.update(
-            new UserUpdateRequest(1001L, "a".repeat(32), "", Set.of("MGR"), true, "MGR"), 9001L
+    void shouldAcceptThirtyTwoCharacterUsernameOnCreate() {
+        when(passwordEncoder.encode("secure123")).thenReturn("encoded");
+        when(userMapper.insert(any(UserInfoEntity.class))).thenAnswer(invocation -> {
+            invocation.<UserInfoEntity>getArgument(0).setId(2001L);
+            return 1;
+        });
+        var created = userAppService.create(
+            new UserCreateRequest("a".repeat(32), "secure123", Set.of("MGR"), true, "MGR"), 9001L
         );
-        assertThat(updated.name()).isEqualTo("a".repeat(32));
+        assertThat(created.name()).isEqualTo("a".repeat(32));
     }
 
     @Test
@@ -96,10 +96,11 @@ class UserAppServiceImplTest {
         when(userMapper.findByIdForUpdate(1001L)).thenReturn(Optional.of(user));
 
         var updated = userAppService.update(
-            new UserUpdateRequest(1001L, "manager", "", Set.of("MGR"), true, "MGR"),
+            new UserUpdateRequest(1001L, "", Set.of("MGR"), true, "MGR"),
             9001L
         );
 
+        assertThat(updated.name()).isEqualTo("test-user");
         assertThat(updated.permissions()).containsExactly("MGR");
         assertThat(user.getUserPermissions()).isEqualTo("MGR");
     }
@@ -111,7 +112,7 @@ class UserAppServiceImplTest {
 
         assertThatThrownBy(() ->
             userAppService.update(
-                new UserUpdateRequest(1001L, "manager", "", Set.of("MGR:user:list"), true, "MGR"),
+                new UserUpdateRequest(1001L, "", Set.of("MGR:user:list"), true, "MGR"),
                 9001L
             )
         )
@@ -127,7 +128,6 @@ class UserAppServiceImplTest {
         userAppService.update(
             new UserUpdateRequest(
                 1001L,
-                "manager",
                 "",
                 Set.of("MGR", "MGR:user:update"),
                 true,
@@ -155,7 +155,7 @@ class UserAppServiceImplTest {
         when(userMapper.findByIdForUpdate(1001L)).thenReturn(Optional.of(user));
 
         userAppService.update(
-            new UserUpdateRequest(1001L, "manager", "", Set.of("MGR", "MGR:user:list"), false, "MGR"),
+            new UserUpdateRequest(1001L, "", Set.of("MGR", "MGR:user:list"), false, "MGR"),
             9001L
         );
 
@@ -169,15 +169,16 @@ class UserAppServiceImplTest {
     }
 
     @Test
-    void shouldKeepSessionsWhenAuthorizationDoesNotChange() {
+    void shouldKeepSessionsAndUserNameWhenAuthorizationDoesNotChange() {
         UserInfoEntity user = user("MGR", "MGR:user:list");
         when(userMapper.findByIdForUpdate(1001L)).thenReturn(Optional.of(user));
 
-        userAppService.update(
-            new UserUpdateRequest(1001L, "renamed", "", Set.of("MGR", "MGR:user:list"), true, "MGR"),
+        var updated = userAppService.update(
+            new UserUpdateRequest(1001L, "", Set.of("MGR", "MGR:user:list"), true, "MGR"),
             9001L
         );
 
+        assertThat(updated.name()).isEqualTo("test-user");
         verify(loginMapper, never()).deleteByUserId(1001L);
         verify(auditMapper, never()).insert(
             org.mockito.ArgumentMatchers.any(PermissionChangeAuditEntity.class)
@@ -190,9 +191,10 @@ class UserAppServiceImplTest {
         user.setEnabled(false);
         when(userMapper.findByIdForUpdate(1001L)).thenReturn(Optional.of(user));
         var result = userAppService.update(
-            new UserUpdateRequest(1001L, "renamed", "", Set.of("MGR", "MGR:user:list"), null, "MGR"),
+            new UserUpdateRequest(1001L, "", Set.of("MGR", "MGR:user:list"), null, "MGR"),
             9001L
         );
+        assertThat(result.name()).isEqualTo("test-user");
         assertThat(result.enabled()).isFalse();
         verify(loginMapper, never()).deleteByUserId(1001L);
     }
@@ -205,7 +207,6 @@ class UserAppServiceImplTest {
         userAppService.update(
             new UserUpdateRequest(
                 1001L,
-                "test-user",
                 "new-password",
                 Set.of("MGR", "MGR:user:list"),
                 true,
@@ -242,6 +243,27 @@ class UserAppServiceImplTest {
     }
 
     @Test
+    void shouldTranslateDuplicateKeyOnCreateToUserConflict() {
+        when(passwordEncoder.encode("secure123")).thenReturn("encoded");
+        when(userMapper.insert(any(UserInfoEntity.class)))
+            .thenThrow(new org.springframework.dao.DuplicateKeyException("uk_user_info_user_name"));
+
+        assertThatThrownBy(() ->
+            userAppService.create(
+                new UserCreateRequest("alice", "secure123", Set.of("MGR"), true, "MGR"),
+                9001L
+            )
+        )
+            .isInstanceOf(BusinessException.class)
+            .satisfies(ex -> {
+                BusinessException business = (BusinessException) ex;
+                assertThat(business.getCode()).isEqualTo("USER_409_001");
+                assertThat(business.getStatus()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+            })
+            .hasMessage("账户名称已存在");
+    }
+
+    @Test
     void shouldEnforcePasswordUtf8ByteBoundariesWithRealBcryptOnCreateUpdateAndAdminBootstrap() {
         var bcrypt = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(4);
         var realService = new UserAppServiceImpl(
@@ -265,7 +287,7 @@ class UserAppServiceImplTest {
                 9001L
             );
             realService.update(
-                new UserUpdateRequest(1001L, "test-user", validPassword, Set.of("MGR"), true, "MGR"),
+                new UserUpdateRequest(1001L, validPassword, Set.of("MGR"), true, "MGR"),
                 9001L
             );
             assertThat(bcrypt.matches(validPassword, existing.getUserPass())).isTrue();
@@ -294,7 +316,7 @@ class UserAppServiceImplTest {
 
             assertThatThrownBy(() ->
                 realService.update(
-                    new UserUpdateRequest(1001L, "test-user", invalidPassword, Set.of("MGR"), true, "MGR"),
+                    new UserUpdateRequest(1001L, invalidPassword, Set.of("MGR"), true, "MGR"),
                     9001L
                 )
             )

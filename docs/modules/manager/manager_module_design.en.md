@@ -94,7 +94,7 @@ User pagination supports fuzzy name search, systemType access filtering, page (d
 | UserCreateRequest | name, pass, permissions, enabled, defaultSystemType |
 | BrowserLoginRequest | username, password, redirectUrl |
 | BrowserLoginResponse | redirectUrl |
-| UserUpdateRequest | id, name, optional pass, permissions, enabled, defaultSystemType |
+| UserUpdateRequest | id, optional pass, permissions, enabled, defaultSystemType (username is immutable after creation) |
 | UserResponse | id, name, permissions, enabled, status, defaultSystemType |
 | CurrentUserResponse | userId, username, displayName, permissions |
 | LoginClientResponse | id, loginClient, loginAt |
@@ -109,12 +109,12 @@ Shared login accepts username (required, at most 128 characters), password (requ
 
 ## 5. Core business rules
 
-1. Account names are trimmed before writing, at most 32 characters, and globally unique. Database uniqueness protects concurrent writes; duplicate-key errors map to 409.
+1. Account names are trimmed before creation, at most 32 characters, globally unique, and immutable after creation. Database uniqueness and trigger enforce concurrency safety and immutability; duplicate-key conflicts on creation map to 409 (`USER_409_001`).
 2. Creation passwords are required, at least 8 characters, and at most 72 UTF-8 bytes (matching BCrypt). A null, empty, or whitespace-only update password leaves it unchanged; a new password follows the same rule without silent truncation and returns `USER_400_003` when invalid.
 3. permissions is required, but an empty set is valid. Unknown permissions or API permissions without their owning system access are rejected.
 4. Omitted enabled defaults to true on creation and preserves the existing value on update. Disabled accounts cannot log in or refresh.
-5. Username, password, enabled-state, or permission changes revoke related authorizations and authorization-server sessions. Account deletion also removes login records.
-6. Creation, deletion, and permission/enabled-state changes are audited in the user-write transaction. Username/password-only changes do not write permission-change audits.
+5. Password, enabled-state, or permission changes revoke related authorizations and authorization-server sessions. Account deletion also removes login records.
+6. Creation, deletion, and permission/enabled-state changes are audited in the user-write transaction. Password-only or default-subsystem changes do not write permission-change audits.
 7. For create, update, and delete operations, controllers resolve operatorUserId from JWT sub (login record ID) to account ID; callers cannot provide the operator in the request body.
 8. Single-client revocation must match user ID and login record ID and target an unexpired record. All-client revocation deletes every login record for the user.
 9. Read-only lists consider sessions valid when expires_at > current time. Online status is queried in a batch for the whole page.

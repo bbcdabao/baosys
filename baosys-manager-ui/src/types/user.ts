@@ -20,6 +20,10 @@ export interface UserCreateRequest {
   enabled: boolean
 }
 
-export interface UserUpdateRequest extends UserCreateRequest {
+export interface UserUpdateRequest {
   id: number
+  pass: string
+  permissions: string[]
+  defaultSystemType: SystemType
+  enabled: boolean
 }

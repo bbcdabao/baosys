@@ -49,7 +49,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
             loginAs(user.name(), null, "http://localhost:8081/");
             loginAs(user.name(), "http://localhost:8080/baosys-manager/login-sessions?page=2#row", "http://localhost:8080/baosys-manager/login-sessions?page=2#row");
             var updated = users.update(new baosys.manager.api.module.payloads.UserUpdateRequest(
-                user.id(), user.name(), "", java.util.Set.of("MGR", "CAT"), true, "MGR"), 1L);
+                user.id(), "", java.util.Set.of("MGR", "CAT"), true, "MGR"), 1L);
             assertThat(updated.defaultSystemType()).isEqualTo("MGR");
             loginAs(user.name(), null, "http://localhost:8080/baosys-manager/users-management");
             loginAs(user.name(), "http://localhost:8081/xxxx/zzzz/yyy?task=123#detail",
@@ -68,7 +68,7 @@ class SharedLoginIntegrationTest extends PostgreSqlIntegrationTest {
             loginAs(user.name(), null, fallback);
             loginAs(user.name(), "http://localhost:8081/task?id=1", fallback);
             users.update(new baosys.manager.api.module.payloads.UserUpdateRequest(
-                user.id(), user.name(), "", java.util.Set.of(), true, "CAT"), 1L);
+                user.id(), "", java.util.Set.of(), true, "CAT"), 1L);
             var result = loginAs(user.name(), null, fallback);
             loginAs(user.name(), fallback, fallback);
             String token = result.getResponse().getCookie(TokenCookies.ACCESS_COOKIE_NAME).getValue();

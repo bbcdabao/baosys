@@ -104,28 +104,30 @@ Manager 承担共享登录及退出流程，加载当前用户和系统目录，
 - 图表布局、统计计算、刷新周期、事件类型属于业务能力，不能为了统一外观而随意更改。主题切换更新颜色，不清空已有数据、不重新建立订阅。
 - 卸载组件时关闭订阅、清理计时器及 ResizeObserver、销毁图表实例；移动端允许表格内部横向滚动，避免整页溢出。
 
-## 格式化与验证
+## 格式化、代码检查与验证
 
-前端固定使用 Prettier `3.6.2`。`.prettierrc.json` 和 `.prettierignore` 保持一致；修改格式规则时同步更新使用方。当前配置为两空格、单引号、无分号、无尾逗号、100 列、箭头参数括号、LF 换行及 Vue 多属性换行。
+前端固定使用 Prettier `3.6.2` 与 ESLint 9（`eslint.config.js`）。各消费端应用的 `.prettierrc.json`、`.prettierignore` 与 `eslint.config.js` 保持一致；修改规则时同步更新使用方。当前 Prettier 配置为两空格、单引号、无分号、无尾逗号、100 列、箭头参数括号、LF 换行及 Vue 多属性换行。`baosys-common-ui` 保持纯源码复用结构，不单独安装依赖，由 `baosys-manager-ui` 的 `format`、`format:check` 与 `lint` 顺带覆盖检查。
 
-依赖、锁文件、自动生成的组件声明和构建/测试产物不做手工格式化。保留许可证头；格式化不代替类型检查或业务测试。
+依赖、锁文件、自动生成的组件声明和构建/测试产物不做手工格式化。保留许可证头；格式化和静态检查不代替类型检查或业务测试。
 
-在任一前端目录执行：
+在消费端前端目录执行：
 
 ```sh
 npm ci
 npm run format
 npm run format:check
+npm run lint
 npm run build
 npm run test:browser
 ```
 
-`format` 会修改文件；`format:check` 只检查排版；`build` 先执行 `vue-tsc --noEmit` 再构建。没有单独的 ESLint 检查，不要将格式检查称为 lint 或功能验证。
+`format` 会修改文件；`format:check` 只检查排版；`lint` 执行 ESLint（TypeScript + Vue 规则，与 Prettier 无冲突）；`build` 先执行 `vue-tsc --noEmit` 再构建。
 
-从仓库根目录运行 Manager 的检查：
+从仓库根目录运行 Manager（含 `baosys-common-ui`）的检查：
 
 ```sh
 npm --prefix baosys-manager-ui run format:check
+npm --prefix baosys-manager-ui run lint
 npm --prefix baosys-manager-ui run build
 npm --prefix baosys-manager-ui run test:browser
 ```

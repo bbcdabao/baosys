@@ -5,7 +5,9 @@ import java.util.regex.Pattern;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 
-/** 已验签 Access JWT 的稳定账户标识；不查询会话、不执行授权。 */
+/**
+ * 已验签 Access JWT 的稳定账户标识；不查询会话、不执行授权。
+ */
 public final class JwtAccountId {
     private static final Pattern DECIMAL_ID = Pattern.compile("[1-9][0-9]{0,18}");
 

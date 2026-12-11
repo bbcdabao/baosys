@@ -146,6 +146,8 @@ test('CRM2 catalog entries and multi-segment permissions survive edit and save w
   await details.getByRole('button', { name: '编辑' }).click()
   const editor = page.locator('.arco-drawer', { hasText: '编辑用户' })
   await expect(editor).toBeVisible()
+  await expect(editor.getByPlaceholder('请输入用户名称')).toBeDisabled()
+  await expect(editor.getByPlaceholder('请输入用户名称')).toHaveValue('crm2-operator')
   await expect(page.locator('.arco-message-warning')).toHaveCount(0)
   await expect(editor.getByLabel('查看客户')).toBeChecked()
   await expect(editor.getByLabel('导出客户明细')).toBeChecked()
@@ -153,6 +155,7 @@ test('CRM2 catalog entries and multi-segment permissions survive edit and save w
 
   await editor.getByRole('button', { name: '保存' }).click()
   await expect.poll(() => state.updates.length).toBe(1)
+  expect(state.updates[0]).not.toHaveProperty('name')
   expect([...state.updates[0].permissions].sort()).toEqual([
     'CRM2',
     'CRM2:customer:detail:export',

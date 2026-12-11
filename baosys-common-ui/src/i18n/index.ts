@@ -2,11 +2,7 @@ import { computed } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import enUS from '@arco-design/web-vue/es/locale/lang/en-us'
 import zhCN from '@arco-design/web-vue/es/locale/lang/zh-cn'
-import {
-  AccountChangedError,
-  AuthTimeoutError,
-  LoginExpiredError
-} from '../authCoordinator'
+import { AccountChangedError, AuthTimeoutError, LoginExpiredError } from '../authCoordinator'
 import { readPreference, writePreference } from '../preferences/storage'
 import {
   ForbiddenRequestError,
@@ -69,7 +65,9 @@ const commonMessages = {
     errorAuthTimeout: AuthTimeoutError.defaultMessage
   }
 }
-type Messages = Record<string, any>
+type Messages = Record<string, unknown> & {
+  common?: Record<string, unknown>
+}
 export function createAppI18n(
   messages: Record<AppLocale, Messages>,
   legacyLocale?: () => AppLocale | undefined
@@ -114,11 +112,7 @@ export function useLocale() {
 export type ErrorTranslator = (key: string) => string
 
 /** Format request and auth exceptions into localized user-facing messages while preferring server messages. */
-export function formatErrorMessage(
-  error: unknown,
-  t: ErrorTranslator,
-  fallback?: string
-): string {
+export function formatErrorMessage(error: unknown, t: ErrorTranslator, fallback?: string): string {
   if (error instanceof AccountChangedError) return t('common.errorAccountChanged')
   if (error instanceof LoginExpiredError) return t('common.errorLoginExpired')
   if (error instanceof AuthTimeoutError) return t('common.errorAuthTimeout')

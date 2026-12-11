@@ -93,6 +93,7 @@ export default {
     description: 'Manage platform users, permissions, and online status',
     name: 'Username',
     namePlaceholder: 'Enter a username',
+    nameImmutableHint: 'Username cannot be changed after creation.',
     systemType: 'Platform',
     allPlatforms: 'All platforms',
     accountStatus: 'Account status',

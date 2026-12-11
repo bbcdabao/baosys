@@ -53,7 +53,6 @@ class AccountLifecycleIntegrationTest extends PostgreSqlIntegrationTest {
         users.update(
             new UserUpdateRequest(
                 user.id(),
-                user.name(),
                 "",
                 Set.of("MGR", "MGR:user:list"),
                 false,
@@ -167,7 +166,6 @@ class AccountLifecycleIntegrationTest extends PostgreSqlIntegrationTest {
                 users.update(
                     new UserUpdateRequest(
                         user.id(),
-                        user.name(),
                         "",
                         Set.of("MGR", "MGR:user:list"),
                         false,
@@ -198,6 +196,39 @@ class AccountLifecycleIntegrationTest extends PostgreSqlIntegrationTest {
             start.countDown();
             executor.shutdownNow();
             executor.awaitTermination(10, TimeUnit.SECONDS);
+            users.delete(user.id(), 9001L);
+        }
+    }
+
+    @Test
+    void shouldKeepUserNameImmutableAndPreserveSessionsWhenAuthorizationUnchanged() {
+        UserResponse user = createUser();
+        try {
+            var login = auth.login(loginRequest(user));
+            assertThatThrownBy(() ->
+                jdbc.update("UPDATE user_info SET user_name = ? WHERE id = ?", "renamed", user.id())
+            ).isInstanceOf(org.springframework.dao.DataAccessException.class);
+
+            var updated = users.update(
+                new UserUpdateRequest(
+                    user.id(),
+                    "",
+                    Set.of("MGR", "MGR:user:list"),
+                    true,
+                    "MGR"
+                ),
+                9001L
+            );
+            assertThat(updated.name()).isEqualTo(user.name());
+            assertThat(auth.refresh(login.refreshToken()).accessToken()).isNotBlank();
+            assertThat(
+                jdbc.queryForObject(
+                    "SELECT count(*) FROM user_login WHERE user_info_id = ?",
+                    Integer.class,
+                    user.id()
+                )
+            ).isPositive();
+        } finally {
             users.delete(user.id(), 9001L);
         }
     }

@@ -186,13 +186,27 @@ class UserControllerIntegrationTest extends PostgreSqlIntegrationTest {
                 body.put("permissions", List.of("MGR"));
                 if (value != null) body.put("defaultSystemType", value);
                 var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
-                mvc.perform(post("/v1/users").header("Authorization", "Bearer " + token)
+                var createResult = mvc.perform(post("/v1/users").header("Authorization", "Bearer " + token)
                     .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)))
                     .andExpect(status().isBadRequest());
-                body.put("id", user.id());
-                mvc.perform(put("/v1/users").header("Authorization", "Bearer " + token)
-                    .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)))
+                if (value == null || value.isBlank()) {
+                    createResult
+                        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                        .andExpect(jsonPath("$.message").value("默认子系统不能为空"));
+                }
+                var updateBody = new HashMap<String, Object>();
+                updateBody.put("id", user.id());
+                updateBody.put("pass", "secure123");
+                updateBody.put("permissions", List.of("MGR"));
+                if (value != null) updateBody.put("defaultSystemType", value);
+                var updateResult = mvc.perform(put("/v1/users").header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(updateBody)))
                     .andExpect(status().isBadRequest());
+                if (value == null || value.isBlank()) {
+                    updateResult
+                        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                        .andExpect(jsonPath("$.message").value("默认子系统不能为空"));
+                }
             }
             assertThat(userMapper.findById(user.id()).orElseThrow().getDefaultSystemType()).isEqualTo("MGR");
         } finally {
@@ -307,8 +321,6 @@ class UserControllerIntegrationTest extends PostgreSqlIntegrationTest {
                                 Map.of(
                                     "id",
                                     created.getId(),
-                                    "name",
-                                    name,
                                     "pass",
                                     invalid,
                                     "permissions",
@@ -334,7 +346,7 @@ class UserControllerIntegrationTest extends PostgreSqlIntegrationTest {
                                 "id",
                                 created.getId(),
                                 "name",
-                                name,
+                                "attempted-rename",
                                 "pass",
                                 valid72Ascii,
                                 "permissions",
@@ -344,7 +356,10 @@ class UserControllerIntegrationTest extends PostgreSqlIntegrationTest {
                             )
                         )
                     )
-            ).andExpect(status().isOk());
+            )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value(name));
+            assertThat(userMapper.findById(created.getId()).orElseThrow().getUserName()).isEqualTo(name);
             browserAuth.login(name, valid72Ascii, null, null);
         } finally {
             users.delete(created.getId(), 1L);

@@ -4,6 +4,7 @@ export const systemHomeUrl = (baseUrl: string, homePath: string): string => {
   if (
     !homePath.startsWith('/') ||
     homePath.startsWith('//') ||
+    // eslint-disable-next-line no-control-regex -- explicitly reject ASCII control characters in redirect paths
     /[\\\x00-\x1f\x7f]|%0[0-9a-f]|%1[0-9a-f]|%7f|%5c|%2f|%25/i.test(homePath)
   ) {
     throw new Error('Invalid subsystem home path')

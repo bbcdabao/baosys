@@ -24,7 +24,8 @@ export default {
   user: {
     authorizedSystems: 'Authorized subsystems',
     noSystemAccess: 'No subsystem permissions assigned',
-    systemAccessHint: 'Choose an authorized subsystem to enter, or sign out to use another account.',
+    systemAccessHint:
+      'Choose an authorized subsystem to enter, or sign out to use another account.',
     entryOnly: 'Subsystem entry permission only'
   },
   notes: {

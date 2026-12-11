@@ -1,13 +1,24 @@
 package baosys.common.resource.web;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
+import java.lang.reflect.Method;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -47,9 +58,28 @@ class AbstractServletApiExceptionHandlerTest {
             .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
             .andExpect(jsonPath("$.message").value("服务器内部错误"));
+        mvc.perform(get("/illegal-arg"))
+            .andExpect(status().isInternalServerError())
+            .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+            .andExpect(jsonPath("$.message").value("服务器内部错误"));
         mvc.perform(get("/busy"))
             .andExpect(status().isServiceUnavailable())
             .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
+    }
+
+    @Test
+    void exposesSafeValidationMessagesForBeanValidationErrors() throws Exception {
+        mvc.perform(get("/invalid-body").header("X-Trace-Id", "val-body"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+            .andExpect(jsonPath("$.message").value("账户名称不能为空；默认子系统不能为空"))
+            .andExpect(jsonPath("$.traceId").value("val-body"));
+
+        mvc.perform(get("/invalid-constraint").header("X-Trace-Id", "val-constraint"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+            .andExpect(jsonPath("$.message").value("页码不能小于 0"))
+            .andExpect(jsonPath("$.traceId").value("val-constraint"));
     }
 
     @RestControllerAdvice
@@ -75,6 +105,31 @@ class AbstractServletApiExceptionHandlerTest {
         @GetMapping("/failure")
         void failure() {
             throw new IllegalStateException("password=secret");
+        }
+
+        @GetMapping("/illegal-arg")
+        void illegalArg() {
+            throw new IllegalArgumentException("internal invariant violation");
+        }
+
+        @GetMapping("/invalid-body")
+        void invalidBody() throws Exception {
+            Method method = Endpoints.class.getDeclaredMethod("required", String.class);
+            BeanPropertyBindingResult binding = new BeanPropertyBindingResult(new Object(), "req");
+            binding.addError(new FieldError("req", "name", "账户名称不能为空"));
+            binding.addError(new FieldError("req", "name", "账户名称不能为空"));
+            binding.addError(new FieldError("req", "defaultSystemType", "默认子系统不能为空"));
+            throw new MethodArgumentNotValidException(new MethodParameter(method, 0), binding);
+        }
+
+        @GetMapping("/invalid-constraint")
+        void invalidConstraint() {
+            @SuppressWarnings("unchecked")
+            ConstraintViolation<Object> violation = mock(ConstraintViolation.class);
+            when(violation.getMessage()).thenReturn("页码不能小于 0");
+            Set<ConstraintViolation<?>> violations = new LinkedHashSet<>();
+            violations.add(violation);
+            throw new ConstraintViolationException(violations);
         }
 
         @GetMapping("/busy")

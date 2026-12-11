@@ -27,6 +27,7 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -165,7 +166,11 @@ public class UserAppServiceImpl implements UserAppService {
             user.setUserPermissions(encodedPermissions);
             user.setDefaultSystemType(defaultSystem);
             user.setEnabled(enabled);
-            userMapper.insert(user);
+            try {
+                userMapper.insert(user);
+            } catch (DuplicateKeyException exception) {
+                throw new BusinessException("USER_409_001", HttpStatus.CONFLICT, "账户名称已存在");
+            }
             auditAuthorizationChange(
                 operatorUserId,
                 user.getId(),
@@ -186,7 +191,6 @@ public class UserAppServiceImpl implements UserAppService {
 
     @Override
     public UserResponse update(UserUpdateRequest request, long operatorUserId) {
-        String username = normalizeName(request.name());
         Set<String> permissions = validatePermissions(request.permissions());
         String defaultSystem = validateDefaultSystem(request.defaultSystemType());
         String afterPermissions = PermissionPersistenceConverter.encode(permissions);
@@ -205,14 +209,10 @@ public class UserAppServiceImpl implements UserAppService {
             );
             boolean beforeEnabled = user.isEnabled();
             boolean afterEnabled = request.enabled() == null ? beforeEnabled : request.enabled();
-            if (userMapper.existsByUserNameExcludingId(username, request.id())) {
-                throw new BusinessException("USER_409_001", HttpStatus.CONFLICT, "账户名称已存在");
-            }
 
             boolean passwordChanged = encodedPassword != null;
             boolean authorizationChanged =
                 !Objects.equals(beforePermissions, afterPermissions) || beforeEnabled != afterEnabled;
-            user.setUserName(username);
             if (passwordChanged) {
                 user.setUserPass(encodedPassword);
             }
@@ -241,7 +241,7 @@ public class UserAppServiceImpl implements UserAppService {
         LOGGER.info(
             "module=user action=update userId={} username={} result=success",
             response.id(),
-            username
+            response.name()
         );
         return response;
     }

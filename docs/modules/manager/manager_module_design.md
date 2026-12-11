@@ -94,7 +94,7 @@ Controller 调用应用服务，应用服务直接编排 Mapper、Assembler 和�
 | UserCreateRequest | name、pass、permissions、enabled、defaultSystemType |
 | BrowserLoginRequest | username、password、redirectUrl |
 | BrowserLoginResponse | redirectUrl |
-| UserUpdateRequest | id、name、可选 pass、permissions、enabled、defaultSystemType |
+| UserUpdateRequest | id、可选 pass、permissions、enabled、defaultSystemType（账户名称创建后不可修改） |
 | UserResponse | id、name、permissions、enabled、status、defaultSystemType |
 | CurrentUserResponse | userId、username、displayName、permissions |
 | LoginClientResponse | id、loginClient、loginAt |
@@ -109,12 +109,12 @@ UserResponse.status 表示是否存在未过期登录记录，enabled 表示账�
 
 ## 5. 核心业务规则
 
-1. 账户名称写入前 trim，最长 32，全局唯一；数据库唯一约束保障并发写入，重复键异常映射为 409。
+1. 账户名称创建时写入前 trim，最长 32，全局唯一，创建后不可修改；数据库唯一约束与触发器保障并发写入与不可变性，创建时的重复键异常映射为 409（`USER_409_001`）。
 2. 创建密码非空，至少 8 个字符且不超过 BCrypt 支持的 72 个 UTF-8 字节；更新密码为 null、空串或纯空白时不修改，有效新密码遵守相同规则，不静默截断，违规返回 `USER_400_003`。
 3. permissions 必须提供，空集合合法；未知权限或缺少所属入口的接口权限被拒绝。
 4. 创建时 enabled 省略默认为 true，更新时省略保留原值；禁用账户不能登录或刷新。
-5. 用户名、密码、启停或权限变化会撤销相关授权和认证中心 Session；删除账户也清理登录记录。
-6. 创建、删除及权限/启停变化写审计，与用户写操作同事务；单独用户名/密码修改不写权限变更审计。
+5. 密码、启停或权限变化会撤销相关授权和认证中心 Session；删除账户也清理登录记录。
+6. 创建、删除及权限/启停变化写审计，与用户写操作同事务；单独密码或默认登录子系统修改不写权限变更审计。
 7. 创建、修改、删除的 operatorUserId 由 Controller 将 JWT sub（登录记录 ID）解析成账户 ID，不接受请求体指定操作者。
 8. 单客户端下线必须匹配用户 ID、登录记录 ID 且未过期；全部下线删除该用户全部登录记录。
 9. 只读列表中的有效会话条件是 expires_at > 当前时间；在线状态按整页批量查询。

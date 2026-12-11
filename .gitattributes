@@ -1,2 +1,10 @@
-/startup.sh text eol=lf
-/startup.bat text eol=crlf
+* text=auto eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.jar binary
+

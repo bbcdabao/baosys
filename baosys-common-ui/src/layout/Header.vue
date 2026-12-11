@@ -9,9 +9,9 @@
       <a-select
         :model-value="locale"
         :aria-label="languageLabel"
-        @update:model-value="(value) => emit('update:locale', String(value))"
         size="small"
         class="locale-select"
+        @update:model-value="(value) => emit('update:locale', String(value))"
       >
         <a-option
           v-for="option in localeOptions"

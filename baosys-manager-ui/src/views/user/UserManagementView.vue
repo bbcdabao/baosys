@@ -202,10 +202,17 @@
         >
           <a-input
             v-model="form.name"
+            :disabled="editingId !== null"
             :max-length="32"
-            show-word-limit
+            :show-word-limit="editingId === null"
             :placeholder="t('user.namePlaceholder')"
           />
+          <template
+            v-if="editingId !== null"
+            #extra
+          >
+            {{ t('user.nameImmutableHint') }}
+          </template>
         </a-form-item>
         <a-form-item
           field="pass"
@@ -397,10 +404,13 @@ const pagination = computed(() => ({
   showTotal: true
 }))
 const formRules = computed(() => ({
-  name: [
-    { required: true, message: t('user.nameRequired') },
-    { maxLength: 32, message: t('user.nameTooLong') }
-  ],
+  name:
+    editingId.value === null
+      ? [
+          { required: true, message: t('user.nameRequired') },
+          { maxLength: 32, message: t('user.nameTooLong') }
+        ]
+      : [],
   pass: [
     ...(editingId.value === null ? [{ required: true, message: t('user.passwordRequired') }] : []),
     {
@@ -500,8 +510,7 @@ const saveUser = async (): Promise<void> => {
     return
   }
 
-  const payload = {
-    name: form.name,
+  const commonPayload = {
     pass: form.pass,
     defaultSystemType: form.defaultSystemType,
     enabled: form.enabled,
@@ -510,11 +519,11 @@ const saveUser = async (): Promise<void> => {
   saving.value = true
   try {
     if (editingId.value === null) {
-      await createUser(payload)
+      await createUser({ ...commonPayload, name: form.name })
       if (!active || !authStore.isAuthenticated) return
       Message.success(t('user.created'))
     } else {
-      await updateUser({ ...payload, id: editingId.value })
+      await updateUser({ ...commonPayload, id: editingId.value })
       if (!active || !authStore.isAuthenticated) return
       const original = originalUser.value
       const accessChanged =
@@ -522,7 +531,7 @@ const saveUser = async (): Promise<void> => {
         (original.enabled !== form.enabled ||
           form.pass.trim().length > 0 ||
           JSON.stringify([...original.permissions].sort()) !==
-            JSON.stringify([...payload.permissions].sort()))
+            JSON.stringify([...commonPayload.permissions].sort()))
       Message.success(t(accessChanged ? 'user.accessChangeSessionsRevoked' : 'user.updated'))
     }
     editorVisible.value = false

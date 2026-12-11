@@ -91,6 +91,7 @@ export default {
     description: '管理平台用户、权限及在线状态',
     name: '用户名称',
     namePlaceholder: '请输入用户名称',
+    nameImmutableHint: '账户创建后不可修改用户名称',
     systemType: '平台类型',
     allPlatforms: '全部平台',
     accountStatus: '账号状态',

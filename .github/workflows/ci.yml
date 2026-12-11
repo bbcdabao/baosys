@@ -62,16 +62,20 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Install and build baosys-manager-ui
+      - name: Install, check and build baosys-manager-ui (with common-ui)
         working-directory: baosys-manager-ui
         run: |
           npm ci --no-audit --no-fund
+          npm run format:check
+          npm run lint
           npm run build
 
-      - name: Install and build examples/notes/notes-ui
+      - name: Install, check and build examples/notes/notes-ui
         working-directory: examples/notes/notes-ui
         run: |
           npm ci --no-audit --no-fund
+          npm run format:check
+          npm run lint
           npm run build
 
       - name: Install Playwright Chromium browser

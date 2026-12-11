@@ -38,7 +38,9 @@ public class GatewaySecurityProperties extends AbstractEndpointAccessProperties 
         List.of("X-User-", "X-Tenant-")
     );
 
-    /** 网关 CSRF 校验开关，对应 csrf-enabled，默认关闭。 */
+    /**
+     * 网关 CSRF 校验开关，对应 csrf-enabled，默认关闭。
+     */
     private boolean csrfEnabled = false;
 
     private String csrfPath;

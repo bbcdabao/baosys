@@ -177,10 +177,22 @@ $$;
 CREATE TRIGGER revoke_login_authorization AFTER DELETE ON user_login
 FOR EACH ROW EXECUTE FUNCTION revoke_login_authorization();
 
+CREATE FUNCTION prevent_user_name_change() RETURNS trigger LANGUAGE plpgsql
+SET search_path FROM CURRENT AS $$
+BEGIN
+    IF OLD.user_name IS DISTINCT FROM NEW.user_name THEN
+        RAISE EXCEPTION 'user_info.user_name cannot be changed';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER prevent_user_name_change BEFORE UPDATE ON user_info
+FOR EACH ROW EXECUTE FUNCTION prevent_user_name_change();
+
 CREATE FUNCTION revoke_changed_account_authorizations() RETURNS trigger LANGUAGE plpgsql
 SET search_path FROM CURRENT AS $$
 BEGIN
-    IF TG_OP='DELETE' OR OLD.user_name IS DISTINCT FROM NEW.user_name
+    IF TG_OP='DELETE'
         OR OLD.user_pass IS DISTINCT FROM NEW.user_pass
         OR OLD.enabled IS DISTINCT FROM NEW.enabled
         OR OLD.user_permissions IS DISTINCT FROM NEW.user_permissions THEN

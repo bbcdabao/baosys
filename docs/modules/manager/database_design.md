@@ -126,8 +126,9 @@ RegisteredClient 来源是应用配置，不存在 oauth2_registered_client 表�
 
 | 触发器/函数 | 行为 |
 |---|---|
+| prevent_user_name_change | `user_info` 更新前校验 `user_name` 不可变更，变更时直接拒绝 |
 | revoke_login_authorization | user_login 删除后，删除对应授权及 authentication_session_id 对应的 Session |
-| revoke_changed_account_authorizations | user_info 删除，或用户名/密码/enabled/权限变化后，按账户 ID 删除全部授权和 Session |
+| revoke_changed_account_authorizations | user_info 删除，或密码/enabled/权限变化后，按账户 ID 删除全部授权和 Session |
 | cleanup_inactive_user_login_sessions() | 仅删除 expires_at 已到期的记录；按账户 ID 升序锁定最多 100 个账户，SKIP LOCKED 跳过忙碌账户，锁内复查后删除，返回删除数量 |
 
 授权删除通过外键删除投影，投影删除又清理关联授权和 Session，从任一入口撤销都能联动。审计记录不在级联删除范围内。

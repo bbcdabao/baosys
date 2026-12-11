@@ -51,16 +51,6 @@ public interface UserInfoMapper extends BaseMapper<UserInfoEntity> {
         );
     }
 
-    default boolean existsByUserNameExcludingId(String userName, Long id) {
-        return (
-            selectCount(
-                Wrappers.<UserInfoEntity>lambdaQuery()
-                    .eq(UserInfoEntity::getUserName, userName)
-                    .ne(UserInfoEntity::getId, id)
-            ) > 0
-        );
-    }
-
     default IPage<UserInfoEntity> selectPageByName(
         String name,
         String systemType,
