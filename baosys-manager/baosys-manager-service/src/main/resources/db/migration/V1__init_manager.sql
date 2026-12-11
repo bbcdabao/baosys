@@ -165,6 +165,9 @@ COMMENT ON COLUMN permission_change_audit.trace_id IS '触发变更请求的链�
 
 
 CREATE INDEX idx_oauth2_authorization_principal ON oauth2_authorization(principal_name);
+CREATE INDEX idx_oauth2_authorization_refresh_token ON oauth2_authorization USING HASH (refresh_token_value) WHERE refresh_token_value IS NOT NULL;
+CREATE INDEX idx_oauth2_authorization_auth_code ON oauth2_authorization USING HASH (authorization_code_value) WHERE authorization_code_value IS NOT NULL;
+CREATE INDEX idx_oauth2_authorization_state ON oauth2_authorization USING HASH (state) WHERE state IS NOT NULL;
 
 CREATE FUNCTION revoke_login_authorization() RETURNS trigger LANGUAGE plpgsql
 SET search_path FROM CURRENT AS $$

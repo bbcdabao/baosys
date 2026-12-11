@@ -45,19 +45,34 @@ const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastCh
 
 export function authVersion(): AuthVersion {
   if (!storageAvailable) return { ...memory }
+  let value: string | null
   try {
-    const value = localStorage.getItem(key)
-    if (value) {
-      const parsed = JSON.parse(value) as AuthVersion
-      if (
-        typeof parsed.accountEpoch === 'string' &&
-        typeof parsed.refreshRevision === 'string' &&
-        ['initial', 'login', 'refresh', 'logout', 'invalid'].includes(parsed.lastOperation)
-      )
-        memory = parsed
-    }
+    value = localStorage.getItem(key)
   } catch {
     storageAvailable = false
+    return { ...memory }
+  }
+  if (value) {
+    try {
+      const parsed: unknown = JSON.parse(value)
+      if (parsed && typeof parsed === 'object') {
+        const candidate = parsed as Partial<AuthVersion>
+        if (
+          typeof candidate.accountEpoch === 'string' &&
+          typeof candidate.refreshRevision === 'string' &&
+          typeof candidate.lastOperation === 'string' &&
+          ['initial', 'login', 'refresh', 'logout', 'invalid'].includes(candidate.lastOperation)
+        ) {
+          memory = {
+            accountEpoch: candidate.accountEpoch,
+            refreshRevision: candidate.refreshRevision,
+            lastOperation: candidate.lastOperation as AuthVersion['lastOperation']
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed JSON without permanently disabling localStorage sync.
+    }
   }
   return { ...memory }
 }

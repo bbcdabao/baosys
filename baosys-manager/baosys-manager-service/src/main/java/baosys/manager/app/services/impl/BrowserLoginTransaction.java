@@ -83,11 +83,8 @@ public class BrowserLoginTransaction {
 
     private Tokens issue(OAuth2Authorization authorization, Instant refreshExpiry) {
         var client = clients.findById(authorization.getRegisteredClientId());
-        Instant now = clock.instant();
-        Instant expiry = now.plus(client.getTokenSettings().getAccessTokenTimeToLive());
-        // 访问令牌的有效期不能超过当前会话的刷新期限。
-        if (expiry.isAfter(refreshExpiry)) {
-            expiry = refreshExpiry;
+        if (!refreshExpiry.isAfter(clock.instant())) {
+            throw unauthorized();
         }
         TokenIssuer.AccessTokenSubject subject;
         try {
@@ -95,16 +92,24 @@ public class BrowserLoginTransaction {
         } catch (OAuth2AuthenticationException exception) {
             throw unauthorized();
         }
-        if (!refreshExpiry.isAfter(clock.instant())) throw unauthorized();
-        var jwt = issuer.issueAccessToken(settings.getIssuer(), subject, now, expiry);
-        var refresh = issuer.issueRefreshToken(now, refreshExpiry);
+        Instant issuedAt = clock.instant();
+        if (!refreshExpiry.isAfter(issuedAt)) {
+            throw unauthorized();
+        }
+        Instant expiry = issuedAt.plus(client.getTokenSettings().getAccessTokenTimeToLive());
+        // 访问令牌的有效期不能超过当前会话的刷新期限。
+        if (expiry.isAfter(refreshExpiry)) {
+            expiry = refreshExpiry;
+        }
+        var jwt = issuer.issueAccessToken(settings.getIssuer(), subject, issuedAt, expiry);
+        var refresh = issuer.issueRefreshToken(issuedAt, refreshExpiry);
         authorizations.save(
             OAuth2Authorization.from(authorization)
                 .token(
                     new OAuth2AccessToken(
                         OAuth2AccessToken.TokenType.BEARER,
                         jwt.getTokenValue(),
-                        now,
+                        issuedAt,
                         expiry
                     ),
                     metadata ->

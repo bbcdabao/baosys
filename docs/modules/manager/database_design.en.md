@@ -112,7 +112,7 @@ Internal shared refresh retains the original absolute login expiry. With externa
 
 ## 5. Framework authorization and Session tables
 
-`oauth2_authorization` follows Spring Authorization Server's JDBC field structure with PostgreSQL TEXT/TIMESTAMPTZ variants. It stores grant type, registered client ID, principal, attributes, authorization codes, Access/Refresh/ID Tokens, their timestamps, and metadata. Primary key id is VARCHAR(100), with an additional `idx_oauth2_authorization_principal(principal_name)` index.
+`oauth2_authorization` follows Spring Authorization Server's JDBC field structure with PostgreSQL TEXT/TIMESTAMPTZ variants. It stores grant type, registered client ID, principal, attributes, authorization codes, Access/Refresh/ID Tokens, their timestamps, and metadata. Primary key id is VARCHAR(100), with `idx_oauth2_authorization_principal(principal_name)` and partial hash indexes on non-null `refresh_token_value`, `authorization_code_value`, and `state`.
 
 `oauth2_authorization_consent` uses composite primary key (registered_client_id, principal_name), with authorities holding consent content. The default client does not require user consent, but the JDBC consent service and table are configured.
 

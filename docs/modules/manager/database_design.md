@@ -112,7 +112,7 @@ AccountAuthorizationService 使用 JdbcTemplate 插入或按 authorization_id �
 
 ## 5. 官方授权和 Session 表
 
-`oauth2_authorization` 采用 Spring Authorization Server JDBC 字段结构，使用 PostgreSQL TEXT/TIMESTAMPTZ 类型变体。它保存授权类型、注册客户端 ID、主体、属性、授权码、Access/Refresh/ID Token 及其时间和元数据等。主键 id 为 VARCHAR(100)，另有 `idx_oauth2_authorization_principal(principal_name)` 索引。
+`oauth2_authorization` 采用 Spring Authorization Server JDBC 字段结构，使用 PostgreSQL TEXT/TIMESTAMPTZ 类型变体。它保存授权类型、注册客户端 ID、主体、属性、授权码、Access/Refresh/ID Token 及其时间和元数据等。主键 id 为 VARCHAR(100)，另有 `idx_oauth2_authorization_principal(principal_name)` 及针对非空 `refresh_token_value`、`authorization_code_value`、`state` 的部分哈希索引。
 
 `oauth2_authorization_consent` 以 (registered_client_id, principal_name) 为复合主键，authorities 保存授权确认内容。默认客户端不要求用户确认，但 JDBC consent 服务和表已配置。
 
