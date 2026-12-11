@@ -54,17 +54,40 @@ flowchart TD
 
 The root reactor aggregates five shared modules, the Manager aggregator, and Manager Web. Manager includes API and Service. The Web build plugins integrate the UIs. See [Maven dependency boundaries](dependency-boundaries.en.md) for scopes and verification.
 
-## 4. HTTP path model
+## 4. HTTP path model and reserved paths
 
-| Layer | Manager example |
-|---|---|
-| Browser entry | `/api/baosys-manager/v1/users` |
-| Gateway match | `/api/baosys-manager/**` |
-| After `StripPrefix=1` | `/baosys-manager/v1/users` |
-| Service context path | `/baosys-manager` |
-| API prefix | `/v1/users` |
+### 4.1 Business request and SPA layering
 
-The gateway provides `/api/baosys-manager/csrf`; `/baosys-manager/#/login` is the Vue login page. Server-side OAuth2/OIDC endpoints use Manager Service's context path. The gateway currently has no additional dedicated forwarding routes for these protocol endpoints.
+| Layer | General pattern | Manager example |
+|---|---|---|
+| Frontend SPA entry | `/baosys-<slug>/` | `/baosys-manager/` (308 redirect adds trailing slash while preserving query params) |
+| Browser API entry | `/api/baosys-<slug>/v1/...` | `/api/baosys-manager/v1/users` |
+| Gateway route match | `/api/baosys-<slug>/**` | `/api/baosys-manager/**` |
+| After `StripPrefix=1` | `/baosys-<slug>/v1/...` | `/baosys-manager/v1/users` |
+| Service context path | `/baosys-<slug>` | `/baosys-manager` |
+| Controller API prefix | `/v1/...` | `/v1/users` |
+
+### 4.2 Platform path conventions and reserved prefixes
+
+| Category | Path pattern | Host / routing flow | Auth, authorization & CSRF boundary | Public exposure |
+|---|---|---|---|---|
+| **Business APIs** | `/api/baosys-<slug>/**` | Nginx preserves path → subsystem Gateway (`StripPrefix=1`) → Service | First-match entry authority via `access-rules` (e.g., `MGR`, `DEMO`); when gateway CSRF is enabled, cookie-based writes require CSRF (explicit `Authorization: Bearer` is exempt); unconfigured `/api/**` paths are denied (`denyAll`) | Yes (via Nginx → Gateway) |
+| **Gateway CSRF** | `/api/baosys-<slug>/csrf` | Handled locally by each subsystem Gateway (`CsrfController`) | Automatically permitted; must match `/api/[a-zA-Z0-9-]+/csrf`, and each gateway must set a platform-unique `csrf-cookie-name` | Yes (via Nginx → Gateway) |
+| **Shared browser auth APIs** | `/api/baosys-manager/v1/browser-auth/**` | Manager Gateway → Manager Service | Permitted via gateway `permit-all-paths`; `BAOSYS_REFRESH_TOKEN` cookie path is scoped to `/api/baosys-manager/v1/browser-auth`; when gateway CSRF is enabled, writes remain CSRF-protected (not exempted by explicit Bearer headers) | Yes (via Nginx → Gateway) |
+| **Global shared APIs** | `/api/baosys-manager/v1/users/me`<br/>`/api/baosys-manager/v1/systems` | Manager Gateway → Manager Service | Placed before the `MGR` rule without `permission`; require authentication only, not `MGR` entry access | Yes (via Nginx → Gateway) |
+| **Frontend SPA & central auth views** | `/baosys-<slug>/` (Hash routing)<br/>`/baosys-manager/#/login`<br/>`/baosys-manager/#/sign-out` | Nginx strips prefix → subsystem Gateway static hosting | Static assets are public; all subsystems redirect sign-in and sign-out to Manager `#/login` and `#/sign-out` | Yes (via Nginx → Gateway) |
+| **OAuth 2.1 / OIDC endpoints** | `/baosys-manager/oauth2/**` (`authorize`/`token`/`jwks`/`revoke`/`introspect`)<br/>`/baosys-manager/userinfo`<br/>`/baosys-manager/connect/logout` | Nginx preserves path directly to Manager Service (bypasses Gateway) | Managed by Spring Authorization Server; PKCE `S256` is mandatory for authorization code requests; internal verifiers can fetch JWKS over the private network | Optional (expose via Nginx only when serving external OAuth clients) |
+| **OAuth / OIDC discovery** | `/baosys-manager/.well-known/openid-configuration`<br/>`/.well-known/oauth-authorization-server/baosys-manager` | Nginx directly to Manager Service (the latter rewrites to `/baosys-manager/.well-known/oauth-authorization-server`) | Public read-only metadata following OIDC Discovery and RFC 8414 conventions | Optional (same as above) |
+| **Gateway OAuth2 client (optional)** | `/oauth2/authorization/*`<br/>`/login/oauth2/code/*`<br/>`/logout` | Subsystem Gateway (only when `baosys.browser-oauth2.enabled=true`) | Mutually exclusive with the default shared-cookie mode; disabled by default on Manager Web | Only for gateways enabling this mode |
+| **Service framework paths** | `/login`, `/logout`, `/error` | Manager Service (under context path) | Intercepted by `AuthorizationServerConfiguration`'s `loginChain`; redirects to the shared Vue login page instead of rendering Spring's default login form | No |
+| **Health probes & Actuator** | `/actuator/health/**`, `/actuator/info`<br/>`/actuator/metrics`, `/actuator/gateway` (gateway read-only) | Local on each Gateway and Service | Shared baselines permit only `/actuator/health/**` and `/actuator/info` (`health.show-details=never`); all other `/actuator/**` endpoints require authentication | **No (internal / probes only)** |
+| **API docs** | `/swagger-ui/**`, `/v3/api-docs/**` | Manager Service (under context path) | Permitted in Manager Service's override section for local/internal debugging | **No (internal / dev only)** |
+
+### 4.3 Fallback exclusions and configuration rules
+
+- **SPA fallback exclusions**: `SpaWebConfiguration` always excludes `api`, `actuator`, `assets`, `oauth2`, `login/oauth2`, `logout`, and `csrf` from falling back to `index.html`; the shared gateway baseline (`baosys/gateway.yml`) also sets `common.spa.fallback.excluded-prefixes: [baosys-]` so one gateway does not swallow another subsystem's paths.
+- **Full-list override semantics**: Spring Boot replaces list properties rather than appending. Any application overriding `permit-all-paths` must explicitly keep `/actuator/health/**` and `/actuator/info`.
+- See [nginx-path-routing.conf](../nginx-path-routing.conf) and [Setup and deployment](../development.en.md#path-based-deployment-and-subsystem-integration) for reverse-proxy routing templates, and [Subsystem Integration Guide](../subsystem-integration-guide.md) for naming constraints when adding new subsystems.
 
 ## 5. Authentication and authorization flow
 

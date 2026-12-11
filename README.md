@@ -236,7 +236,8 @@ flowchart TB
 | **🧩 扩展与接入** | **[新子系统接入规范](docs/subsystem-integration-guide.md)** | 新增独立业务子系统的完整改动清单、权限/安全/前端/代理规范与验收标准 |
 | | [最小第二子系统样例](examples/notes/README.md) | 可运行的 `DEMO` 笔记子系统完整参考实现（`-Pexamples`） |
 | | [系统目录配置](baosys-systems.yml) | 查看子系统编码、入口地址与权限目录定义方式 |
-| **🏛️ 架构与规范** | [系统设计](docs/system.md) | 请求链路、认证授权、接口与数据库总览 |
+| **🏛️ 架构与规范** | [系统总体架构与路径约定](docs/architecture/system_architecture.md) | 模块职责、依赖图、HTTP 路径模型与全平台保留路径速查（API/OAuth2.1/Actuator） |
+| | [系统设计](docs/system.md) | 请求链路、认证授权、接口与数据库总览 |
 | | [公共基础设施](docs/shared-infrastructure.md) | SPA 托管、稳定账户 ID、前端认证协调、日志与运维基线 |
 | | [Maven 依赖边界](docs/architecture/dependency-boundaries.md) | 模块分层方向、依赖声明原则与隔离验证方法 |
 | | [开发约定](docs/conventions.md) & [前端开发规范](docs/frontend-conventions.md) | 后端分层、数据库迁移规范与前端 Store / UI 约定 |

@@ -54,17 +54,40 @@ flowchart TD
 
 根 Reactor 聚合五个公共模块、Manager 聚合模块和 Manager Web 网关；Manager 包含 API 和 Service。UI 由 Manager Web 构建插件集成。详细作用域和验证方式见 [Maven 依赖边界](dependency-boundaries.md)。
 
-## 4. HTTP 路径模型
+## 4. HTTP 路径模型与约定路径
 
-| 层次 | Manager 示例 |
-|---|---|
-| 浏览器入口 | `/api/baosys-manager/v1/users` |
-| 网关匹配 | `/api/baosys-manager/**` |
-| `StripPrefix=1` 后 | `/baosys-manager/v1/users` |
-| 服务 context-path | `/baosys-manager` |
-| API 前缀 | `/v1/users` |
+### 4.1 业务请求与 SPA 分层模型
 
-`/api/baosys-manager/csrf` 由网关提供，`/baosys-manager/#/login` 是 Vue 登录页。服务端 OAuth2/OIDC 端点使用 Manager Service 的 context-path，当前网关没有额外配置这些协议端点的专用转发路由。
+| 层次 | 通用模板 | Manager 示例 |
+|---|---|---|
+| 前端 SPA 入口 | `/baosys-<slug>/` | `/baosys-manager/`（无尾斜杠时 308 补齐并保留查询参数） |
+| 浏览器 API 入口 | `/api/baosys-<slug>/v1/...` | `/api/baosys-manager/v1/users` |
+| 网关路由匹配 | `/api/baosys-<slug>/**` | `/api/baosys-manager/**` |
+| 网关 `StripPrefix=1` 后 | `/baosys-<slug>/v1/...` | `/baosys-manager/v1/users` |
+| 服务 `context-path` | `/baosys-<slug>` | `/baosys-manager` |
+| 控制器接口前缀 | `/v1/...` | `/v1/users` |
+
+### 4.2 平台约定与保留路径速查
+
+| 分类 | 路径模式 | 承载端 / 路由流向 | 认证、授权与 CSRF 边界 | 公网暴露 |
+|---|---|---|---|---|
+| **业务 API** | `/api/baosys-<slug>/**` | Nginx 保留路径 → 对应子系统 Gateway（剥离 `/api`）→ Service | 按 `access-rules` 首次匹配校验入口权限（如 `MGR`、`DEMO`）；开启网关 CSRF 时 Cookie 写请求需校验 CSRF（显式 `Authorization: Bearer` 豁免）；未匹配任何规则的 `/api/**` 网关一律拒绝（`denyAll`） | 是（经 Nginx → Gateway） |
+| **网关 CSRF** | `/api/baosys-<slug>/csrf` | 对应子系统 Gateway 本地处理（`CsrfController`） | 自动加入公开路径；格式须匹配 `/api/[a-zA-Z0-9-]+/csrf`，各网关须配置全平台唯一的 `csrf-cookie-name` | 是（经 Nginx → Gateway） |
+| **共享认证 API** | `/api/baosys-manager/v1/browser-auth/**` | Manager Gateway → Manager Service | 网关 `permit-all-paths` 放行；`BAOSYS_REFRESH_TOKEN` Cookie Path 限定为 `/api/baosys-manager/v1/browser-auth`；开启网关 CSRF 时写请求仍受 CSRF 保护（不因显式 Bearer 豁免） | 是（经 Nginx → Gateway） |
+| **全局共享 API** | `/api/baosys-manager/v1/users/me`<br/>`/api/baosys-manager/v1/systems` | Manager Gateway → Manager Service | 须排在 `MGR` 规则之前且省略 `permission`，仅要求有效登录身份，不要求 `MGR` 入口权限 | 是（经 Nginx → Gateway） |
+| **前端 SPA 与统一登录/登出** | `/baosys-<slug>/`（Hash 路由）<br/>`/baosys-manager/#/login`<br/>`/baosys-manager/#/sign-out` | Nginx 剥离前缀 → 对应子系统 Gateway 静态托管 | 静态资源公开；所有子系统登录与退出统一跳转 Manager 的 `#/login` 与 `#/sign-out` | 是（经 Nginx → Gateway） |
+| **OAuth 2.1 / OIDC 协议端点** | `/baosys-manager/oauth2/**`（`authorize`/`token`/`jwks`/`revoke`/`introspect`）<br/>`/baosys-manager/userinfo`<br/>`/baosys-manager/connect/logout` | Nginx 保留路径直转 Manager Service（不经 Gateway） | 由 Spring Authorization Server 托管，授权码强制 PKCE `S256`；内部服务验签 JWKS 可直连内网 Service | 按需（仅接入外部 OAuth 客户端时经 Nginx 暴露） |
+| **OAuth / OIDC 发现端点** | `/baosys-manager/.well-known/openid-configuration`<br/>`/.well-known/oauth-authorization-server/baosys-manager` | Nginx 直转 Manager Service（后者映射至 `/baosys-manager/.well-known/oauth-authorization-server`） | 公开只读元数据；遵循 OIDC Discovery 与 RFC 8414 路径约定 | 按需（同上） |
+| **网关 OAuth2 客户端（可选）** | `/oauth2/authorization/*`<br/>`/login/oauth2/code/*`<br/>`/logout` | 业务子系统 Gateway（仅 `baosys.browser-oauth2.enabled=true` 时启用） | 与默认共享 Cookie 模式严格互斥；Manager Web 默认关闭 | 仅启用该模式的外部网关 |
+| **Service 框架保留路径** | `/login`、`/logout`、`/error` | Manager Service（基于 `context-path`） | 由 `AuthorizationServerConfiguration` 的 `loginChain` 拦截，不生成默认表单，统一跳转共用 Vue 登录页 | 否 |
+| **健康探针与运维端点** | `/actuator/health/**`、`/actuator/info`<br/>`/actuator/metrics`、`/actuator/gateway`（仅网关只读） | 各 Gateway 与 Service 本地 | 基线默认仅放行 `/actuator/health/**` 与 `/actuator/info`（`health.show-details=never`）；其余 `/actuator/**` 一律要求有效认证 | **否（仅内网 / 探针）** |
+| **API 文档** | `/swagger-ui/**`、`/v3/api-docs/**` | Manager Service（基于 `context-path`） | Manager Service 覆盖段中放行，仅用于开发与内网调试 | **否（仅内网 / 开发）** |
+
+### 4.3 保留前缀与配置约束
+
+- **SPA 回退排除清单**：`SpaWebConfiguration` 内置排除 `api`、`actuator`、`assets`、`oauth2`、`login/oauth2`、`logout`、`csrf`，不将其回退到 `index.html`；网关基线（`baosys/gateway.yml`）同时配置 `common.spa.fallback.excluded-prefixes: [baosys-]`，避免误吞其他子系统路径。
+- **公开路径列表整表覆盖**：Spring Boot 对列表属性采用整表替换而非追加，应用覆写 `permit-all-paths` 时必须显式保留 `/actuator/health/**` 与 `/actuator/info`。
+- 完整 Nginx 路由模板见 [nginx-path-routing.conf](../nginx-path-routing.conf) 与 [启动与部署](../development.md#按路径部署与子系统接入)；新增子系统的命名与路径约束见 [新子系统接入规范](../subsystem-integration-guide.md#2-接入前必须确定的命名与元参数)。
 
 ## 5. 认证与授权链路
 

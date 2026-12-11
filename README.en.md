@@ -236,7 +236,8 @@ flowchart TB
 | **🧩 Integration** | **[Subsystem Integration Guide](docs/subsystem-integration-guide.md)** | Complete checklist and acceptance criteria for adding a new subsystem (Chinese) |
 | | [Minimal Second Subsystem](examples/notes/README.md) | Runnable `DEMO` Notes subsystem reference (`-Pexamples`) |
 | | [System Catalog](baosys-systems.yml) | Subsystem codes, UI base URLs, and permission catalog definition |
-| **🏛️ Architecture** | [System design](docs/system.en.md) | Request flow, authentication, authorization, APIs, and database |
+| **🏛️ Architecture** | [System architecture & path conventions](docs/architecture/system_architecture.en.md) | Layer boundaries, HTTP path model, and reserved path reference (API / OAuth 2.1 / Actuator) |
+| | [System design](docs/system.en.md) | Request flow, authentication, authorization, APIs, and database |
 | | [Shared infrastructure](docs/shared-infrastructure.en.md) | SPA hosting, stable `account_id`, frontend auth coordination, logging & ops |
 | | [Maven dependency boundaries](docs/architecture/dependency-boundaries.en.md) | Layering rules, dependency hygiene, and isolation verification |
 | | [Development conventions](docs/conventions.en.md) & [Frontend conventions](docs/frontend-conventions.md) | Backend layering, Flyway rules, and frontend store/UI contracts |
