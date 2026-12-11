@@ -5,7 +5,7 @@ WORKDIR /baosys-manager
 COPY target/baosys-manager.jar app.jar
 
 ENV TZ=Asia/Shanghai
-ENV JAVA_OPTS="-Xms512m -Xmx512m -Djava.security.egd=file:/dev/./urandom"
+ENV JAVA_OPTS="-Xms512m -Xmx512m"
 ENV ARGS=""
 EXPOSE 9090
 

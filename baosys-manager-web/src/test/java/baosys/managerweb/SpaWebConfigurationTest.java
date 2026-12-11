@@ -1,7 +1,6 @@
 package baosys.managerweb;
 
 import org.junit.jupiter.api.Test;
-import baosys.common.gateway.autoconfigure.SpaWebAutoConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
@@ -19,42 +18,6 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 @AutoConfigureWebTestClient
 @ActiveProfiles("test")
 class SpaWebConfigurationTest {
-
-    @Autowired
-    private org.springframework.context.ApplicationContext diagnosticContext;
-
-    @org.junit.jupiter.api.BeforeEach
-    void resourceDiagnostics() {
-        System.out.println(
-            "SPA_CONFIG=" + diagnosticContext.getBeansOfType(SpaWebAutoConfiguration.class)
-        );
-        for (String path : java.util.List.of(
-            "static/",
-            "static/index.html",
-            "static/assets/test.css"
-        )) {
-            System.out.println(
-                "SPA_RESOURCE=" + path + " -> " + getClass().getClassLoader().getResource(path)
-            );
-        }
-        diagnosticContext
-            .getBeansOfType(org.springframework.web.reactive.handler.SimpleUrlHandlerMapping.class)
-            .forEach((name, mapping) ->
-                mapping.getHandlerMap().forEach((pattern, handler) -> {
-                    if (
-                        handler instanceof
-                            org.springframework.web.reactive.resource.ResourceWebHandler resource
-                    ) {
-                        System.out.println(
-                            "SPA_HANDLER=" +
-                                pattern +
-                                " resolvers=" +
-                                resource.getResourceResolvers()
-                        );
-                    }
-                })
-            );
-    }
 
     private static final String TEST_STYLESHEET_PATH = "/assets/test.css";
 
