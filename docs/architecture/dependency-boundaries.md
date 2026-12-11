@@ -12,7 +12,7 @@
 
 | 模块 | 当前直接依赖和职责 |
 |---|---|
-| common | common-api、SLF4J、Jackson、基础 Spring beans/core/context/boot、spring-security-crypto；提供错误码、追踪标识、受管执行器、统一 `PasswordEncoder` 自动配置和共享资源；不依赖 Servlet/MVC/WebFlux/Reactor/Security 核心 |
+| common | common-api、SLF4J、基础 Spring beans/core/context/boot、spring-security-crypto；提供错误码、追踪标识、受管执行器、统一 `PasswordEncoder` 自动配置和共享资源；不依赖 Servlet/MVC/WebFlux/Reactor/Security 核心 |
 | common-api | 无第三方依赖，提供 `ApiResponse`、`PageResponse` |
 | common-security-core | Spring Security JWT/authority 共享契约、公开路径配置基类与公共令牌签发；不依赖 Manager、common-api、Spring Boot 或 Web starter |
 | common-resource | security-core、common、common-api、MVC 和 Servlet 安全（含 `ResourceSecurityProperties` 与稳定账户 ID 读取 `JwtAccountId`）；包含 Servlet 错误响应、追踪和 MVC 异步配置；Servlet API 为 provided |

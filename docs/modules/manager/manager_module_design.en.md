@@ -13,12 +13,10 @@ Related documents: [Authentication and sessions](auth_and_session.en.md), [Permi
 ```text
 baosys-manager/
 ├── baosys-manager-api/
-│   └── baosys.manager.api
-│       ├── UserApi
-│       ├── LoginSessionApi
-│       ├── SystemCatalogApi
-│       ├── BrowserAuthApi
-│       └── dto
+│   └── baosys.manager.api.module
+│       ├── contract (UserApi / LoginSessionApi / SystemCatalogApi / BrowserAuthApi)
+│       ├── payloads
+│       └── responses
 └── baosys-manager-service/
     └── baosys.manager
         ├── ManagerApplication

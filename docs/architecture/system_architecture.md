@@ -30,7 +30,7 @@ flowchart LR
 
 Manager Service 使用 `app + infra` 分层：Controller 调用应用服务，应用服务编排 Mapper 和基础设施。共享登录由 `app/services/BrowserAuthAppService` 编排，`app/services/impl/BrowserLoginTransaction` 承担登录完成、刷新和退出事务，`infra/security/AccountAuthenticator` 负责事务外密码校验。当前没有独立 Domain/Agent 层。
 
-JWT 签发位于 Manager Service，当前没有独立 issuer 模块。`baosys-common` 提供错误码、追踪标识和受管执行器；Web 异常处理与追踪装配分别位于 common-resource 和 common-gateway。网关不访问业务数据库，前端权限展示也不构成可信授权边界。
+公共 `TokenIssuer` 位于 `common-security-core`，由 Manager Service 装配并执行 JWT 签发，当前没有独立 issuer 模块。`baosys-common` 提供错误码、追踪标识和受管执行器；Web 异常处理与追踪装配分别位于 common-resource 和 common-gateway。网关不访问业务数据库，前端权限展示也不构成可信授权边界。
 
 ## 3. 构建依赖
 

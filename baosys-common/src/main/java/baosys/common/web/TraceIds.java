@@ -1,6 +1,7 @@
 package baosys.common.web;
 
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.slf4j.MDC;
 import org.springframework.util.StringUtils;
 
@@ -12,6 +13,7 @@ public final class TraceIds {
     public static final String MDC_KEY = "traceId";
     public static final String HEADER_NAME = "X-Trace-Id";
     public static final String ATTRIBUTE = TraceIds.class.getName();
+    private static final Pattern VALID_TRACE_ID = Pattern.compile("[A-Za-z0-9._-]{1,128}");
 
     private TraceIds() {}
 
@@ -28,7 +30,7 @@ public final class TraceIds {
     }
 
     public static String normalize(String candidate) {
-        return candidate != null && candidate.matches("[A-Za-z0-9._-]{1,128}")
+        return candidate != null && VALID_TRACE_ID.matcher(candidate).matches()
             ? candidate : create();
     }
 }

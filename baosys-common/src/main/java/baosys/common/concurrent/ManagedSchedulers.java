@@ -16,6 +16,7 @@ public final class ManagedSchedulers {
         scheduler.setRemoveOnCancelPolicy(true);
         scheduler.setContinueExistingPeriodicTasksAfterShutdownPolicy(false);
         scheduler.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        scheduler.setWaitForTasksToCompleteOnShutdown(true);
         scheduler.setAwaitTerminationSeconds(shutdownSeconds);
         scheduler.setErrorHandler(ex -> LoggerFactory.getLogger(ManagedSchedulers.class).error("Scheduled task failed", ex));
         return scheduler;

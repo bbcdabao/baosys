@@ -30,7 +30,7 @@ The runnable application consists of UI, Manager Web, Manager Service, and Postg
 
 Manager Service uses `app + infra` layers. Controllers call application services, which orchestrate mappers and infrastructure. `app/services/BrowserAuthAppService` orchestrates shared login; `app/services/impl/BrowserLoginTransaction` handles login completion, refresh, and logout transactions; `infra/security/AccountAuthenticator` checks passwords outside transactions. There is no separate Domain/Agent layer.
 
-JWT issuance lives in Manager Service; there is no separate issuer module. `baosys-common` provides error codes, trace IDs and managed executors; Web error handling and tracing live in common-resource and common-gateway. The gateway does not access business databases, and frontend permission display is not a trusted authorization boundary.
+The shared `TokenIssuer` lives in `common-security-core` and is wired by Manager Service for JWT issuance; there is no separate issuer module. `baosys-common` provides error codes, trace IDs and managed executors; Web error handling and tracing live in common-resource and common-gateway. The gateway does not access business databases, and frontend permission display is not a trusted authorization boundary.
 
 ## 3. Build dependencies
 

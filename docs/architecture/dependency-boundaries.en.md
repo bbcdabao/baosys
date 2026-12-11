@@ -12,7 +12,7 @@ The table omits the `baosys-` prefix:
 
 | Module | Current direct dependencies and responsibility |
 |---|---|
-| common | common-api, SLF4J, Jackson, base Spring beans/core/context/boot and spring-security-crypto; error codes, trace IDs, managed executors, the unified `PasswordEncoder` auto-configuration and shared resources; no Servlet/MVC/WebFlux/Reactor/Security-core dependency |
+| common | common-api, SLF4J, base Spring beans/core/context/boot and spring-security-crypto; error codes, trace IDs, managed executors, the unified `PasswordEncoder` auto-configuration and shared resources; no Servlet/MVC/WebFlux/Reactor/Security-core dependency |
 | common-api | No third-party dependencies; provides `ApiResponse` and `PageResponse` |
 | common-security-core | Shared Spring Security JWT/authority contracts, endpoint-access config base class, and shared token issuance; no Manager, common-api, Spring Boot, or Web starter dependency |
 | common-resource | security-core, common, common-api, MVC and Servlet security (including `ResourceSecurityProperties` and stable account ID reader `JwtAccountId`); Servlet error responses, tracing and MVC async configuration; Servlet API is provided |

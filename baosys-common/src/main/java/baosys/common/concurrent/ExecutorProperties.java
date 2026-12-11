@@ -5,7 +5,7 @@ package baosys.common.concurrent;
  */
 public class ExecutorProperties {
 
-    private int corePoolSize = 100;
+    private int corePoolSize = 8;
     public int getCorePoolSize() {
         return corePoolSize;
     }
@@ -13,7 +13,7 @@ public class ExecutorProperties {
         corePoolSize = value;
     }
 
-    private int maxPoolSize = 500;
+    private int maxPoolSize = 32;
     public int getMaxPoolSize() {
         return maxPoolSize;
     }
@@ -21,7 +21,7 @@ public class ExecutorProperties {
         maxPoolSize = value;
     }
 
-    private int queueCapacity = 1000;
+    private int queueCapacity = 256;
     public int getQueueCapacity() {
         return queueCapacity;
     }
