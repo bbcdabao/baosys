@@ -141,6 +141,7 @@
         <version>${frontend-maven-plugin.version}</version>
         <configuration>
           <workingDirectory>${ui.path}</workingDirectory>
+          <installDirectory>${project.parent.basedir}/target/node</installDirectory>
           <nodeVersion>${node.version}</nodeVersion>
           <npmVersion>${npm.version}</npmVersion>
           <skip>${skip.frontend}</skip>
@@ -148,14 +149,14 @@
         <executions>
           <execution>
             <id>install-node-and-npm</id>
-            <phase>generate-resources</phase>
+            <phase>prepare-package</phase>
             <goals>
               <goal>install-node-and-npm</goal>
             </goals>
           </execution>
           <execution>
             <id>npm-ci</id>
-            <phase>generate-resources</phase>
+            <phase>prepare-package</phase>
             <goals>
               <goal>npm</goal>
             </goals>
@@ -165,7 +166,7 @@
           </execution>
           <execution>
             <id>npm-build</id>
-            <phase>generate-resources</phase>
+            <phase>prepare-package</phase>
             <goals>
               <goal>npm</goal>
             </goals>

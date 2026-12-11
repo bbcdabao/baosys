@@ -105,7 +105,7 @@ Manager 默认生产构建不绑定主机名，同一路径下更换域名无需
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
 | `SHUTDOWN_TIMEOUT` | `20s` | 每个 Spring graceful-shutdown 阶段等待时间 |
-| `LOGGING_FILE_PATH` 或 `LOG_PATH` | 工作目录等日志配置默认值 | 日志文件目录 |
+| `LOGGING_FILE_PATH` 或 `LOG_PATH` | `logs`（相对于当前工作目录） | 日志文件目录 |
 | `LOGGING_FILE_NAME` | 各应用独立文件名 | 完整日志文件路径 |
 | `LOGGING_LEVEL_ROOT` | `INFO` | 根日志级别 |
 | `LOGGING_LOGBACK_ROLLINGPOLICY_MAX_FILE_SIZE` | `10MB` | 单个日志滚动大小 |

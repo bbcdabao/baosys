@@ -105,7 +105,7 @@ Shared baseline: [operations.yml](../baosys-common/src/main/resources/baosys/ope
 | Variable | Default | Description |
 |---|---|---|
 | `SHUTDOWN_TIMEOUT` | `20s` | Wait time for each Spring graceful-shutdown phase |
-| `LOGGING_FILE_PATH` or `LOG_PATH` | Logging configuration default | Log-file directory |
+| `LOGGING_FILE_PATH` or `LOG_PATH` | `logs` (relative to working directory) | Log-file directory |
 | `LOGGING_FILE_NAME` | Application-specific default | Complete log-file path |
 | `LOGGING_LEVEL_ROOT` | `INFO` | Root log level |
 | `LOGGING_LOGBACK_ROLLINGPOLICY_MAX_FILE_SIZE` | `10MB` | Per-log rollover size |

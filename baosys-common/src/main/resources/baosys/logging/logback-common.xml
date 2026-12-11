@@ -7,7 +7,7 @@
   <property name="FILE_LOG_CHARSET" value="${FILE_LOG_CHARSET:-UTF-8}" />
   <include resource="org/springframework/boot/logging/logback/defaults.xml" />
   <!-- Preserve per-application filenames when multiple JVMs share LOG_PATH. -->
-  <springProperty name="CONFIGURED_LOG_FILE" source="logging.file.name" defaultValue="${LOG_PATH:-.}/${APP_NAME}.log" />
+  <springProperty name="CONFIGURED_LOG_FILE" source="logging.file.name" defaultValue="${LOG_PATH:-logs}/${APP_NAME}.log" />
   <property name="LOG_FILE" value="${CONFIGURED_LOG_FILE}" />
   <property name="LOGBACK_ROLLINGPOLICY_MAX_FILE_SIZE" value="${LOGBACK_ROLLINGPOLICY_MAX_FILE_SIZE:-5MB}" />
   <include resource="org/springframework/boot/logging/logback/console-appender.xml" />
@@ -18,14 +18,14 @@
       <charset>${FILE_LOG_CHARSET}</charset>
     </encoder>
 
-    <!-- 固定窗口策略：只保留 1~3 共 3 个历史文件，结尾为 .log 彻底关闭压缩 -->
+    <!-- 固定窗口策略：只保留 1~3 共 3 个历史文件，不以 .gz/.zip 结尾故不压缩 -->
     <rollingPolicy class="ch.qos.logback.core.rolling.FixedWindowRollingPolicy">
-      <fileNamePattern>${LOG_FILE}.%i.log</fileNamePattern>
+      <fileNamePattern>${LOG_FILE}.%i</fileNamePattern>
       <minIndex>1</minIndex>
       <maxIndex>3</maxIndex>
     </rollingPolicy>
 
-    <!-- 触发条件：单个文件达到 10MB 自动滚动 -->
+    <!-- 触发条件：单个文件达到 LOGBACK_ROLLINGPOLICY_MAX_FILE_SIZE（默认 5MB）自动滚动 -->
     <triggeringPolicy class="ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy">
       <maxFileSize>${LOGBACK_ROLLINGPOLICY_MAX_FILE_SIZE}</maxFileSize>
     </triggeringPolicy>

@@ -76,7 +76,7 @@
         <executions>
           <execution>
             <id>copy-ui-into-jar</id>
-            <phase>process-resources</phase>
+            <phase>prepare-package</phase>
             <goals>
               <goal>copy-resources</goal>
             </goals>

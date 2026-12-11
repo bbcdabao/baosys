@@ -221,7 +221,7 @@ test('Maven: test/package/clean preserve runtime data; an arbitrary application 
     const snapshots = preserved.map(file => fs.readFileSync(path.join(directory, file)));
     function maven(phase) {
         assert.equal(path.dirname(fs.realpathSync(directory)), fs.realpathSync(suite));
-        const args = ['-B', '-o', '-ntp', phase];
+        const args = ['-B', '-o', '-ntp', '-Dcheckstyle.skip=true', phase];
         const result = windows
             ? command('cmd.exe', ['/d', '/s', '/c', 'mvn.cmd', ...args], { cwd: directory })
             : command('mvn', args, { cwd: directory });
