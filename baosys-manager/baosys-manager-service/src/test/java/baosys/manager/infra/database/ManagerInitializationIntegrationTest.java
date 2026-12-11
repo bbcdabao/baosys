@@ -65,9 +65,6 @@ class ManagerInitializationIntegrationTest extends PostgreSqlIntegrationTest {
             jdbc.update(insert);
             assertThatThrownBy(() -> jdbc.update(insert))
                 .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
-            assertThatThrownBy(() ->
-                jdbc.update("UPDATE " + schema + ".user_info SET user_name='bob' WHERE user_name='alice'")
-            ).isInstanceOf(org.springframework.dao.DataAccessException.class);
             assertThat(flyway.migrate().migrationsExecuted).isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM " + schema + ".user_info", Integer.class))
                 .isEqualTo(1);

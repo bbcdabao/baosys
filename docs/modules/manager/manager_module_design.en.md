@@ -109,7 +109,7 @@ Shared login accepts username (required, at most 128 characters), password (requ
 
 ## 5. Core business rules
 
-1. Account names are trimmed before creation, at most 32 characters, globally unique, and immutable after creation. Database uniqueness and trigger enforce concurrency safety and immutability; duplicate-key conflicts on creation map to 409 (`USER_409_001`).
+1. Account names are trimmed before creation, at most 32 characters, globally unique, and immutable in the application layer after creation. Database uniqueness protects concurrent writes; duplicate-key conflicts on creation map to 409 (`USER_409_001`).
 2. Creation passwords are required, at least 8 characters, and at most 72 UTF-8 bytes (matching BCrypt). A null, empty, or whitespace-only update password leaves it unchanged; a new password follows the same rule without silent truncation and returns `USER_400_003` when invalid.
 3. permissions is required, but an empty set is valid. Unknown permissions or API permissions without their owning system access are rejected.
 4. Omitted enabled defaults to true on creation and preserves the existing value on update. Disabled accounts cannot log in or refresh.

@@ -126,9 +126,8 @@ The framework JDBC service handles token serialization; user_login has no refres
 
 | Trigger/function | Behavior |
 |---|---|
-| prevent_user_name_change | Before updating `user_info`, rejects any change to `user_name` |
 | revoke_login_authorization | After user_login deletion, deletes the matching authorization and Session identified by authentication_session_id |
-| revoke_changed_account_authorizations | After user_info deletion or password/enabled/permission changes, deletes all authorizations and sessions for the account ID |
+| revoke_changed_account_authorizations | After user_info deletion or username/password/enabled/permission changes, deletes all authorizations and sessions for the account ID |
 | cleanup_inactive_user_login_sessions() | Deletes only expired expires_at records; locks at most 100 accounts in ascending ID order, skips busy accounts with SKIP LOCKED, rechecks under lock, deletes, and returns the count |
 
 Authorization deletion cascades to the projection; projection deletion cleans up its authorization and Session. Revocation from either entry propagates across related records. Audit records are outside the cascade.

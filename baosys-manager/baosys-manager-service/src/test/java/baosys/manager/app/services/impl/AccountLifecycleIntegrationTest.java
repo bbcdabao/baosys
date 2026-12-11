@@ -201,14 +201,10 @@ class AccountLifecycleIntegrationTest extends PostgreSqlIntegrationTest {
     }
 
     @Test
-    void shouldKeepUserNameImmutableAndPreserveSessionsWhenAuthorizationUnchanged() {
+    void shouldPreserveSessionsWhenAuthorizationUnchanged() {
         UserResponse user = createUser();
         try {
             var login = auth.login(loginRequest(user));
-            assertThatThrownBy(() ->
-                jdbc.update("UPDATE user_info SET user_name = ? WHERE id = ?", "renamed", user.id())
-            ).isInstanceOf(org.springframework.dao.DataAccessException.class);
-
             var updated = users.update(
                 new UserUpdateRequest(
                     user.id(),
