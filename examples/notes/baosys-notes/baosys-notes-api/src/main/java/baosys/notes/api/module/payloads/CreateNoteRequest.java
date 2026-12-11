@@ -1,4 +1,4 @@
-package baosys.notes.api;
+package baosys.notes.api.module.payloads;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;

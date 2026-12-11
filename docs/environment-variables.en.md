@@ -76,7 +76,7 @@ Catalog: [baosys-systems.yml](../baosys-systems.yml).
 | `BASE_URL` | `http://localhost:` | Protocol and host prefix for subsystem UI URLs |
 | `MANAGER_UI_URL_SUFFIX` | `8080/baosys-manager/` | MGR UI suffix; use `5173/baosys-manager/` for Vite development |
 
-Additional subsystem suffixes follow the same pattern—for example, the minimal second-subsystem catalog [baosys-systems-demo.yml](../examples/notes/baosys-systems-demo.yml) uses `NOTES_UI_URL_SUFFIX` for `DEMO`—but only when a loaded catalog entry reads that placeholder. The default catalog [baosys-systems.yml](../baosys-systems.yml) registers MGR only.
+Additional subsystem suffixes follow the same pattern—for example, when adding the `DEMO` notes subsystem to the catalog using `NOTES_UI_URL_SUFFIX` (see [examples/notes/README.md](../examples/notes/README.md))—but only when a loaded catalog entry reads that placeholder. The default catalog [baosys-systems.yml](../baosys-systems.yml) registers MGR only.
 
 Every generated UI URL must satisfy:
 

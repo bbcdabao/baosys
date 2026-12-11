@@ -1,4 +1,4 @@
-package baosys.notes.api;
+package baosys.notes.api.module.responses;
 
 import java.time.OffsetDateTime;
 

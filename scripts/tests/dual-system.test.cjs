@@ -181,11 +181,22 @@ before(async () => {
     });
     await new Promise(resolve => probe.listen(0, '0.0.0.0', resolve));
 
-    const routes = fs.readFileSync(path.join(root, 'examples/notes/nginx-dual-system.conf'), 'utf8')
+    const baseRoutes = fs.readFileSync(path.join(root, 'docs/nginx-path-routing.conf'), 'utf8')
         .replaceAll('127.0.0.1:9090', `host.docker.internal:${managerServicePort}`)
-        .replaceAll('127.0.0.1:8080', `host.docker.internal:${managerWebPort}`)
-        .replaceAll('127.0.0.1:9091', `host.docker.internal:${notesServicePort}`)
-        .replaceAll('127.0.0.1:8081', `host.docker.internal:${notesWebPort}`);
+        .replaceAll('127.0.0.1:8080', `host.docker.internal:${managerWebPort}`);
+    const routes = `${baseRoutes.trimEnd()}
+
+# DEMO Notes subsystem routes appended dynamically for dual-system E2E
+location ^~ /api/baosys-notes/ {
+    proxy_pass http://host.docker.internal:${notesWebPort};
+}
+location = /baosys-notes {
+    return 308 /baosys-notes/$is_args$args;
+}
+location ^~ /baosys-notes/ {
+    proxy_pass http://host.docker.internal:${notesWebPort}/;
+}
+`;
     fs.writeFileSync(path.join(directory, 'routes.conf'), routes);
     fs.writeFileSync(path.join(directory, 'nginx.conf'), `
 events {}
@@ -241,12 +252,26 @@ http {
         LOG_PATH: path.join(directory, 'logs'),
     };
 
+    const dualSystemsPath = path.join(directory, 'baosys-systems-dual.yml');
+    const baseSystems = fs.readFileSync(path.join(root, 'baosys-systems.yml'), 'utf8').trimEnd();
+    fs.writeFileSync(dualSystemsPath, `${baseSystems}
+    - system-type: DEMO
+      ui-base-url: "\${baosys.ui-base-url-pre}\${NOTES_UI_URL_SUFFIX:8081/baosys-notes/}"
+      home-path: /
+      name: { zh-CN: 便笺示例, en-US: Notes Demo }
+      permissions:
+        - code: DEMO:note:list
+          name: { zh-CN: 查看便笺, en-US: View notes }
+        - code: DEMO:note:create
+          name: { zh-CN: 新建便笺, en-US: Create notes }
+`);
+
     startJava('manager-service', 'baosys-manager/baosys-manager-service/target/baosys-manager.jar', {
         ...common, ...dbEnv,
         MANAGER_FORWARD_HEADERS_STRATEGY: 'framework',
         MANAGER_PORT: String(managerServicePort),
         JWT_JWK_SET_LOCATION: pathToFileURL(path.join(directory, 'jwks.json')).href,
-        BAOSYS_SYSTEMS_CONFIG: pathToFileURL(path.join(root, 'examples/notes/baosys-systems-demo.yml')).href,
+        BAOSYS_SYSTEMS_CONFIG: pathToFileURL(dualSystemsPath).href,
         DEFAULT_ADMIN_ENABLED: 'true',
         DEFAULT_ADMIN_USERNAME: 'admin',
         DEFAULT_ADMIN_PASSWORD: adminPassword,
@@ -257,12 +282,12 @@ http {
         MANAGER_SERVICE_URL: `http://127.0.0.1:${managerServicePort}`,
         GATEWAY_TRUSTED_PROXIES: trustedProxies,
     });
-    startJava('notes-service', 'examples/notes/notes-service/target/baosys-notes.jar', {
+    startJava('notes-service', 'examples/notes/baosys-notes/baosys-notes-service/target/baosys-notes.jar', {
         ...common, ...dbEnv,
         NOTES_FORWARD_HEADERS_STRATEGY: 'framework',
         NOTES_PORT: String(notesServicePort),
     });
-    startJava('notes-web', 'examples/notes/notes-web/target/baosys-notes-web.jar', {
+    startJava('notes-web', 'examples/notes/baosys-notes-web/target/baosys-notes-web.jar', {
         ...common,
         NOTES_GATEWAY_PORT: String(notesWebPort),
         NOTES_SERVICE_URL: `http://127.0.0.1:${notesServicePort}`,

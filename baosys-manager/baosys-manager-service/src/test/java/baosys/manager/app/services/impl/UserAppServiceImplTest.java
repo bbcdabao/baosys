@@ -347,6 +347,23 @@ class UserAppServiceImplTest {
     }
 
     @Test
+    void shouldTreatBlankSystemTypeFilterAsUnfilteredInList() {
+        var emptyPage = new com.baomidou.mybatisplus.extension.plugins.pagination.Page<UserInfoEntity>(
+            1,
+            20
+        );
+        emptyPage.setRecords(java.util.List.of());
+        emptyPage.setTotal(0);
+        when(userMapper.selectPageByName("alice", null, 0, 20)).thenReturn(emptyPage);
+        when(loginMapper.selectActiveUserIds(any(), any())).thenReturn(Set.of());
+
+        var result = userAppService.list("alice", "   ", 0, 20);
+
+        assertThat(result.items()).isEmpty();
+        verify(userMapper).selectPageByName("alice", null, 0, 20);
+    }
+
+    @Test
     void shouldDeleteSessionsAndRetainDeletionAudit() {
         UserInfoEntity user = user("MGR", "MGR:user:list");
         when(userMapper.findByIdForUpdate(1001L)).thenReturn(Optional.of(user));

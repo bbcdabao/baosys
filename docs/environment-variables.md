@@ -76,7 +76,7 @@ Web 保持 `server.forward-headers-strategy=none`，由 Gateway 的可信代理�
 | `BASE_URL` | `http://localhost:` | 系统 UI 地址的协议和主机前缀 |
 | `MANAGER_UI_URL_SUFFIX` | `8080/baosys-manager/` | 拼接后的 MGR UI 相对地址后缀；Vite 开发环境使用 `5173/baosys-manager/` |
 
-目录中的可选扩展变量遵循与 `MANAGER_UI_URL_SUFFIX` 相同的拼接方式，例如最小第二子系统样例 [baosys-systems-demo.yml](../examples/notes/baosys-systems-demo.yml) 使用 `NOTES_UI_URL_SUFFIX` 登记 `DEMO`，但该变量仅在对应目录项实际读取该占位符后才生效。默认目录 [baosys-systems.yml](../baosys-systems.yml) 只登记 MGR。
+目录中的可选扩展变量遵循与 `MANAGER_UI_URL_SUFFIX` 相同的拼接方式，例如在目录中增量登记第二子系统 `DEMO` 时可使用 `NOTES_UI_URL_SUFFIX`（见 [examples/notes/README.md](../examples/notes/README.md)），但该变量仅在对应目录项实际读取该占位符后才生效。默认目录 [baosys-systems.yml](../baosys-systems.yml) 只登记 MGR。
 
 目录生成的完整 UI 地址必须满足：
 

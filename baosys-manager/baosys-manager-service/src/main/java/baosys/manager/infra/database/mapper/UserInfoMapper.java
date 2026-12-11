@@ -59,7 +59,10 @@ public interface UserInfoMapper extends BaseMapper<UserInfoEntity> {
     ) {
         var query = Wrappers.<UserInfoEntity>lambdaQuery().orderByAsc(UserInfoEntity::getId);
         if (StringUtils.hasText(name)) {
-            query.apply("user_name LIKE {0} ESCAPE '\\'", LikePatterns.contains(name.trim()));
+            query.apply(
+                "LOWER(user_name) LIKE LOWER({0}) ESCAPE '\\'",
+                LikePatterns.contains(name.trim())
+            );
         }
         if (systemType != null) {
             query.apply(

@@ -310,7 +310,8 @@
     <profile>
       <id>examples</id>
       <modules>
-        <module>examples/notes</module>
+        <module>examples/notes/baosys-notes</module>
+        <module>examples/notes/baosys-notes-web</module>
       </modules>
     </profile>
   </profiles>

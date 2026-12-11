@@ -1,7 +1,7 @@
 package baosys.notes.app;
 
-import baosys.notes.api.CreateNoteRequest;
-import baosys.notes.api.NoteResponse;
+import baosys.notes.api.module.payloads.CreateNoteRequest;
+import baosys.notes.api.module.responses.NoteResponse;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;

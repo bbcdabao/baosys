@@ -9,10 +9,13 @@ import baosys.manager.api.module.payloads.UserCreateRequest;
 import baosys.manager.api.module.responses.UserResponse;
 import baosys.manager.api.module.payloads.UserUpdateRequest;
 import baosys.common.web.TraceIds;
+import baosys.manager.app.error.BusinessException;
 import baosys.manager.app.services.UserAppService;
-import java.security.Principal;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -27,9 +30,9 @@ public class UserController implements UserApi {
     }
 
     @Override
-    public ApiResponse<CurrentUserResponse> currentUser(Principal principal) {
+    public ApiResponse<CurrentUserResponse> currentUser() {
         return ApiResponse.success(
-            userAppService.currentUser(parseUserId(principal)),
+            userAppService.currentUser(currentUserId()),
             TraceIds.current()
         );
     }
@@ -50,26 +53,26 @@ public class UserController implements UserApi {
 
     @Override
     @PreAuthorize("hasAuthority('MGR:user:add')")
-    public ApiResponse<UserResponse> create(UserCreateRequest request, Principal principal) {
+    public ApiResponse<UserResponse> create(UserCreateRequest request) {
         return ApiResponse.success(
-            userAppService.create(request, parseUserId(principal)),
+            userAppService.create(request, currentUserId()),
             TraceIds.current()
         );
     }
 
     @Override
     @PreAuthorize("hasAuthority('MGR:user:update')")
-    public ApiResponse<UserResponse> update(UserUpdateRequest request, Principal principal) {
+    public ApiResponse<UserResponse> update(UserUpdateRequest request) {
         return ApiResponse.success(
-            userAppService.update(request, parseUserId(principal)),
+            userAppService.update(request, currentUserId()),
             TraceIds.current()
         );
     }
 
     @Override
     @PreAuthorize("hasAuthority('MGR:user:delete')")
-    public ApiResponse<Void> delete(long id, Principal principal) {
-        userAppService.delete(id, parseUserId(principal));
+    public ApiResponse<Void> delete(long id) {
+        userAppService.delete(id, currentUserId());
         return ApiResponse.success(null, TraceIds.current());
     }
 
@@ -93,15 +96,23 @@ public class UserController implements UserApi {
         return ApiResponse.success(null, TraceIds.current());
     }
 
-    private long parseUserId(Principal principal) {
-        try {
-            return userAppService.userIdForLogin(Long.parseLong(principal.getName()));
-        } catch (NullPointerException | NumberFormatException exception) {
-            throw new baosys.manager.app.error.BusinessException(
-                "AUTH_401_001",
-                org.springframework.http.HttpStatus.UNAUTHORIZED,
-                "登录状态缺失或已过期"
-            );
+    private long currentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw unauthorized();
         }
+        try {
+            return userAppService.userIdForLogin(Long.parseLong(authentication.getName()));
+        } catch (NullPointerException | NumberFormatException exception) {
+            throw unauthorized();
+        }
+    }
+
+    private static BusinessException unauthorized() {
+        return new BusinessException(
+            "AUTH_401_001",
+            HttpStatus.UNAUTHORIZED,
+            "登录状态缺失或已过期"
+        );
     }
 }

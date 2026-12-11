@@ -3,7 +3,7 @@
 [中文](shared-infrastructure.md)
 
 Base utilities, password encoding, logging and operations resources live in `baosys-common`. WebFlux, SPA hosting and gateway security live in `baosys-common-gateway`; MVC and resource-server security live in `baosys-common-resource`. HTTP models remain in `baosys-common-api`; `baosys-common-security-core` remains separate.
-Frontend implementations live in `baosys-common-ui`, consumed by Manager UI and the minimal second-subsystem example `examples/notes/notes-ui` as the local npm package `@baosys/common-ui`.
+Frontend implementations live in `baosys-common-ui`, consumed by Manager UI and the minimal second-subsystem example `examples/notes/baosys-notes-ui` as the local npm package `@baosys/common-ui`.
 
 ## Stable account identity
 
@@ -65,14 +65,14 @@ Manager's store distinguishes checking, ready, recoverable error and confirmed e
 
 The package exports TypeScript sources and has no publishing step. Each consuming UI's `.npmrc` sets `install-links=true`,
 so the local package is packed into that UI's `node_modules`; the application supplies Axios.
-After editing the common package, run `npm ci` in each consuming UI (`baosys-manager-ui`, `examples/notes/notes-ui`) to refresh installed copies.
+After editing the common package, run `npm ci` in each consuming UI (`baosys-manager-ui`, `examples/notes/baosys-notes-ui`) to refresh installed copies.
 Update the corresponding lockfiles when changing dependencies; do not edit them manually.
 Vite explicitly prebundles the shared entries and automatically imported Arco style entries, preventing dependency optimization from reloading a live session when a lazy page is first visited. Browser tests run serially within each application and must also pass with a cold cache rather than relying on reruns.
 
 ## Build
 
 The root POM manages Node `v22.4.0`, npm `10.8.1`, `frontend-maven-plugin 1.15.1` and its executions, aligned with frontend `engines.node` (`>=22.4.0`) and CI.
-Manager Web (and `examples/notes/notes-web` under `-Pexamples`) supplies `ui.path` and activates the plugin. It runs `npm ci --no-audit --no-fund` followed by `npm run build`.
+Manager Web (and `examples/notes/baosys-notes-web` under `-Pexamples`) supplies `ui.path` and activates the plugin. It runs `npm ci --no-audit --no-fund` followed by `npm run build`.
 UI/npm modules are outside the Maven reactor; preserve their relative repository layout.
 `-Dskip.frontend=true` skips frontend installation/build and should not be used for release builds.
 Backend modules using Mockito bind `byte-buddy-agent` portably via `maven-dependency-plugin:properties` managed by the root POM, without hard-coded local cache paths.

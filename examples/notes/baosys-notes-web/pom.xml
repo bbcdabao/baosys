@@ -18,7 +18,7 @@
   <description>Minimal second subsystem gateway and SPA host (DEMO)</description>
 
   <properties>
-    <ui.path>${project.basedir}/../notes-ui</ui.path>
+    <ui.path>${project.basedir}/../baosys-notes-ui</ui.path>
   </properties>
 
   <dependencies>

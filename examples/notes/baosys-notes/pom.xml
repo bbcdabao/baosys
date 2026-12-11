@@ -8,18 +8,17 @@
     <groupId>baosys</groupId>
     <artifactId>baosys</artifactId>
     <version>1.0.0</version>
-    <relativePath>../../pom.xml</relativePath>
+    <relativePath>../../../pom.xml</relativePath>
   </parent>
 
-  <artifactId>baosys-notes-parent</artifactId>
+  <artifactId>baosys-notes</artifactId>
   <packaging>pom</packaging>
 
   <name>BaoSys Notes Example</name>
-  <description>Minimal second subsystem example (DEMO) reusing BaoSys shared infrastructure</description>
+  <description>BaoSys notes example service modules (DEMO)</description>
 
   <modules>
-    <module>notes-api</module>
-    <module>notes-service</module>
-    <module>notes-web</module>
+    <module>baosys-notes-api</module>
+    <module>baosys-notes-service</module>
   </modules>
 </project>

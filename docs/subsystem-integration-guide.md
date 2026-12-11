@@ -45,22 +45,23 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 
 新增一个标准内部业务子系统，改动严格收敛在以下 2 类位置：
 
-### 3.1 新增 4 个子模块（以 `baosys-<slug>/` 或指定目录组织）
+### 3.1 新增子系统三目录布局（与 `baosys-manager` 同构）
 
-| 模块 | 打包类型 | 职责 |
+每个独立业务子系统在仓库根目录与 `baosys-manager`、`baosys-manager-web`、`baosys-manager-ui` 平级组织（可直接复制 `examples/notes/` 下的对应 3 个目录改名起步）：
+
+| 目录 / 模块 | 打包类型 | 职责 |
 | --- | --- | --- |
-| `baosys-<slug>-api` | jar | 业务 HTTP 契约接口、请求/响应 DTO 与校验注解 |
-| `baosys-<slug>-service` | Spring Boot jar | MVC 资源服务、业务编排、事务、Flyway 与数据库访问 |
-| `baosys-<slug>-web` | Spring Boot jar | WebFlux 业务网关、入口权限校验、独立 CSRF、静态托管前端 `dist` |
-| `baosys-<slug>-ui` | npm SPA（不入 Maven Reactor） | Vue 3 + TypeScript 前端，复用 `@baosys/common-ui` |
+| `baosys-<slug>/`（聚合 `baosys-<slug>-api` + `baosys-<slug>-service`） | pom / jar / Spring Boot jar | 后端聚合目录：`api` 放 HTTP 契约与 DTO，`service` 承载 MVC 资源服务、业务编排、事务与 Flyway |
+| `baosys-<slug>-web/`（可选） | Spring Boot jar | WebFlux 业务网关、入口权限校验、独立 CSRF、静态托管前端 `dist`；若生产由 Nginx 直接托管前端静态产物并由外部网关代理 API，可省略 |
+| `baosys-<slug>-ui/` | npm SPA（不入 Maven Reactor） | Vue 3 + TypeScript 前端，复用 `@baosys/common-ui` |
 
 ### 3.2 修改平台基座文件（仅 4～5 处）
 
 | 基座文件 | 必做改动 |
 | --- | --- |
-| 根 [pom.xml](../pom.xml) | 在 `<modules>`（或显式 `<profile>`）中登记新聚合/子模块 |
-| [baosys-systems.yml](../baosys-systems.yml) | 注册 `<SYS_CODE>`、`ui-base-url`、`home-path`、中英文 `name` 与全部操作 `permissions` |
-| Nginx 路由配置 | 参照 [nginx-dual-system.conf](../examples/notes/nginx-dual-system.conf) 增加 `/api/baosys-<slug>/`、`= /baosys-<slug>`（308）与 `/baosys-<slug>/` |
+| 根 [pom.xml](../pom.xml) | 在 `<modules>`（或显式 `<profile>`）中登记 `baosys-<slug>` 与（如启用）`baosys-<slug>-web` |
+| [baosys-systems.yml](../baosys-systems.yml) | 直接增量注册 `<SYS_CODE>`、`ui-base-url`、`home-path`、中英文 `name` 与全部操作 `permissions` |
+| Nginx 路由配置 | 参照 [nginx-path-routing.conf](nginx-path-routing.conf) 增量增加 `/api/baosys-<slug>/`、`= /baosys-<slug>`（308）与 `/baosys-<slug>/` |
 | [scripts/check-dependency-isolation.cjs](../scripts/check-dependency-isolation.cjs) | 为新模块的 `api` / `service` / `web` 增加运行时依赖隔离断言 |
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml)（如纳入默认主线） | 在 `frontend-and-browser` 增加新 UI 的 `npm ci` + `npm run build` 与 `@baosys/common-ui` 一致性校验 |
 
@@ -140,7 +141,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 ## 6. 模块三：网关与静态宿主（`baosys-<slug>-web`）
 
 1. **Maven 依赖与前端打包**：
-   - 引入 `baosys-common`、`baosys-common-gateway`、`spring-cloud-starter-gateway-server-webflux`、`spring-boot-starter-oauth2-resource-server`、`spring-boot-starter-actuator`（以及可选的 `spring-boot-starter-oauth2-client`、`spring-cloud-starter-loadbalancer`、`caffeine`）。
+   - 引入 `baosys-common`、`baosys-common-gateway`、`spring-cloud-starter-gateway-server-webflux`、`spring-boot-starter-security-oauth2-resource-server`、`spring-boot-starter-actuator`（以及可选的 `spring-boot-starter-security-oauth2-client`、`spring-cloud-starter-loadbalancer`、`caffeine`）。
    - **严禁依赖** Servlet API、Spring MVC、Tomcat、`baosys-common-resource` 或任何 `baosys-manager-*` 模块。
    - 在 `<properties>` 声明 `<ui.path>` 指向本子系统 UI 目录，`<finalName>baosys-<slug>-web</finalName>`；在 `<build><plugins>` 启用根 POM 管理的 `frontend-maven-plugin`、`maven-resources-plugin`（将 `${ui.path}/dist` 复制到 `${project.build.outputDirectory}/static`）、`spring-boot-maven-plugin` 与 `maven-antrun-plugin`。
 2. **启动类与日志**：
@@ -266,7 +267,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 
 ### 9.1 登记系统与权限目录（`baosys-systems.yml`）
 
-在 [baosys-systems.yml](../baosys-systems.yml)（或外部 `BAOSYS_SYSTEMS_CONFIG` 文件）的 `baosys.systems` 下新增条目，示例见 [examples/notes/baosys-systems-demo.yml](../examples/notes/baosys-systems-demo.yml)：
+在 [baosys-systems.yml](../baosys-systems.yml)（或外部 `BAOSYS_SYSTEMS_CONFIG` 文件）的 `baosys.systems` 下直接增量新增条目：
 
 ```yaml
     - system-type: <SYS_CODE>
@@ -290,7 +291,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 
 ### 9.2 Nginx 反向代理路由
 
-在公网 TLS `server` 块中，沿用统一的代理头清洗配置（见 [nginx-dual-system.conf](../examples/notes/nginx-dual-system.conf)），为新子系统追加以下三条 `location`：
+在公网 TLS `server` 块中，沿用统一的代理头清洗配置（见 [nginx-path-routing.conf](nginx-path-routing.conf)），为新子系统追加以下三条 `location`：
 
 ```nginx
 location ^~ /api/baosys-<slug>/ {

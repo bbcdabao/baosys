@@ -43,7 +43,7 @@ jobs:
         run: mvn -B clean verify -Pintegration-tests -Dskip.frontend=true
 
       - name: Verify examples/notes backend (unit + PostgreSQL integration tests)
-        run: mvn -B -Pexamples,integration-tests -pl examples/notes/notes-service,examples/notes/notes-web -am verify -Dskip.frontend=true
+        run: mvn -B -Pexamples,integration-tests -pl examples/notes/baosys-notes/baosys-notes-service,examples/notes/baosys-notes-web -am verify -Dskip.frontend=true
 
       - name: Check runtime dependency isolation (core + examples)
         run: node scripts/check-dependency-isolation.cjs --examples
@@ -70,8 +70,8 @@ jobs:
           npm run lint
           npm run build
 
-      - name: Install, check and build examples/notes/notes-ui
-        working-directory: examples/notes/notes-ui
+      - name: Install, check and build examples/notes/baosys-notes-ui
+        working-directory: examples/notes/baosys-notes-ui
         run: |
           npm ci --no-audit --no-fund
           npm run format:check

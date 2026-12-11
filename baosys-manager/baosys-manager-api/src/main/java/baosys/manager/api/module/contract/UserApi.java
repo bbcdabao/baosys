@@ -10,7 +10,6 @@ import baosys.manager.api.module.payloads.UserUpdateRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import java.security.Principal;
 import java.util.List;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,7 +24,7 @@ public interface UserApi {
     String PREFIX = "/v1/users";
 
     @GetMapping("/me")
-    ApiResponse<CurrentUserResponse> currentUser(Principal principal);
+    ApiResponse<CurrentUserResponse> currentUser();
 
     @GetMapping
     ApiResponse<PageResponse<UserResponse>> list(
@@ -36,19 +35,13 @@ public interface UserApi {
     );
 
     @PostMapping
-    ApiResponse<UserResponse> create(
-        @Valid @RequestBody UserCreateRequest request,
-        Principal principal
-    );
+    ApiResponse<UserResponse> create(@Valid @RequestBody UserCreateRequest request);
 
     @PutMapping
-    ApiResponse<UserResponse> update(
-        @Valid @RequestBody UserUpdateRequest request,
-        Principal principal
-    );
+    ApiResponse<UserResponse> update(@Valid @RequestBody UserUpdateRequest request);
 
     @DeleteMapping("/{id}")
-    ApiResponse<Void> delete(@PathVariable("id") long id, Principal principal);
+    ApiResponse<Void> delete(@PathVariable("id") long id);
 
     @GetMapping("/{id}/login-clients")
     ApiResponse<List<LoginClientResponse>> loginClients(@PathVariable("id") long id);

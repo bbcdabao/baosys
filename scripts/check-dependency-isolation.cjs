@@ -101,17 +101,17 @@ const checks = [
 if (includeExamples) {
     checks.push(
         {
-            module: 'examples/notes/notes-api',
+            module: 'examples/notes/baosys-notes/baosys-notes-api',
             banned: [...reactive, ...servlet, 'spring-security-core', 'baosys-common-security-core', ...managerModules],
             required: ['baosys-common-api'],
         },
         {
-            module: 'examples/notes/notes-service',
+            module: 'examples/notes/baosys-notes/baosys-notes-service',
             banned: [...reactive, ...managerModules],
             required: ['baosys-common-resource', 'spring-webmvc'],
         },
         {
-            module: 'examples/notes/notes-web',
+            module: 'examples/notes/baosys-notes-web',
             banned: [...servlet, ...managerModules],
             required: ['baosys-common-gateway', 'spring-webflux'],
         },

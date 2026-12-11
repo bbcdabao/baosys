@@ -128,10 +128,11 @@ public class UserAppServiceImpl implements UserAppService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<UserResponse> list(String name, String systemType, int page, int size) {
-        if (systemType != null && !catalog.contains(systemType)) {
+        String normalizedSystemType = StringUtils.hasText(systemType) ? systemType.trim() : null;
+        if (normalizedSystemType != null && !catalog.contains(normalizedSystemType)) {
             throw new BusinessException("USER_400_002", HttpStatus.BAD_REQUEST, "未知子系统");
         }
-        var result = userMapper.selectPageByName(name, systemType, page, size);
+        var result = userMapper.selectPageByName(name, normalizedSystemType, page, size);
         Set<Long> onlineUserIds = loginMapper.selectActiveUserIds(
             result.getRecords().stream().map(UserInfoEntity::getId).toList(),
             now()

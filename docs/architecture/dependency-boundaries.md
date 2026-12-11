@@ -50,7 +50,7 @@ mvn -B clean verify -Pintegration-tests "-Dskip.frontend=true"
 node scripts/check-dependency-isolation.cjs --examples
 ```
 
-跨平台脚本 [check-dependency-isolation.cjs](../../scripts/check-dependency-isolation.cjs)（`./scripts/check-dependency-isolation.ps1` 直接委托给它）解析实际 runtime 依赖树，检查 common、两类适配模块、Manager 网关和 MVC 服务；传入 `--examples` 时同时启用 `-Pexamples` 并检查最小第二子系统 `examples/notes/`（`notes-api`、`notes-service`、`notes-web`，均禁止依赖任何 Manager 模块）。
+跨平台脚本 [check-dependency-isolation.cjs](../../scripts/check-dependency-isolation.cjs)（`./scripts/check-dependency-isolation.ps1` 直接委托给它）解析实际 runtime 依赖树，检查 common、两类适配模块、Manager 网关和 MVC 服务；传入 `--examples` 时同时启用 `-Pexamples` 并检查最小第二子系统 `examples/notes/`（`baosys-notes-api`、`baosys-notes-service`、`baosys-notes-web`，均禁止依赖任何 Manager 模块）。
 common-api 必须没有运行时依赖。MVC 禁止 WebFlux、Reactor 和 context-propagation；
 网关禁止 MVC、Servlet API 和 Tomcat 容器。校验器使用的 tomcat-embed-el 不属于禁止项。
 
@@ -70,4 +70,4 @@ mvn -B clean verify dependency:analyze -Pintegration-tests '-Dskip.frontend=true
 
 `skip.frontend=true` 跳过前端插件执行；完整发布构建应生成最新的前端静态资源。
 
-`baosys-manager-ui` 与可选样例 `examples/notes/notes-ui` 共同依赖本地 npm 包 `baosys-common-ui`。SPA 位于 `baosys-common-gateway`，Logback 与运维配置位于 `baosys-common`；前端构建插件由根 POM 集中管理，详见 [公共基础设施](../shared-infrastructure.md)。
+`baosys-manager-ui` 与可选样例 `examples/notes/baosys-notes-ui` 共同依赖本地 npm 包 `baosys-common-ui`。SPA 位于 `baosys-common-gateway`，Logback 与运维配置位于 `baosys-common`；前端构建插件由根 POM 集中管理，详见 [公共基础设施](../shared-infrastructure.md)。

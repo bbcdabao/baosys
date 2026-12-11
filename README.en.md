@@ -200,8 +200,8 @@ flowchart TB
     COMMON --> RES
     SECCORE --> RES
 
-    GW --> MWEB["baosys-manager-web / notes-web"]
-    RES --> MSVC["baosys-manager-service / notes-service"]
+    GW --> MWEB["baosys-manager-web / baosys-notes-web"]
+    RES --> MSVC["baosys-manager-service / baosys-notes-service"]
 ```
 
 <details>

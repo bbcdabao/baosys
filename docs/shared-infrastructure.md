@@ -3,7 +3,7 @@
 [English](shared-infrastructure.en.md)
 
 基础实现、密码编码、日志和运维资源放在 `baosys-common`；WebFlux、SPA 和网关安全放在 `baosys-common-gateway`；MVC 和资源服务安全放在 `baosys-common-resource`。HTTP 协议模型仍在 `baosys-common-api`，`baosys-common-security-core` 保持独立。
-前端实现放在 `baosys-common-ui`（npm 包 `@baosys/common-ui`），由 Manager UI 及最小第二子系统样例 `examples/notes/notes-ui` 通过本地依赖消费。
+前端实现放在 `baosys-common-ui`（npm 包 `@baosys/common-ui`），由 Manager UI 及最小第二子系统样例 `examples/notes/baosys-notes-ui` 通过本地依赖消费。
 
 ## SPA 托管
 
@@ -74,14 +74,14 @@ Manager 通过 `authPrefix` 排除认证端点的自动重试；
 Manager Store 用 `checking`、`ready`、`error`、`expired` 等明确状态协调身份，将用户与目录作为单个内存快照发布。复核失败保留旧快照仅供展示，受保护布局复用 `PageState` 提供重试；只有身份与路由权限确认后才挂载业务页。两个管理列表通过小型 `useLatestRequest` 处理乱序与离页，具体接入规则见[前端规范](frontend-conventions.md#认证-store-与角色边界)。
 
 公共包使用 TypeScript 源码导出，没有单独发布步骤。各消费 UI 的 `.npmrc` 固定 `install-links=true`，
-将本地包打包安装到各自 `node_modules`，Axios 由应用提供。修改公共包后在各消费 UI 目录（`baosys-manager-ui`、`examples/notes/notes-ui`）重新执行 `npm ci`，
+将本地包打包安装到各自 `node_modules`，Axios 由应用提供。修改公共包后在各消费 UI 目录（`baosys-manager-ui`、`examples/notes/baosys-notes-ui`）重新执行 `npm ci`，
 避免继续使用旧安装副本。修改依赖清单时更新对应 `package-lock.json`，不要手改锁文件。
 Vite 显式预构建公共入口及 Arco 自动导入的样式入口，避免首次访问懒加载页面时重新优化依赖、整页重载并丢失认证状态。浏览器测试在每个应用内部串行运行，冷缓存也应一次通过，不能依靠重跑掩盖首次加载问题。
 
 ## 构建
 
 根 `pom.xml` 集中管理 Node `v22.4.0`、npm `10.8.1`、`frontend-maven-plugin 1.15.1` 和插件执行配置，与前端 `engines.node`（`>=22.4.0`）及 CI 保持一致。
-Manager Web（以及 `-Pexamples` 下的 `examples/notes/notes-web`）只指定 `ui.path` 并启用插件；均执行 `npm ci --no-audit --no-fund` 和 `npm run build`。
+Manager Web（以及 `-Pexamples` 下的 `examples/notes/baosys-notes-web`）只指定 `ui.path` 并启用插件；均执行 `npm ci --no-audit --no-fund` 和 `npm run build`。
 UI 与公共 npm 包不加入 Maven Reactor，构建时需要保留仓库内的相对目录布局。
 `-Dskip.frontend=true` 可跳过前端安装和构建，发布构建不要使用此开关。
 使用 Mockito 的后端模块通过根 POM 管理的 `maven-dependency-plugin:properties` 可移植绑定 `byte-buddy-agent`（不写入本机绝对缓存路径）。

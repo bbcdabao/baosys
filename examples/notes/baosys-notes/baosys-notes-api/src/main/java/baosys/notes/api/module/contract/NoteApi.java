@@ -1,6 +1,8 @@
-package baosys.notes.api;
+package baosys.notes.api.module.contract;
 
 import baosys.common.api.ApiResponse;
+import baosys.notes.api.module.payloads.CreateNoteRequest;
+import baosys.notes.api.module.responses.NoteResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.MediaType;
