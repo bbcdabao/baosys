@@ -10,28 +10,28 @@
 
 ```text
 cicd/
-├── install-cicd.sh                      # 【核心】一键安装脚本（检装 Docker、生成密钥/密码、初始化 DB/网络、启动 Jenkins）
-├── switch-branch.sh                     # 一键切换监控分支（及可选触发模式）脚本
-├── cicd.env.example                     # 统一配置模板（脱敏，安装后持久化为 /opt/baosys-cicd/cicd.env）
-├── README.md                            # 本文档
+├── install-cicd.sh                       # 【核心】一键安装脚本（检装 Docker、生成密钥/密码、初始化 DB/网络、启动 Jenkins）
+├── switch-branch.sh                      # 一键切换监控分支（及可选触发模式）脚本
+├── cicd.env.example                      # 统一配置模板（脱敏，安装后持久化为 /opt/baosys-cicd/cicd.env）
+├── README.md                             # 本文档
 ├── jenkins/
-│   ├── Dockerfile                       # 定制 Jenkins 镜像（内置 Git + JDK 25 + Maven 3.9 + Docker CLI + 预装插件）
-│   ├── plugins.txt                      # 预装 Jenkins 插件清单
-│   ├── settings.xml                     # Maven 镜像与持久化 .m2 缓存配置
-│   ├── casc.yaml                        # JCasC 配置（自动初始化管理员、Git 凭据、Webhook 推送与 SCM 轮询任务）
-│   └── docker-compose.jenkins.yml       # Jenkins 容器编排（默认端口 20000）
+│   ├── Dockerfile                        # 定制 Jenkins 镜像（内置 Git + JDK 25 + Maven 3.9 + Docker CLI + 预装插件）
+│   ├── plugins.txt                       # 预装 Jenkins 插件清单
+│   ├── settings.xml                      # Maven 镜像与持久化 .m2 缓存配置
+│   ├── casc.yaml                         # JCasC 配置（自动初始化管理员、Git 凭据、Webhook 推送与 SCM 轮询任务）
+│   └── docker-compose.jenkins.yml        # Jenkins 容器编排（默认端口 20000）
 ├── deploy/
-│   ├── docker-compose.app.yml           # 应用与可选内置数据库编排（baosys-postgres + baosys-manager + baosys-manager-web + baosys-nginx）
+│   ├── docker-compose.app.yml            # 应用与可选内置数据库编排（baosys-postgres + baosys-manager + baosys-manager-web + baosys-nginx）
 │   └── nginx/
-│       ├── nginx.conf                   # Nginx 主配置
-│       ├── conf.d/default.conf          # 8080 统一入口与标准代理头
+│       ├── nginx.conf                    # Nginx 主配置
+│       ├── conf.d/default.conf           # 8080 统一入口与标准代理头
 │       └── subsystems/
-│           ├── 10-baosys-manager.conf   # baosys-manager 路由规则
+│           ├── 10-baosys-manager.conf    # baosys-manager 路由规则
 │           └── 99-template.conf.disabled # 后续新增子系统路由模板
 ├── pipeline/
-│   └── Jenkinsfile                      # 声明式 CI/CD 流水线（含双触发去重、版本化构建、秒级回滚与健康探活）
+│   └── Jenkinsfile                       # 声明式 CI/CD 流水线（含双触发去重、版本化构建、秒级回滚与健康探活）
 └── scripts/
-    └── GenerateSigningKey.java          # RSA-3072 JWKSet 签名私钥生成工具（仅首次生成，升级永久复用）
+    └── GenerateSigningKey.java           # RSA-3072 JWKSet 签名私钥生成工具（仅首次生成，升级永久复用）
 ```
 
 > **提示**：本目录自包含全部运维模板，无需在目标服务器上提前 `git clone` 源码仓库（源码由 Jenkins 自动拉取）。真实配置文件 `cicd/cicd.env` 已被根目录 `.gitignore` 忽略，请勿提交包含真实密码的配置。
