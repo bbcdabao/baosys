@@ -1,3 +1,5 @@
+name: ${NAMESPACE:-baosys-cicd}-jenkins
+
 services:
   baosys-jenkins:
     build:
@@ -5,8 +7,7 @@ services:
       dockerfile: Dockerfile
       args:
         USE_CN_MIRRORS: "${USE_CN_MIRRORS:-true}"
-    image: baosys-jenkins:lts
-    container_name: baosys-jenkins
+    image: ${IMAGE_PREFIX:-baosys-cicd}-jenkins:lts
     restart: unless-stopped
     ports:
       - "${JENKINS_PORT:-20000}:8080"

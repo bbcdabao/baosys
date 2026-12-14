@@ -27,6 +27,8 @@ pipeline {
                     env.SAFE_BRANCH = branch.replaceAll('[^a-zA-Z0-9._-]', '-')
                     env.DEPLOY_ACTION = (params.ACTION ?: 'build-and-deploy').trim()
                     env.SKIP_DUPLICATE = 'false'
+                    env.EFFECTIVE_NAMESPACE = (env.NAMESPACE ?: 'baosys-cicd').trim()
+                    env.EFFECTIVE_IMAGE_PREFIX = (env.IMAGE_PREFIX ?: env.EFFECTIVE_NAMESPACE).trim()
 
                     def causes = currentBuild.getBuildCauses()
                     def triggerSource = 'manual'
@@ -38,6 +40,7 @@ pipeline {
                     env.TRIGGER_SOURCE = triggerSource
 
                     echo "============================================================"
+                    echo "命名空间    : ${env.EFFECTIVE_NAMESPACE} (镜像前缀: ${env.EFFECTIVE_IMAGE_PREFIX})"
                     echo "触发来源    : ${env.TRIGGER_SOURCE} (TRIGGER_MODE=${env.TRIGGER_MODE ?: 'both'})"
                     echo "执行模式    : ${env.DEPLOY_ACTION}"
                     echo "目标分支    : ${env.BUILD_BRANCH}"
@@ -148,25 +151,23 @@ pipeline {
             steps {
                 sh '''
                     set -e
-                    echo ">>> 构建镜像 baosys-manager:${APP_VERSION}"
-                    docker build \
-                        --build-arg BASE_IMAGE=eclipse-temurin:25-jre \
-                        --label "org.opencontainers.image.version=${APP_VERSION}" \
-                        --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
-                        --label "baosys.branch=${BUILD_BRANCH}" \
-                        -t "baosys-manager:${APP_VERSION}" \
-                        -t "baosys-manager:latest" \
-                        baosys-manager/baosys-manager-service
+                    build_image() {
+                        local name="${EFFECTIVE_IMAGE_PREFIX}-$1"
+                        local ctx="$2"
+                        echo ">>> 构建镜像 ${name}:${APP_VERSION}"
+                        docker build \
+                            --build-arg BASE_IMAGE=eclipse-temurin:25-jre \
+                            --label "org.opencontainers.image.version=${APP_VERSION}" \
+                            --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
+                            --label "baosys.namespace=${EFFECTIVE_NAMESPACE}" \
+                            --label "baosys.branch=${BUILD_BRANCH}" \
+                            -t "${name}:${APP_VERSION}" \
+                            -t "${name}:latest" \
+                            "${ctx}"
+                    }
 
-                    echo ">>> 构建镜像 baosys-manager-web:${APP_VERSION}"
-                    docker build \
-                        --build-arg BASE_IMAGE=eclipse-temurin:25-jre \
-                        --label "org.opencontainers.image.version=${APP_VERSION}" \
-                        --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
-                        --label "baosys.branch=${BUILD_BRANCH}" \
-                        -t "baosys-manager-web:${APP_VERSION}" \
-                        -t "baosys-manager-web:latest" \
-                        baosys-manager-web
+                    build_image "manager" "baosys-manager/baosys-manager-service"
+                    build_image "manager-web" "baosys-manager-web"
                 '''
             }
         }
@@ -185,9 +186,10 @@ pipeline {
                     currentBuild.displayName = "#${env.BUILD_NUMBER} ROLLBACK -> ${ver}"
                     sh """
                         set -e
-                        docker image inspect "baosys-manager:${ver}" >/dev/null
-                        docker image inspect "baosys-manager-web:${ver}" >/dev/null
-                        echo "已确认历史镜像存在，准备回滚至版本: ${ver}"
+                        for suffix in manager manager-web; do
+                            docker image inspect "\${EFFECTIVE_IMAGE_PREFIX}-\${suffix}:${ver}" >/dev/null
+                        done
+                        echo "已确认命名空间 [${env.EFFECTIVE_NAMESPACE}] 下的历史镜像均存在，准备回滚至版本: ${ver}"
                     """
                 }
             }
@@ -204,26 +206,26 @@ pipeline {
                     cat > /opt/baosys-cicd/deploy/release.env <<EOF
 APP_VERSION=${APP_VERSION}
 EOF
-                    echo "$(date '+%Y-%m-%d %H:%M:%S') | build=#${BUILD_NUMBER} | source=${TRIGGER_SOURCE} | action=${DEPLOY_ACTION} | branch=${BUILD_BRANCH} | version=${APP_VERSION}" >> /opt/baosys-cicd/deploy/releases.log
+                    echo "$(date '+%Y-%m-%d %H:%M:%S') | build=#${BUILD_NUMBER} | ns=${EFFECTIVE_NAMESPACE} | source=${TRIGGER_SOURCE} | action=${DEPLOY_ACTION} | branch=${BUILD_BRANCH} | version=${APP_VERSION}" >> /opt/baosys-cicd/deploy/releases.log
 
                     PROFILE_ARGS=""
                     if [ "${BUNDLED_POSTGRES:-true}" = "true" ]; then
                         PROFILE_ARGS="--profile bundled-db"
                     fi
-                    COMPOSE_CMD="docker compose -p baosys-app ${PROFILE_ARGS} --env-file /opt/baosys-cicd/cicd.env --env-file /opt/baosys-cicd/deploy/release.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml"
+                    COMPOSE_CMD="docker compose ${PROFILE_ARGS} --env-file /opt/baosys-cicd/cicd.env --env-file /opt/baosys-cicd/deploy/release.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml"
 
                     if [ "${BUNDLED_POSTGRES:-true}" = "true" ]; then
                         echo ">>> 确保内置 PostgreSQL 容器正常运行（不重建数据容器）"
                         ${COMPOSE_CMD} up -d baosys-postgres
                     fi
 
-                    echo ">>> 启动/更新应用服务 (baosys-manager & baosys-manager-web)"
+                    echo ">>> 启动/更新应用服务 (命名空间: ${EFFECTIVE_NAMESPACE}-app)"
                     ${COMPOSE_CMD} up -d --force-recreate --remove-orphans baosys-manager baosys-manager-web
 
                     echo ">>> 启动并重载 Nginx 统一路由入口"
                     ${COMPOSE_CMD} up -d baosys-nginx
-                    docker exec baosys-nginx nginx -t
-                    docker exec baosys-nginx nginx -s reload
+                    ${COMPOSE_CMD} exec -T baosys-nginx nginx -t
+                    ${COMPOSE_CMD} exec -T baosys-nginx nginx -s reload
                 '''
             }
         }
@@ -235,22 +237,28 @@ EOF
             steps {
                 sh '''
                     set -e
+                    PROFILE_ARGS=""
+                    if [ "${BUNDLED_POSTGRES:-true}" = "true" ]; then
+                        PROFILE_ARGS="--profile bundled-db"
+                    fi
+                    COMPOSE_CMD="docker compose ${PROFILE_ARGS} --env-file /opt/baosys-cicd/cicd.env --env-file /opt/baosys-cicd/deploy/release.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml"
+
                     wait_health() {
-                        local name="$1"
+                        local service="$1"
                         local url="$2"
                         local max_wait=90
                         local elapsed=0
-                        echo ">>> 等待 ${name} 就绪 (${url})..."
+                        echo ">>> 等待 ${service} 就绪 (${url})..."
                         while [ ${elapsed} -lt ${max_wait} ]; do
-                            if docker exec baosys-nginx wget -qO- -T 3 "${url}" 2>/dev/null | grep -q '"status":"UP"'; then
-                                echo ">>> ${name} 已就绪 (${elapsed}s)"
+                            if ${COMPOSE_CMD} exec -T baosys-nginx wget -qO- -T 3 "${url}" 2>/dev/null | grep -q '"status":"UP"'; then
+                                echo ">>> ${service} 已就绪 (${elapsed}s)"
                                 return 0
                             fi
                             sleep 3
                             elapsed=$((elapsed + 3))
                         done
-                        echo "ERROR: ${name} 在 ${max_wait}s 内未就绪，输出最近日志："
-                        docker logs --tail 80 "${name}" || true
+                        echo "ERROR: ${service} 在 ${max_wait}s 内未就绪，输出最近日志："
+                        ${COMPOSE_CMD} logs --tail 80 "${service}" || true
                         return 1
                     }
 
@@ -258,9 +266,9 @@ EOF
                     wait_health "baosys-manager-web" "http://baosys-manager-web:8080/actuator/health/readiness"
 
                     echo ">>> 验证 Nginx 统一入口路由..."
-                    docker exec baosys-nginx wget -qS --spider http://127.0.0.1:8080/baosys-manager/ 2>&1 | head -n 5
+                    ${COMPOSE_CMD} exec -T baosys-nginx wget -qS --spider http://127.0.0.1:8080/baosys-manager/ 2>&1 | head -n 5
                     echo ">>> 验证 OIDC Discovery 路由..."
-                    docker exec baosys-nginx wget -qO- http://127.0.0.1:8080/baosys-manager/.well-known/openid-configuration | head -c 200
+                    ${COMPOSE_CMD} exec -T baosys-nginx wget -qO- http://127.0.0.1:8080/baosys-manager/.well-known/openid-configuration | head -c 200
                     echo ""
 
                     if [ "${DEPLOY_ACTION}" = "build-and-deploy" ] && [ -n "${GIT_FULL_SHA:-}" ]; then
@@ -268,8 +276,8 @@ EOF
                     fi
 
                     echo "============================================================"
-                    echo "部署成功！版本：${APP_VERSION}"
-                    echo "访问入口：http://${SERVER_HOST}:${APP_HTTP_PORT}/baosys-manager/"
+                    echo "部署成功！命名空间：${EFFECTIVE_NAMESPACE} | 版本：${APP_VERSION}"
+                    echo "访问入口：http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager/"
                     echo "============================================================"
                 '''
             }
@@ -284,7 +292,8 @@ EOF
                     set +e
                     KEEP=${KEEP_IMAGE_VERSIONS:-5}
                     docker image prune -f >/dev/null 2>&1
-                    for repo in baosys-manager baosys-manager-web; do
+                    for suffix in manager manager-web; do
+                        repo="${EFFECTIVE_IMAGE_PREFIX}-${suffix}"
                         old_tags=$(docker images --format '{{.Tag}}' "${repo}" | grep -v '^latest$' | grep -v '^<none>$' | grep -v "^${APP_VERSION}$" | tail -n +$((KEEP + 1)))
                         for tag in ${old_tags}; do
                             echo "清理旧镜像: ${repo}:${tag}"

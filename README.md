@@ -40,7 +40,7 @@
 | **🧩 多子系统统一底座** | 系统目录（[baosys-systems.yml](baosys-systems.yml)）集中登记子系统编码、前缀与权限；共享登录自动回跳目标页或展示已授权系统树 |
 | **🔐 生产级两级安全模型** | 网关校验「能否进入子系统（如 `MGR`/`DEMO`）」与 CSRF，业务服务通过 `@PreAuthorize` 校验接口权限、通过 `JwtAccountId` 隔离数据归属；内置 OAuth 2.1（强制 PKCE `S256`）与 RS256 JWKS |
 | **🧱 严格隔离的工程边界** | Reactive 网关（`baosys-common-gateway`）与 Servlet 资源服务（`baosys-common-resource`）零耦合互斥，附带自动化依赖隔离脚本与最小第二子系统样例 [examples/notes/](examples/notes/README.md) |
-| **🚀 一台服务器搞定 CI/CD + 运行环境** | 独立自包含的 [cicd/](cicd/README.md) 安装包，同时支持 **Webhook 推送** 与 **SCM 定时轮询** 双触发、可选内置 PostgreSQL 17、版本化本地镜像与一键秒级回滚 |
+| **🚀 一台服务器搞定 CI/CD + 运行环境** | 独立自包含的 [cicd/](cicd/README.md) 安装包，支持 **Webhook 推送** 与 **SCM 定时轮询** 双触发、目录级 Docker 命名空间多套隔离、前置目录/端口检查、可选内置 PostgreSQL 17、版本化本地镜像与一键秒级回滚 |
 | **🎨 开箱即用的现代化前端基线** | Vue 3 + TypeScript + Arco Design + 共享包 `@baosys/common-ui`（内置跨标签页并发刷新协调、中英文切换、亮/暗色主题与 [前端开发规范](docs/frontend-conventions.md)） |
 
 > [!NOTE]
@@ -133,8 +133,11 @@ flowchart LR
 ```
 
 ```bash
-# 将 cicd/ 目录上传至 Linux 服务器后，一行命令完成全部环境初始化（自动装 Docker、生成强密码与签名密钥、起内置 PG 17 与 Jenkins）
+# 将 cicd/ 目录上传至 Linux 服务器后，一行命令完成全部环境初始化（前置检查目录/端口、自动装 Docker、生成强密码与签名密钥、起内置 PG 17 与 Jenkins）
 sudo bash cicd/install-cicd.sh --repo https://gitee.com/your-org/baosys.git --branch main
+
+# 同机部署多套独立环境（以 --install-dir 目录名自动作为 Docker 命名空间、隔离网络与镜像前缀）
+sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://gitee.com/your-org/baosys.git --branch dev
 
 # 后续一键切换监控分支（推送 Webhook 过滤与定时轮询同步切换）
 sudo bash /opt/baosys-cicd/switch-branch.sh dev

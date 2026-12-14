@@ -286,7 +286,7 @@ Key points:
 
 ### Single-server CI/CD and runtime deployment
 
-For small teams deploying both automated Jenkins CI/CD and the BaoSys runtime environment (with optional bundled PostgreSQL 17 and Nginx path routing) on a single Linux server, see the self-contained [cicd/](../cicd/README.md) kit. It supports both Webhook push and SCM polling triggers, automatic secret/signing-key generation, and versioned image rollback.
+For small teams deploying both automated Jenkins CI/CD and the BaoSys runtime environment (with optional bundled PostgreSQL 17 and Nginx path routing) on a single Linux server, see the self-contained [cicd/](../cicd/README.md) kit. It supports Webhook push and SCM polling triggers, automatic Docker namespace/network/image isolation derived from `INSTALL_DIR` for multi-instance hosts, pre-install directory confirmation and port conflict guards, automatic secret/signing-key generation, and versioned image rollback.
 
 Base error codes, trace IDs and bounded executors live in baosys-common. WebFlux error handling and tracing live in baosys-common-gateway; Servlet error handling, tracing and MVC async configuration live in baosys-common-resource. Generic errors now use VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN and INTERNAL_ERROR (see [component reference](../baosys-common/README.md)); domain-specific codes and OAuth2/OIDC protocol responses are preserved. Trace IDs flow through gateway forwarding, Servlet dispatch, Reactor Context and managed tasks. The executor setting shutdown-timeout-seconds controls the grace wait and a second wait after interruption. MVC Callable uses baosys.mvc.async-executor.*. Forced process termination cannot guarantee cleanup.
 

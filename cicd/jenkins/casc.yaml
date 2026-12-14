@@ -1,5 +1,5 @@
 jenkins:
-  systemMessage: "BaoSys 单机 CI/CD 自动化构建与部署平台（监控分支：${WATCH_BRANCH:-main} | 触发模式：${TRIGGER_MODE:-both}）"
+  systemMessage: "BaoSys 单机 CI/CD 自动化构建与部署平台（命名空间：${NAMESPACE:-baosys-cicd} | 监控分支：${WATCH_BRANCH:-main} | 触发模式：${TRIGGER_MODE:-both}）"
   numExecutors: 2
   mode: NORMAL
   securityRealm:
@@ -14,6 +14,10 @@ jenkins:
   globalNodeProperties:
     - envVars:
         env:
+          - key: "NAMESPACE"
+            value: "${NAMESPACE:-baosys-cicd}"
+          - key: "IMAGE_PREFIX"
+            value: "${IMAGE_PREFIX:-baosys-cicd}"
           - key: "SERVER_HOST"
             value: "${SERVER_HOST}"
           - key: "APP_HTTP_PORT"

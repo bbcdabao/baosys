@@ -55,19 +55,24 @@ sudo bash cicd/install-cicd.sh
 
 # 方式三：仅使用定时轮询模式（适合无公网 IP 的内网服务器监控 GitHub/Gitee）
 sudo bash cicd/install-cicd.sh --repo https://github.com/your-org/baosys.git --branch dev --trigger poll
+
+# 方式四：同机多套环境并存隔离部署（以安装目录名作为 Docker 命名空间、网络与镜像前缀）
+sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://github.com/your-org/baosys.git --branch dev
 ```
 
-**安装脚本幂等可重跑，自动完成全部初始化工作：**
-1. 检测并自动安装 Docker CE 与 Docker Compose v2；
-2. 初始化持久化目录（默认 `/opt/baosys-cicd/`）并生成 `cicd.env`：
+**安装脚本安全拦截与自动化初始化：**
+1. **前置安全检查**：拦截源目录与安装目录相同导致的自我覆盖；若目标 `INSTALL_DIR` 已存在且非空，弹出警告并要求二次确认（可传 `-y` / `--yes` 跳过）；前置检测 `JENKINS_PORT` 与 `APP_HTTP_PORT` 占用情况，发现占用立即报错退出；
+2. **目录级命名空间隔离**：默认以 `INSTALL_DIR` 目录名作为 Docker 命名空间（例如 `/opt/baosys-dev` → Compose 项目 `baosys-dev-jenkins` / `baosys-dev-app`、网络 `baosys-dev-net`、本地镜像前缀 `baosys-dev-*`），同机部署多套互不冲突；
+3. 检测并自动安装 Docker CE 与 Docker Compose v2；
+4. 初始化持久化目录（默认 `/opt/baosys-cicd/`）并生成 `cicd.env`：
    - `SERVER_HOST` 留空时自动探测本机局域网 IP；
    - `WEBHOOK_TOKEN`、`JENKINS_ADMIN_PASSWORD`、`DB_PASSWORD`、`DEFAULT_ADMIN_PASSWORD` 留空时**自动生成随机强密码**并写回 `cicd.env`；
-3. 首次自动生成 RSA-3072 JWT 签名私钥 `data/keys/signing-jwks.json`（后续发版永久复用，不踢掉已登录会话）；
-4. 创建 Docker 隔离网络 `baosys-net`（子网冲突时自动顺延分配，并同步更新 `NGINX_STATIC_IP` 与 `GATEWAY_TRUSTED_PROXIES`）；
-5. 数据库准备：
-   - `BUNDLED_POSTGRES=true`（默认）：自动拉起隔离的 `baosys-postgres`（PostgreSQL 17，不对外暴露 5432 端口），适合空白服务器零依赖启动；
+5. 首次自动生成 RSA-3072 JWT 签名私钥 `data/keys/signing-jwks.json`（后续发版永久复用，不踢掉已登录会话）；
+6. 创建 Docker 隔离网络 `${NAMESPACE}-net`（子网冲突时自动顺延分配，并同步更新 `NGINX_STATIC_IP` 与 `GATEWAY_TRUSTED_PROXIES`）；
+7. 数据库准备：
+   - `BUNDLED_POSTGRES=true`（默认）：自动拉起隔离的内置 PostgreSQL 17 容器（不对外暴露 5432 端口），适合空白服务器零依赖启动；
    - `BUNDLED_POSTGRES=false`：连接 `DB_HOST` 指定的已有外部 PostgreSQL 并自动建库；
-6. 构建并启动单机 Jenkins 容器（默认端口 `20000`），通过 JCasC 自动创建：
+8. 构建并启动单机 Jenkins 容器（默认端口 `20000`），通过 JCasC 自动创建：
    - `baosys-deploy`：主构建与部署流水线；
    - `baosys-branch-poller`：SCM 分支定时轮询检测器。
 
@@ -135,8 +140,8 @@ sudo bash /opt/baosys-cicd/switch-branch.sh release/1.0 poll
 ```bash
 # 查看发版历史记录
 cat /opt/baosys-cicd/deploy/releases.log
-# 查看本机保留的镜像版本
-docker images baosys-manager
+# 查看本机保留的镜像版本（前缀默认为命名空间，如 baosys-cicd 或 baosys-dev）
+docker images "baosys-cicd-*"
 ```
 
 回滚步骤：在 Jenkins `baosys-deploy` 点击 **Build with Parameters** -> `ACTION` 选 `rollback-only` -> `ROLLBACK_VERSION` 填入目标版本号 -> 点击 **Build**（跳过编译打包，约 15 秒完成容器切换与探活，不依赖外网与 Git 连通性）。
@@ -144,15 +149,15 @@ docker images baosys-manager
 ### 4.4 常用排查命令
 
 ```bash
-# 查看容器运行状态
-docker ps --filter "name=baosys-"
+# 查看当前实例容器运行状态（将 /opt/baosys-cicd 替换为你的实际 INSTALL_DIR）
+docker compose --env-file /opt/baosys-cicd/cicd.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml ps
+docker compose --env-file /opt/baosys-cicd/cicd.env -f /opt/baosys-cicd/jenkins/docker-compose.jenkins.yml ps
 
 # 查看各组件日志
-docker logs -f --tail 100 baosys-jenkins
-docker logs -f --tail 100 baosys-manager
-docker logs -f --tail 100 baosys-manager-web
-docker logs -f --tail 100 baosys-nginx
-docker logs -f --tail 100 baosys-postgres
+docker compose --env-file /opt/baosys-cicd/cicd.env -f /opt/baosys-cicd/jenkins/docker-compose.jenkins.yml logs -f --tail 100
+docker compose --env-file /opt/baosys-cicd/cicd.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml logs -f --tail 100 baosys-manager
+docker compose --env-file /opt/baosys-cicd/cicd.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml logs -f --tail 100 baosys-manager-web
+docker compose --env-file /opt/baosys-cicd/cicd.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml logs -f --tail 100 baosys-nginx
 
 # 查看宿主机持久化日志目录
 ls -lh /opt/baosys-cicd/logs/

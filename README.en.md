@@ -40,7 +40,7 @@ As you build admin consoles, workflow apps, and internal tools, rebuilding authe
 | **🧩 Multi-Subsystem Foundation** | Centralized system catalog ([baosys-systems.yml](baosys-systems.yml)) for subsystem codes, base URLs, and permissions; shared sign-in redirects back to target pages or lists authorized systems |
 | **🔐 Production-Grade Two-Tier Security** | Gateways enforce subsystem entry permissions (`MGR`/`DEMO`) & CSRF; resource services enforce `@PreAuthorize` API permissions and stable account ownership via `JwtAccountId`; built-in OAuth 2.1 (PKCE `S256`) & RS256 JWKS |
 | **🧱 Strictly Isolated Modules** | Reactive gateway (`baosys-common-gateway`) and Servlet MVC resource (`baosys-common-resource`) adapters are mutually exclusive, verified by automated isolation checks and a runnable second-subsystem example ([examples/notes/](examples/notes/README.md)) |
-| **🚀 One-Server CI/CD + Runtime** | Self-contained [cicd/](cicd/README.md) kit supporting both **Webhook push** and **SCM polling** triggers, optional bundled PostgreSQL 17, versioned local Docker images, and fast rollback |
+| **🚀 One-Server CI/CD + Runtime** | Self-contained [cicd/](cicd/README.md) kit supporting **Webhook push** and **SCM polling** triggers, directory-based Docker namespace isolation for multi-instance hosts, pre-install directory/port guards, optional bundled PostgreSQL 17, versioned local Docker images, and fast rollback |
 | **🎨 Modern Shared Frontend Baseline** | Vue 3 + TypeScript + Arco Design + shared `@baosys/common-ui` package (cross-tab refresh coordination, i18n, light/dark themes, and [frontend conventions](docs/frontend-conventions.md)) |
 
 > [!NOTE]
@@ -135,6 +135,9 @@ flowchart LR
 ```bash
 # Upload cicd/ to your Linux server and run one command to install Docker, secrets, signing keys, PostgreSQL 17, and Jenkins
 sudo bash cicd/install-cicd.sh --repo https://github.com/your-org/baosys.git --branch main
+
+# Run multiple isolated instances on the same host (uses the --install-dir basename as Docker namespace, network, and image prefix)
+sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://github.com/your-org/baosys.git --branch dev
 
 # Switch the monitored branch at any time (updates both Webhook filter and SCM poller)
 sudo bash /opt/baosys-cicd/switch-branch.sh dev

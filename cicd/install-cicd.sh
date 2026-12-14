@@ -1,31 +1,39 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# BaoSys 单机 CI/CD + 运行环境一键部署脚本
+# BaoSys 单机 CI/CD + 运行环境一键部署脚本（支持同机多套目录命名空间隔离）
 # 功能：
-#   1. 检测并自动安装 Docker & Docker Compose v2（支持 Ubuntu/Debian/CentOS/Rocky/AlmaLinux）
-#   2. 初始化持久化目录与统一配置文件 ${INSTALL_DIR}/cicd.env（自动生成缺失的随机强密码）
-#   3. 首次自动生成持久化 JWT 签名私钥 signing-jwks.json（已存在不覆盖）
-#   4. 创建 Docker 固定隔离网络 baosys-net（保障 Nginx 固定内网 IP 与网关可信代理匹配）
-#   5. 自动拉起内置 PostgreSQL 17 容器（BUNDLED_POSTGRES=true）或初始化外部 PostgreSQL 数据库
-#   6. 构建并启动定制单机 Jenkins 容器（内置 Git + JDK 25 + Maven 3.9 + Docker CLI）
-#      自动装配 Webhook 推送 + SCM 定时轮询双触发流水线
+#   1. 前置校验：防止 SCRIPT_DIR 与 INSTALL_DIR 相同、已有非空目录二次确认、前置端口占用硬拦截
+#   2. 自动以 INSTALL_DIR 目录名作为 Docker 命名空间（隔离容器项目名、隔离网络、本地镜像前缀）
+#   3. 检测并自动安装 Docker & Docker Compose v2（支持 Ubuntu/Debian/CentOS/Rocky/AlmaLinux）
+#   4. 初始化持久化目录与统一配置文件 ${INSTALL_DIR}/cicd.env（自动生成缺失的随机强密码）
+#   5. 首次自动生成持久化 JWT 签名私钥 signing-jwks.json（已存在不覆盖）
+#   6. 创建独立 Docker 固定子网（冲突时自动顺延分配并同步 Nginx 固定 IP 与网关可信代理）
+#   7. 自动拉起内置 PostgreSQL 17 容器（BUNDLED_POSTGRES=true）或初始化外部 PostgreSQL 数据库
+#   8. 构建并启动定制单机 Jenkins 容器（内置 Git + JDK 25 + Maven 3.9 + Docker CLI）
 #
 # 用法：
-#   bash install-cicd.sh [--repo <仓库地址>] [--branch <分支名>] [--trigger <both|webhook|poll>]
-#                        [--env-file <自定义env文件>] [--skip-db-init]
+#   bash install-cicd.sh [--install-dir <安装目录>] [--repo <仓库地址>] [--branch <分支名>]
+#                        [--trigger <both|webhook|poll>] [--env-file <自定义env文件>]
+#                        [--skip-db-init] [-y|--yes]
 # ==============================================================================
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="${INSTALL_DIR:-/opt/baosys-cicd}"
+OVERRIDE_INSTALL_DIR=""
 OVERRIDE_REPO=""
 OVERRIDE_BRANCH=""
 OVERRIDE_TRIGGER=""
 CUSTOM_ENV_FILE=""
 SKIP_DB_INIT="false"
+AUTO_CONFIRM="false"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --install-dir)
+            OVERRIDE_INSTALL_DIR="${2:?--install-dir 需要指定安装目录}"
+            shift 2
+            ;;
         --repo)
             OVERRIDE_REPO="${2:?--repo 需要指定 Git 仓库地址}"
             shift 2
@@ -46,8 +54,12 @@ while [[ $# -gt 0 ]]; do
             SKIP_DB_INIT="true"
             shift
             ;;
+        -y|--yes)
+            AUTO_CONFIRM="true"
+            shift
+            ;;
         -h|--help)
-            sed -n '2,17p' "$0"
+            sed -n '2,18p' "$0"
             exit 0
             ;;
         *)
@@ -85,6 +97,12 @@ set_env_value() {
     fi
 }
 
+read_env_value() {
+    local file="$1"
+    local key="$2"
+    grep -E "^${key}=" "${file}" 2>/dev/null | tail -n 1 | cut -d'=' -f2- | tr -d '\r' || true
+}
+
 generate_secret() {
     local length="${1:-24}"
     if command -v openssl >/dev/null 2>&1; then
@@ -94,28 +112,152 @@ generate_secret() {
     fi
 }
 
-# 如果提前提供了 env 文件，先读取其中的 INSTALL_DIR 与 USE_CN_MIRRORS
+normalize_dir_path() {
+    local p="$1"
+    p="${p%/}"
+    [[ -z "${p}" ]] && p="/"
+    printf '%s' "${p}"
+}
+
+sanitize_namespace() {
+    local raw="$1"
+    printf '%s' "${raw}" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g; s/^[^a-z0-9]+//; s/[-_]+$//'
+}
+
+# 提前读取 INSTALL_DIR、NAMESPACE、端口与镜像源开关，以便在任何改动前完成安全拦截
 pre_read_bootstrap_vars() {
     local candidate=""
     if [[ -n "${CUSTOM_ENV_FILE}" && -f "${CUSTOM_ENV_FILE}" ]]; then
         candidate="${CUSTOM_ENV_FILE}"
+    elif [[ -n "${OVERRIDE_INSTALL_DIR}" && -f "${OVERRIDE_INSTALL_DIR}/cicd.env" ]]; then
+        candidate="${OVERRIDE_INSTALL_DIR}/cicd.env"
     elif [[ -f "${INSTALL_DIR}/cicd.env" ]]; then
         candidate="${INSTALL_DIR}/cicd.env"
     elif [[ -f "${SCRIPT_DIR}/cicd.env" ]]; then
         candidate="${SCRIPT_DIR}/cicd.env"
+    elif [[ -f "${SCRIPT_DIR}/cicd.env.example" ]]; then
+        candidate="${SCRIPT_DIR}/cicd.env.example"
     fi
 
     if [[ -n "${candidate}" ]]; then
-        local env_install_dir env_cn_mirrors
-        env_install_dir="$(grep -E '^INSTALL_DIR=' "${candidate}" | tail -n 1 | cut -d'=' -f2- | tr -d '\r' || true)"
-        env_cn_mirrors="$(grep -E '^USE_CN_MIRRORS=' "${candidate}" | tail -n 1 | cut -d'=' -f2- | tr -d '\r' || true)"
-        if [[ -n "${env_install_dir}" ]]; then
+        local env_install_dir env_cn_mirrors env_jenkins_port env_app_port env_ns
+        env_install_dir="$(read_env_value "${candidate}" "INSTALL_DIR")"
+        env_cn_mirrors="$(read_env_value "${candidate}" "USE_CN_MIRRORS")"
+        env_jenkins_port="$(read_env_value "${candidate}" "JENKINS_PORT")"
+        env_app_port="$(read_env_value "${candidate}" "APP_HTTP_PORT")"
+        env_ns="$(read_env_value "${candidate}" "NAMESPACE")"
+
+        if [[ -z "${OVERRIDE_INSTALL_DIR}" && -n "${env_install_dir}" ]]; then
             INSTALL_DIR="${env_install_dir}"
         fi
-        USE_CN_MIRRORS="${env_cn_mirrors:-true}"
+        USE_CN_MIRRORS="${env_cn_mirrors:-${USE_CN_MIRRORS:-true}}"
+        JENKINS_PORT="${JENKINS_PORT:-${env_jenkins_port:-20000}}"
+        APP_HTTP_PORT="${APP_HTTP_PORT:-${env_app_port:-8080}}"
+        NAMESPACE="${env_ns:-}"
     else
         USE_CN_MIRRORS="${USE_CN_MIRRORS:-true}"
+        JENKINS_PORT="${JENKINS_PORT:-20000}"
+        APP_HTTP_PORT="${APP_HTTP_PORT:-8080}"
+        NAMESPACE=""
     fi
+
+    if [[ -n "${OVERRIDE_INSTALL_DIR}" ]]; then
+        INSTALL_DIR="${OVERRIDE_INSTALL_DIR}"
+    fi
+    INSTALL_DIR="$(normalize_dir_path "${INSTALL_DIR}")"
+
+    if [[ -z "${NAMESPACE}" ]]; then
+        NAMESPACE="$(sanitize_namespace "$(basename "${INSTALL_DIR}")")"
+    else
+        NAMESPACE="$(sanitize_namespace "${NAMESPACE}")"
+    fi
+
+    if [[ -z "${NAMESPACE}" ]]; then
+        err "无法从安装目录 [${INSTALL_DIR}] 推导合法的 Docker 命名空间，请使用英文/数字目录名（如 /opt/baosys-dev）。"
+        exit 1
+    fi
+
+    log "目标安装目录: ${INSTALL_DIR} | Docker 命名空间: ${NAMESPACE}"
+}
+
+# ------------------------------------------------------------------------------
+# Step 0: 前置安全拦截（防自覆盖、目录存在警告二次确认、端口占用硬拦截）
+# ------------------------------------------------------------------------------
+check_self_overwrite() {
+    local norm_script_dir
+    norm_script_dir="$(normalize_dir_path "${SCRIPT_DIR}")"
+    if [[ "${norm_script_dir}" == "${INSTALL_DIR}" ]]; then
+        err "安装源目录 (SCRIPT_DIR=${norm_script_dir}) 与目标安装目录 (INSTALL_DIR=${INSTALL_DIR}) 相同！"
+        err "请将 cicd 安装包放在临时目录（如 /tmp/cicd）中运行，或通过 --install-dir 指定不同的目标目录。"
+        exit 1
+    fi
+}
+
+confirm_existing_install_dir() {
+    if [[ -d "${INSTALL_DIR}" ]] && [[ -n "$(${SUDO} ls -A "${INSTALL_DIR}" 2>/dev/null || true)" ]]; then
+        echo ""
+        warn "================================================================================"
+        warn "检测到目标安装目录已存在且非空：${INSTALL_DIR}"
+        warn "继续执行将更新该目录下的模板与流水线脚本（保留已有的 cicd.env、密钥与数据目录）。"
+        warn "若您计划部署一套全新的独立环境，请按 N 取消并改用新的目录（例如 --install-dir /opt/baosys-dev）。"
+        warn "================================================================================"
+        if [[ "${AUTO_CONFIRM}" == "true" ]]; then
+            warn "已指定 -y/--yes，跳过交互确认并继续安装。"
+            return 0
+        fi
+        if [[ ! -t 0 ]]; then
+            err "当前为非交互终端且目录 ${INSTALL_DIR} 已存在，已中止安装以防误覆盖（确认覆盖请显式传入 --yes）。"
+            exit 1
+        fi
+        local answer=""
+        read -r -p "确认继续在现有目录 [${INSTALL_DIR}] 上执行安装/更新吗？[y/N]: " answer
+        case "${answer}" in
+            y|Y|yes|YES)
+                log "已确认继续在 ${INSTALL_DIR} 执行安装。"
+                ;;
+            *)
+                err "用户已取消安装，未对系统做任何改动。"
+                exit 1
+                ;;
+        esac
+    fi
+}
+
+is_port_listening() {
+    local port="$1"
+    if command -v ss >/dev/null 2>&1; then
+        ss -H -tln 2>/dev/null | awk '{print $4}' | grep -qE "(^|:)${port}$"
+        return $?
+    elif command -v netstat >/dev/null 2>&1; then
+        netstat -tln 2>/dev/null | awk '{print $4}' | grep -qE "(^|:)${port}$"
+        return $?
+    elif command -v lsof >/dev/null 2>&1; then
+        lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1
+        return $?
+    fi
+    return 1
+}
+
+check_ports() {
+    if [[ "${JENKINS_PORT}" == "${APP_HTTP_PORT}" ]]; then
+        err "JENKINS_PORT (${JENKINS_PORT}) 与 APP_HTTP_PORT (${APP_HTTP_PORT}) 不能相同，请修改配置后重试。"
+        exit 1
+    fi
+
+    local has_conflict="false"
+    if is_port_listening "${JENKINS_PORT}"; then
+        err "端口 ${JENKINS_PORT} (JENKINS_PORT) 已被占用，安装已中止！请先释放该端口或在 cicd.env 中修改 JENKINS_PORT。"
+        has_conflict="true"
+    fi
+    if is_port_listening "${APP_HTTP_PORT}"; then
+        err "端口 ${APP_HTTP_PORT} (APP_HTTP_PORT) 已被占用，安装已中止！请先释放该端口或在 cicd.env 中修改 APP_HTTP_PORT。"
+        has_conflict="true"
+    fi
+
+    if [[ "${has_conflict}" == "true" ]]; then
+        exit 1
+    fi
+    log "前置端口检测通过：JENKINS_PORT=${JENKINS_PORT}, APP_HTTP_PORT=${APP_HTTP_PORT} 均可用。"
 }
 
 # ------------------------------------------------------------------------------
@@ -279,8 +421,9 @@ init_directories_and_files() {
         -type f -exec sed -i 's/\r$//' {} +
     ${SUDO} sed -i 's/\r$//' "${env_file}"
 
-    # 同步 INSTALL_DIR 及命令行覆盖参数
+    # 同步 INSTALL_DIR、NAMESPACE 及命令行覆盖参数
     set_env_value "${env_file}" "INSTALL_DIR" "${INSTALL_DIR}"
+    set_env_value "${env_file}" "NAMESPACE" "${NAMESPACE}"
     if [[ -n "${OVERRIDE_REPO}" ]]; then
         log "按参数设置代码仓库 GIT_REPO_URL=${OVERRIDE_REPO}"
         set_env_value "${env_file}" "GIT_REPO_URL" "${OVERRIDE_REPO}"
@@ -300,7 +443,7 @@ init_directories_and_files() {
 }
 
 # ------------------------------------------------------------------------------
-# Step 3: 加载、校验配置并自动补齐留空的随机强密码
+# Step 3: 加载、校验配置并自动补齐隔离标识与留空的随机强密码
 # ------------------------------------------------------------------------------
 load_and_validate_env() {
     local env_file="${INSTALL_DIR}/cicd.env"
@@ -341,13 +484,19 @@ load_and_validate_env() {
             ;;
     esac
 
+    NAMESPACE="$(sanitize_namespace "${NAMESPACE:-$(basename "${INSTALL_DIR}")}")"
+    IMAGE_PREFIX="$(sanitize_namespace "${IMAGE_PREFIX:-${NAMESPACE}}")"
+    DOCKER_NETWORK_NAME="${DOCKER_NETWORK_NAME:-${NAMESPACE}-net}"
+    set_env_value "${env_file}" "NAMESPACE" "${NAMESPACE}"
+    set_env_value "${env_file}" "IMAGE_PREFIX" "${IMAGE_PREFIX}"
+    set_env_value "${env_file}" "DOCKER_NETWORK_NAME" "${DOCKER_NETWORK_NAME}"
+
     POLL_SCM_CRON="${POLL_SCM_CRON:-H/2 * * * *}"
     WATCH_BRANCH="${WATCH_BRANCH:-main}"
     JENKINS_PORT="${JENKINS_PORT:-20000}"
     APP_HTTP_PORT="${APP_HTTP_PORT:-8080}"
     BUNDLED_POSTGRES="${BUNDLED_POSTGRES:-true}"
     USE_CN_MIRRORS="${USE_CN_MIRRORS:-true}"
-    DOCKER_NETWORK_NAME="${DOCKER_NETWORK_NAME:-baosys-net}"
     SUBNET_CIDR="${SUBNET_CIDR:-10.228.0.0/24}"
     NGINX_STATIC_IP="${NGINX_STATIC_IP:-10.228.0.10}"
 
@@ -373,7 +522,7 @@ load_and_validate_env() {
         log "已自动生成随机 DEFAULT_ADMIN_PASSWORD（>=12位）并写入 ${env_file}"
     fi
 
-    # 若启用内置 PostgreSQL，确保 DB_HOST 指向容器服务名
+    # 若启用内置 PostgreSQL，确保 DB_HOST 指向 Compose 服务名
     if [[ "${BUNDLED_POSTGRES}" == "true" ]]; then
         if [[ -z "${DB_HOST:-}" || "${DB_HOST}" == "127.0.0.1" || "${DB_HOST}" == "localhost" ]]; then
             DB_HOST="baosys-postgres"
@@ -399,22 +548,6 @@ load_and_validate_env() {
     set +a
 }
 
-check_ports() {
-    local port_in_use
-    if ss -tln 2>/dev/null | grep -qE ":${JENKINS_PORT}\b"; then
-        port_in_use="$(${SUDO} docker ps --filter "name=^/baosys-jenkins$" --format '{{.Names}}' || true)"
-        if [[ "${port_in_use}" != "baosys-jenkins" ]]; then
-            warn "端口 ${JENKINS_PORT} 似乎已被其他进程占用，请确认或修改 ${INSTALL_DIR}/cicd.env 中的 JENKINS_PORT。"
-        fi
-    fi
-    if ss -tln 2>/dev/null | grep -qE ":${APP_HTTP_PORT}\b"; then
-        port_in_use="$(${SUDO} docker ps --filter "name=^/baosys-nginx$" --format '{{.Names}}' || true)"
-        if [[ "${port_in_use}" != "baosys-nginx" ]]; then
-            warn "端口 ${APP_HTTP_PORT} 似乎已被其他进程占用，请确认或修改 ${INSTALL_DIR}/cicd.env 中的 APP_HTTP_PORT。"
-        fi
-    fi
-}
-
 # ------------------------------------------------------------------------------
 # Step 4: 生成持久化 RSA 签名密钥（仅首次生成，升级发版永久复用）
 # ------------------------------------------------------------------------------
@@ -436,7 +569,7 @@ init_signing_key() {
 }
 
 # ------------------------------------------------------------------------------
-# Step 5: 创建 Docker 独立固定子网
+# Step 5: 创建独立 Docker 固定子网
 # ------------------------------------------------------------------------------
 init_docker_network() {
     if ${SUDO} docker network inspect "${DOCKER_NETWORK_NAME}" >/dev/null 2>&1; then
@@ -480,9 +613,8 @@ init_postgres_db() {
     fi
 
     if [[ "${BUNDLED_POSTGRES}" == "true" ]]; then
-        log "启动内置隔离 PostgreSQL 17 容器 (baosys-postgres，数据目录: ${INSTALL_DIR}/data/postgres)..."
+        log "启动内置隔离 PostgreSQL 17 容器 (命名空间: ${NAMESPACE}-app，数据目录: ${INSTALL_DIR}/data/postgres)..."
         ${SUDO} docker compose \
-            -p baosys-app \
             --profile bundled-db \
             --env-file "${INSTALL_DIR}/cicd.env" \
             --env-file "${INSTALL_DIR}/deploy/release.env" \
@@ -492,14 +624,19 @@ init_postgres_db() {
         local max_wait=60
         local elapsed=0
         while [[ ${elapsed} -lt ${max_wait} ]]; do
-            if ${SUDO} docker exec baosys-postgres pg_isready -U "${DB_USERNAME}" -d "${DB_NAME}" >/dev/null 2>&1; then
+            if ${SUDO} docker compose \
+                --profile bundled-db \
+                --env-file "${INSTALL_DIR}/cicd.env" \
+                --env-file "${INSTALL_DIR}/deploy/release.env" \
+                -f "${INSTALL_DIR}/deploy/docker-compose.app.yml" \
+                exec -T baosys-postgres pg_isready -U "${DB_USERNAME}" -d "${DB_NAME}" >/dev/null 2>&1; then
                 log "内置 PostgreSQL 已就绪（库: ${DB_NAME}，表结构将由 Flyway 自动初始化）。"
                 return 0
             fi
             sleep 2
             elapsed=$((elapsed + 2))
         done
-        warn "内置 PostgreSQL 在 ${max_wait}s 内未报告就绪，请检查日志：docker logs baosys-postgres"
+        warn "内置 PostgreSQL 在 ${max_wait}s 内未报告就绪，请检查日志：docker compose -f ${INSTALL_DIR}/deploy/docker-compose.app.yml --env-file ${INSTALL_DIR}/cicd.env logs baosys-postgres"
         return 0
     fi
 
@@ -550,10 +687,9 @@ init_postgres_db() {
 deploy_jenkins() {
     local docker_gid
     docker_gid="$(stat -c '%g' /var/run/docker.sock)"
-    log "宿主机 docker.sock GID=${docker_gid}，开始构建并启动 Jenkins 容器..."
+    log "宿主机 docker.sock GID=${docker_gid}，开始构建并启动 Jenkins 容器 (命名空间: ${NAMESPACE}-jenkins)..."
 
     DOCKER_GID="${docker_gid}" ${SUDO:+${SUDO} -E} docker compose \
-        -p baosys-jenkins \
         --env-file "${INSTALL_DIR}/cicd.env" \
         -f "${INSTALL_DIR}/jenkins/docker-compose.jenkins.yml" \
         up -d --build --force-recreate
@@ -572,7 +708,7 @@ deploy_jenkins() {
         elapsed=$((elapsed + 3))
     done
 
-    err "Jenkins 在 ${max_wait}s 内未就绪，请检查日志：docker logs --tail 100 baosys-jenkins"
+    err "Jenkins 在 ${max_wait}s 内未就绪，请检查日志：docker compose --env-file ${INSTALL_DIR}/cicd.env -f ${INSTALL_DIR}/jenkins/docker-compose.jenkins.yml logs --tail 100"
     exit 1
 }
 
@@ -585,6 +721,12 @@ print_summary() {
 ================================================================================
   BaoSys 单机 CI/CD 与运行环境部署完成！
 ================================================================================
+  0. 实例隔离信息 :
+     安装目录         : ${INSTALL_DIR}
+     Docker 命名空间  : ${NAMESPACE}-jenkins / ${NAMESPACE}-app
+     Docker 网络      : ${DOCKER_NETWORK_NAME} (${SUBNET_CIDR}, Nginx IP: ${NGINX_STATIC_IP})
+     本地镜像前缀     : ${IMAGE_PREFIX}-*
+
   1. Jenkins 访问地址 : http://${SERVER_HOST}:${JENKINS_PORT}
      管理员账号       : ${JENKINS_ADMIN_USER}
      管理员密码       : ${JENKINS_ADMIN_PASSWORD}
@@ -616,10 +758,12 @@ EOF
 
 main() {
     pre_read_bootstrap_vars
+    check_self_overwrite
+    confirm_existing_install_dir
+    check_ports
     ensure_docker
     init_directories_and_files
     load_and_validate_env
-    check_ports
     init_signing_key
     init_docker_network
     init_postgres_db

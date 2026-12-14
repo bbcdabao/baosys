@@ -65,7 +65,6 @@ fi
 DOCKER_GID="$(stat -c '%g' /var/run/docker.sock)"
 echo ">>> 重载 Jenkins 容器以同步更新 Webhook 过滤规则与 SCM 轮询分支..."
 DOCKER_GID="${DOCKER_GID}" ${SUDO:+${SUDO} -E} docker compose \
-    -p baosys-jenkins \
     --env-file "${ENV_FILE}" \
     -f "${INSTALL_DIR}/jenkins/docker-compose.jenkins.yml" \
     up -d --force-recreate
