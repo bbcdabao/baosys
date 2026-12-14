@@ -288,11 +288,6 @@ init_files() {
         ${SUDO} cp -rf "${SCRIPT_DIR}/${dir}/." "${INSTALL_DIR}/${dir}/"
     done
     ${SUDO} cp -f "${SCRIPT_DIR}/deploy/docker-compose.app.yml" "${INSTALL_DIR}/deploy/"
-    if [[ -f "${SCRIPT_DIR}/switch-branch.sh" ]]; then
-        ${SUDO} cp -f "${SCRIPT_DIR}/switch-branch.sh" "${INSTALL_DIR}/switch-branch.sh"
-        ${SUDO} sed -i 's/\r$//' "${INSTALL_DIR}/switch-branch.sh"
-        ${SUDO} chmod +x "${INSTALL_DIR}/switch-branch.sh"
-    fi
 
     local env_file="${INSTALL_DIR}/cicd.env"
     if [[ -n "${CUSTOM_ENV_FILE}" ]]; then
@@ -550,7 +545,7 @@ print_summary() {
      仓库地址 / 分支  : ${GIT_REPO_URL} (${WATCH_BRANCH})
      触发模式 / 周期  : ${TRIGGER_MODE}（轮询: ${POLL_SCM_CRON}）
      配置文件         : ${INSTALL_DIR}/cicd.env
-     快捷切换分支     : sudo bash ${INSTALL_DIR}/switch-branch.sh <新分支名>
+     切换仓库 / 分支  : 获取目标分支的 cicd/ 目录后重新执行 install-cicd.sh --install-dir ${INSTALL_DIR} --repo <新仓库> --branch <新分支>
 
   3. Webhook 推送触发（TRIGGER_MODE 为 webhook 或 both 时可用，支持 Gitea/Gitee/GitHub/GitLab）:
      目标 URL         : http://${SERVER_HOST}:${JENKINS_PORT}/generic-webhook-trigger/invoke?token=${WEBHOOK_TOKEN}

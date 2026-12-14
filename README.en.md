@@ -139,8 +139,8 @@ sudo bash cicd/install-cicd.sh --repo https://github.com/your-org/baosys.git --b
 # Run multiple isolated instances on the same host (uses the --install-dir basename as Docker namespace, network, and image prefix)
 sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://github.com/your-org/baosys.git --branch dev
 
-# Switch the monitored branch at any time (updates both Webhook filter and SCM poller)
-sudo bash /opt/baosys-cicd/switch-branch.sh dev
+# To switch repository/branch or update cicd templates later, re-run install-cicd.sh from the target branch's cicd/ directory
+sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-cicd --repo https://github.com/your-org/baosys.git --branch dev
 ```
 
 👉 See **[cicd/README.md](cicd/README.md)** for Webhook setup, polling mode, external PostgreSQL, rollback, and onboarding new subsystems.

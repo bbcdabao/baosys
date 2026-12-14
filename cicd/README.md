@@ -10,8 +10,7 @@
 
 ```text
 cicd/
-├── install-cicd.sh                       # 【核心】一键安装脚本（检装 Docker、生成密钥/密码、初始化 DB/网络、启动 Jenkins）
-├── switch-branch.sh                      # 一键切换监控分支（及可选触发模式）脚本
+├── install-cicd.sh                       # 【核心】一键安装/重装脚本（检装 Docker、生成密钥/密码、初始化 DB/网络、启动 Jenkins）
 ├── cicd.env.example                      # 统一配置模板（脱敏，安装后持久化为 /opt/baosys-cicd/cicd.env）
 ├── README.md                             # 本文档
 ├── jenkins/
@@ -43,7 +42,7 @@ cicd/
 将 `cicd/` 目录上传至目标 Linux 服务器（支持 Ubuntu / Debian / CentOS / Rocky / AlmaLinux），任选以下一种方式执行：
 
 ```bash
-chmod +x cicd/install-cicd.sh cicd/switch-branch.sh
+chmod +x cicd/install-cicd.sh
 
 # 方式一（最快捷）：直接传参一键安装（默认同时开启推送 + 轮询，且自动拉起内置 PostgreSQL 17）
 sudo bash cicd/install-cicd.sh --repo https://gitee.com/your-org/baosys.git --branch main
@@ -117,14 +116,17 @@ sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://gith
 
 ## 4. 日常运维操作
 
-### 4.1 一键切换监控分支（或触发模式）
+### 4.1 切换监控仓库 / 分支（或同步更新 CI/CD 模板）
+
+由于不同仓库或分支的 `cicd/` 目录本身可能已发生变化（例如 `Jenkinsfile`、`docker-compose.app.yml`、Nginx 路由或 Jenkins 插件清单），切换仓库或分支时请获取目标分支最新的 `cicd/` 目录并重新执行 `install-cicd.sh`（会自动覆盖更新全部 CI/CD 模板并重建 Jenkins，同时保留已有 `cicd.env`、密钥与数据目录）：
 
 ```bash
-# 将监控分支切换为 dev（Webhook 过滤规则与 SCM 轮询分支同步更新）
-sudo bash /opt/baosys-cicd/switch-branch.sh dev
+# 切换分支（保留已有 INSTALL_DIR 中的密码、密钥与数据）
+sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-cicd --branch dev
 
-# 同时切换分支与触发模式（both / webhook / poll）
-sudo bash /opt/baosys-cicd/switch-branch.sh release/1.0 poll
+# 同时切换代码仓库 URL、分支与触发模式（both / webhook / poll）
+sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-cicd \
+  --repo https://gitee.com/your-org/baosys.git --branch release/1.0 --trigger poll
 ```
 
 ### 4.2 手动构建或强制重建

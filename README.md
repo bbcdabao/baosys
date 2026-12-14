@@ -139,8 +139,8 @@ sudo bash cicd/install-cicd.sh --repo https://gitee.com/your-org/baosys.git --br
 # 同机部署多套独立环境（以 --install-dir 目录名自动作为 Docker 命名空间、隔离网络与镜像前缀）
 sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://gitee.com/your-org/baosys.git --branch dev
 
-# 后续一键切换监控分支（推送 Webhook 过滤与定时轮询同步切换）
-sudo bash /opt/baosys-cicd/switch-branch.sh dev
+# 后续切换仓库/分支或更新 cicd 模板时，使用目标分支的 cicd/ 重新执行 install-cicd.sh 即可
+sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-cicd --repo https://gitee.com/your-org/baosys.git --branch dev
 ```
 
 👉 详细配置、Webhook 对接、定时轮询与一键回滚说明见 **[cicd/README.md](cicd/README.md)**。
