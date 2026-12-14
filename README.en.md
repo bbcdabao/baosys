@@ -133,13 +133,14 @@ flowchart LR
 ```
 
 ```bash
-# Upload cicd/ to your Linux server and run one command to install Docker, secrets, signing keys, PostgreSQL 17, and Jenkins
-sudo bash cicd/install-cicd.sh --repo https://github.com/your-org/baosys.git --branch main
+# Upload cicd/ to your Linux server, copy and edit cicd/cicd.env, then run the installer (Docker, secrets, signing keys, PostgreSQL 17, and Jenkins)
+cp cicd/cicd.env.example cicd/cicd.env && vi cicd/cicd.env
+sudo bash cicd/install-cicd.sh
 
 # Run multiple isolated instances on the same host (uses the --install-dir basename as Docker namespace, network, and image prefix)
 sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://github.com/your-org/baosys.git --branch dev
 
-# To switch repository/branch or update cicd templates later, re-run install-cicd.sh from the target branch's cicd/ directory
+# To switch repository/branch or update cicd templates later, prepare cicd/cicd.env in the target branch's cicd/ directory and re-run install-cicd.sh
 sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-cicd --repo https://github.com/your-org/baosys.git --branch dev
 ```
 

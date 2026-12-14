@@ -133,13 +133,14 @@ flowchart LR
 ```
 
 ```bash
-# 将 cicd/ 目录上传至 Linux 服务器后，一行命令完成全部环境初始化（前置检查目录/端口、自动装 Docker、生成强密码与签名密钥、起内置 PG 17 与 Jenkins）
-sudo bash cicd/install-cicd.sh --repo https://gitee.com/your-org/baosys.git --branch main
+# 将 cicd/ 目录上传至 Linux 服务器后，先复制并填写 cicd/cicd.env，再执行一键安装（自动装 Docker、生成强密码与签名密钥、起内置 PG 17 与 Jenkins）
+cp cicd/cicd.env.example cicd/cicd.env && vi cicd/cicd.env
+sudo bash cicd/install-cicd.sh
 
 # 同机部署多套独立环境（以 --install-dir 目录名自动作为 Docker 命名空间、隔离网络与镜像前缀）
 sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://gitee.com/your-org/baosys.git --branch dev
 
-# 后续切换仓库/分支或更新 cicd 模板时，使用目标分支的 cicd/ 重新执行 install-cicd.sh 即可
+# 后续切换仓库/分支或更新 cicd 模板时，使用目标分支的 cicd/（准备好 cicd.env）重新执行 install-cicd.sh 即可
 sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-cicd --repo https://gitee.com/your-org/baosys.git --branch dev
 ```
 

@@ -39,28 +39,30 @@ cicd/
 
 ## 2. 一键安装部署（单机同时搭建 CI/CD + 运行环境）
 
-将 `cicd/` 目录上传至目标 Linux 服务器（支持 Ubuntu / Debian / CentOS / Rocky / AlmaLinux），任选以下一种方式执行：
+将 `cicd/` 目录上传至目标 Linux 服务器（支持 Ubuntu / Debian / CentOS / Rocky / AlmaLinux），先在 `cicd/` 目录下准备 `cicd.env`，再执行安装：
 
 ```bash
 chmod +x cicd/install-cicd.sh
 
-# 方式一（最快捷）：直接传参一键安装（默认同时开启推送 + 轮询，且自动拉起内置 PostgreSQL 17）
-sudo bash cicd/install-cicd.sh --repo https://gitee.com/your-org/baosys.git --branch main
-
-# 方式二：先复制配置模板修改后再安装（适合私有仓库需填账号/Token，或需连接外部 PostgreSQL）
+# 1. 准备配置文件（必须先创建 cicd/cicd.env，安装时会同步覆盖至 <INSTALL_DIR>/cicd.env）
 cp cicd/cicd.env.example cicd/cicd.env
 vi cicd/cicd.env
+
+# 2. 执行安装（默认按 cicd/cicd.env 中的配置初始化，并自动拉起内置 PostgreSQL 17）
 sudo bash cicd/install-cicd.sh
 
-# 方式三：仅使用定时轮询模式（适合无公网 IP 的内网服务器监控 GitHub/Gitee）
+# 可选：通过命令行参数临时覆盖安装目录、仓库地址、分支或触发模式（覆盖结果同步写入目标 cicd.env）
+sudo bash cicd/install-cicd.sh --repo https://gitee.com/your-org/baosys.git --branch main
+
+# 仅使用定时轮询模式（适合无公网 IP 的内网服务器监控 GitHub/Gitee）
 sudo bash cicd/install-cicd.sh --repo https://github.com/your-org/baosys.git --branch dev --trigger poll
 
-# 方式四：同机多套环境并存隔离部署（以安装目录名作为 Docker 命名空间、网络与镜像前缀）
+# 同机多套环境并存隔离部署（以安装目录名作为 Docker 命名空间、网络与镜像前缀）
 sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://github.com/your-org/baosys.git --branch dev
 ```
 
 **安装脚本安全拦截与自动化初始化：**
-1. **前置安全检查**：拦截源目录与安装目录相同导致的自我覆盖；若目标 `INSTALL_DIR` 已存在且非空，弹出警告并要求二次确认（可传 `-y` / `--yes` 跳过）；前置检测 `JENKINS_PORT` 与 `APP_HTTP_PORT` 占用情况，发现占用立即报错退出；
+1. **前置安全检查**：强制检查脚本同目录存在 `cicd.env`；拦截源目录与安装目录相同导致的自我覆盖；若目标 `INSTALL_DIR` 已存在且非空，弹出警告并要求二次确认（可传 `-y` / `--yes` 跳过）；前置检测 `JENKINS_PORT` 与 `APP_HTTP_PORT` 占用情况，发现占用立即报错退出；
 2. **目录级命名空间隔离**：默认以 `INSTALL_DIR` 目录名作为 Docker 命名空间（例如 `/opt/baosys-dev` → Compose 项目 `baosys-dev-jenkins` / `baosys-dev-app`、网络 `baosys-dev-net`、本地镜像前缀 `baosys-dev-*`），同机部署多套互不冲突；
 3. 检测并自动安装 Docker CE 与 Docker Compose v2；
 4. 初始化持久化目录（默认 `/opt/baosys-cicd/`）并生成 `cicd.env`：
@@ -118,10 +120,10 @@ sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-dev --repo https://gith
 
 ### 4.1 切换监控仓库 / 分支（或同步更新 CI/CD 模板）
 
-由于不同仓库或分支的 `cicd/` 目录本身可能已发生变化（例如 `Jenkinsfile`、`docker-compose.app.yml`、Nginx 路由或 Jenkins 插件清单），切换仓库或分支时请获取目标分支最新的 `cicd/` 目录并重新执行 `install-cicd.sh`（会自动覆盖更新全部 CI/CD 模板并重建 Jenkins，同时保留已有 `cicd.env`、密钥与数据目录）：
+由于不同仓库或分支的 `cicd/` 目录本身可能已发生变化（例如 `Jenkinsfile`、`docker-compose.app.yml`、Nginx 路由或 Jenkins 插件清单），切换仓库或分支时请获取目标分支最新的 `cicd/` 目录，准备好该目录下的 `cicd.env`（重装已有内置数据库实例时请注意保持 `DB_PASSWORD` 等原密钥一致，可直接从原 `${INSTALL_DIR}/cicd.env` 拷回后修改），再重新执行 `install-cicd.sh`（会自动覆盖更新全部 CI/CD 模板与目标 `cicd.env` 并重建 Jenkins，保留密钥文件与数据目录）：
 
 ```bash
-# 切换分支（保留已有 INSTALL_DIR 中的密码、密钥与数据）
+# 切换分支（先将目标配置准备好为 cicd/cicd.env）
 sudo bash cicd/install-cicd.sh --install-dir /opt/baosys-cicd --branch dev
 
 # 同时切换代码仓库 URL、分支与触发模式（both / webhook / poll）

@@ -7,15 +7,16 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="${INSTALL_DIR:-/opt/baosys-cicd}"
 OVERRIDE_INSTALL_DIR="" OVERRIDE_REPO="" OVERRIDE_BRANCH="" OVERRIDE_TRIGGER=""
-CUSTOM_ENV_FILE="" SKIP_DB_INIT="false" AUTO_CONFIRM="false"
+SKIP_DB_INIT="false" AUTO_CONFIRM="false"
 
 usage() {
     cat <<'EOF'
 BaoSys 单机 CI/CD + 运行环境一键部署脚本（支持同机多套目录命名空间隔离）
 用法：
   bash install-cicd.sh [--install-dir <安装目录>] [--repo <仓库地址>] [--branch <分支名>]
-                       [--trigger <both|webhook|poll>] [--env-file <自定义env文件>]
-                       [--skip-db-init] [-y|--yes]
+                       [--trigger <both|webhook|poll>] [--skip-db-init] [-y|--yes]
+说明：
+  运行前必须先在脚本同目录准备好 cicd.env（可从 cicd.env.example 复制），安装时将同步覆盖至 <INSTALL_DIR>/cicd.env。
 EOF
 }
 
@@ -25,7 +26,6 @@ while [[ $# -gt 0 ]]; do
         --repo)         OVERRIDE_REPO="${2:?--repo 需要指定 Git 仓库地址}"; shift 2 ;;
         --branch)       OVERRIDE_BRANCH="${2:?--branch 需要指定分支名}"; shift 2 ;;
         --trigger)      OVERRIDE_TRIGGER="${2:?--trigger 需要指定 both / webhook / poll}"; shift 2 ;;
-        --env-file)     CUSTOM_ENV_FILE="${2:?--env-file 需要指定配置文件路径}"; shift 2 ;;
         --skip-db-init) SKIP_DB_INIT="true"; shift ;;
         -y|--yes)       AUTO_CONFIRM="true"; shift ;;
         -h|--help)      usage; exit 0 ;;
@@ -115,22 +115,6 @@ compose_app() {
         "$@"
 }
 
-resolve_env_candidate() {
-    local f
-    for f in \
-        "${CUSTOM_ENV_FILE}" \
-        "${OVERRIDE_INSTALL_DIR:+${OVERRIDE_INSTALL_DIR}/cicd.env}" \
-        "${INSTALL_DIR}/cicd.env" \
-        "${SCRIPT_DIR}/cicd.env" \
-        "${SCRIPT_DIR}/cicd.env.example"; do
-        if [[ -n "${f}" && -f "${f}" ]]; then
-            printf '%s' "${f}"
-            return 0
-        fi
-    done
-    return 1
-}
-
 # ------------------------------------------------------------------------------
 # Step 0: 预读配置与前置安全拦截（防自覆盖、已有目录确认、端口冲突检测）
 # ------------------------------------------------------------------------------
@@ -162,19 +146,18 @@ check_port_available() {
 }
 
 precheck() {
-    if [[ -n "${CUSTOM_ENV_FILE}" && ! -f "${CUSTOM_ENV_FILE}" ]]; then
-        err "指定的配置文件不存在: ${CUSTOM_ENV_FILE}"
+    local src_env="${SCRIPT_DIR}/cicd.env"
+    if [[ ! -f "${src_env}" ]]; then
+        err "未找到配置文件: ${src_env}。请先复制模板并修改配置：cp ${SCRIPT_DIR}/cicd.env.example ${src_env}"
         exit 1
     fi
 
-    local candidate="" env_dir="" env_cn="" env_jport="" env_aport="" env_ns=""
-    if candidate="$(resolve_env_candidate)"; then
-        env_dir="$(read_env_value "${candidate}" "INSTALL_DIR")"
-        env_cn="$(read_env_value "${candidate}" "USE_CN_MIRRORS")"
-        env_jport="$(read_env_value "${candidate}" "JENKINS_PORT")"
-        env_aport="$(read_env_value "${candidate}" "APP_HTTP_PORT")"
-        env_ns="$(read_env_value "${candidate}" "NAMESPACE")"
-    fi
+    local env_dir="" env_cn="" env_jport="" env_aport="" env_ns=""
+    env_dir="$(read_env_value "${src_env}" "INSTALL_DIR")"
+    env_cn="$(read_env_value "${src_env}" "USE_CN_MIRRORS")"
+    env_jport="$(read_env_value "${src_env}" "JENKINS_PORT")"
+    env_aport="$(read_env_value "${src_env}" "APP_HTTP_PORT")"
+    env_ns="$(read_env_value "${src_env}" "NAMESPACE")"
 
     INSTALL_DIR="$(normalize_dir "${OVERRIDE_INSTALL_DIR:-${env_dir:-${INSTALL_DIR}}}")"
     USE_CN_MIRRORS="${env_cn:-${USE_CN_MIRRORS:-true}}"
@@ -196,7 +179,7 @@ precheck() {
 
     # 2. 已有非空目录二次确认
     if [[ -d "${INSTALL_DIR}" ]] && [[ -n "$(${SUDO} ls -A "${INSTALL_DIR}" 2>/dev/null || true)" ]]; then
-        warn "目标目录已存在且非空：${INSTALL_DIR}（继续将更新模板与流水线，保留 cicd.env、密钥与数据目录）"
+        warn "目标目录已存在且非空：${INSTALL_DIR}（继续将更新模板与流水线，并用 ${SCRIPT_DIR}/cicd.env 覆盖配置文件，保留密钥与数据目录）"
         if [[ "${AUTO_CONFIRM}" == "true" ]]; then
             warn "已指定 -y/--yes，跳过交互确认并继续安装。"
         elif [[ ! -t 0 ]]; then
@@ -290,19 +273,8 @@ init_files() {
     ${SUDO} cp -f "${SCRIPT_DIR}/deploy/docker-compose.app.yml" "${INSTALL_DIR}/deploy/"
 
     local env_file="${INSTALL_DIR}/cicd.env"
-    if [[ -n "${CUSTOM_ENV_FILE}" ]]; then
-        log "使用自定义配置文件: ${CUSTOM_ENV_FILE}"
-        ${SUDO} cp -f "${CUSTOM_ENV_FILE}" "${env_file}"
-    elif [[ ! -f "${env_file}" ]]; then
-        local src_env="${SCRIPT_DIR}/cicd.env.example"
-        if [[ -f "${SCRIPT_DIR}/cicd.env" ]]; then
-            src_env="${SCRIPT_DIR}/cicd.env"
-        fi
-        ${SUDO} cp -f "${src_env}" "${env_file}"
-        log "已生成初始配置文件: ${env_file}"
-    else
-        log "保留已存在的配置文件: ${env_file}"
-    fi
+    ${SUDO} cp -f "${SCRIPT_DIR}/cicd.env" "${env_file}"
+    log "已同步配置文件: ${SCRIPT_DIR}/cicd.env -> ${env_file}"
 
     ${SUDO} find "${INSTALL_DIR}/jenkins" "${INSTALL_DIR}/deploy" "${INSTALL_DIR}/pipeline" "${INSTALL_DIR}/scripts" \
         -type f -exec sed -i 's/\r$//' {} +
@@ -361,7 +333,7 @@ load_and_validate_env() {
     set_env_value "${env_file}" "IMAGE_PREFIX" "${IMAGE_PREFIX}"
     set_env_value "${env_file}" "DOCKER_NETWORK_NAME" "${DOCKER_NETWORK_NAME}"
 
-    POLL_SCM_CRON="${POLL_SCM_CRON:-H/2 * * * *}"
+    POLL_SCM_CRON="${POLL_SCM_CRON:-H/30 * * * *}"
     WATCH_BRANCH="${WATCH_BRANCH:-main}"
     JENKINS_PORT="${JENKINS_PORT:-20000}"
     APP_HTTP_PORT="${APP_HTTP_PORT:-8080}"
