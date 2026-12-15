@@ -96,6 +96,21 @@ const checks = [
         banned: reactive,
         required: ['baosys-common-resource', 'spring-webmvc'],
     },
+    {
+        module: 'baosys-ai/baosys-ai-api',
+        banned: [...reactive, ...servlet, 'spring-security-core', 'baosys-common-security-core', ...managerModules],
+        required: ['baosys-common-api'],
+    },
+    {
+        module: 'baosys-ai/baosys-ai-service',
+        banned: [...reactive, ...managerModules],
+        required: ['baosys-common-resource', 'spring-webmvc'],
+    },
+    {
+        module: 'baosys-ai-web',
+        banned: [...servlet, ...managerModules],
+        required: ['baosys-common-gateway', 'spring-webflux'],
+    },
 ];
 
 if (includeExamples) {

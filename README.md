@@ -9,16 +9,18 @@
   [![Vue](https://img.shields.io/badge/Vue-3.5%20%2B%20Arco%20Design-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white)](baosys-manager-ui/package.json)
   [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%2B%20Flyway-4169E1?style=flat-square&logo=postgresql&logoColor=white)](docs/modules/manager/database_design.md)
   [![OAuth 2.1](https://img.shields.io/badge/OAuth%202.1-PKCE%20S256-165DFF?style=flat-square)](docs/modules/manager/auth_and_session.md)
+  [![AI Hub](https://img.shields.io/badge/AI%20Hub-Voice%20%2B%20Workflow-722ED1?style=flat-square)](docs/modules/ai/README.md)
   [![CI/CD](https://img.shields.io/badge/Single--Server%20CI%2FCD-Jenkins%20%2B%20Docker-D24939?style=flat-square&logo=jenkins&logoColor=white)](cicd/README.md)
 
   <p>
     <strong>一个面向个人开发者与小团队的多子系统平台底座</strong><br />
-    集中账号、共享登录、两级权限与会话审计 · 独立子系统接入规范 · 单机一键 CI/CD 自动化交付
+    集中账号、共享登录、两级权限与会话审计 · 全平台 AI 语音智能中台 · 独立子系统接入规范 · 单机一键 CI/CD
   </p>
 
   <p>
     <strong>简体中文</strong> ·
     <a href="README.en.md">English</a> ·
+    <a href="#-新特性全平台-ai-语音智能中台baosys-ai">AI 智能中台</a> ·
     <a href="#-界面预览">界面预览</a> ·
     <a href="#-系统架构与两级权限">系统架构</a> ·
     <a href="#-单机一键-cicd-与运行环境">单机 CI/CD</a> ·
@@ -37,14 +39,41 @@
 
 | 核心能力 | 解决什么问题 |
 | :--- | :--- |
+| **🤖 全平台 AI 语音智能中台（NEW）** | 内置独立子系统 **[baosys-ai](docs/modules/ai/README.md)**：前端可视化配置接口模板与多轮反问工作流，任意大模型热插拔（原生适配通义千问全家桶 + OpenAI 协议生态），**说句话即可安全调用任意子系统接口并语音播报结果**，自带全局悬浮助手零侵入赋能所有业务页面 |
 | **🧩 多子系统统一底座** | 系统目录（[baosys-systems.yml](baosys-systems.yml)）集中登记子系统编码、前缀与权限；共享登录自动回跳目标页或展示已授权系统树 |
-| **🔐 生产级两级安全模型** | 网关校验「能否进入子系统（如 `MGR`/`DEMO`）」与 CSRF，业务服务通过 `@PreAuthorize` 校验接口权限、通过 `JwtAccountId` 隔离数据归属；内置 OAuth 2.1（强制 PKCE `S256`）与 RS256 JWKS |
+| **🔐 生产级两级安全模型** | 网关校验「能否进入子系统（如 `MGR`/`AI`/`DEMO`）」与 CSRF，业务服务通过 `@PreAuthorize` 校验接口权限、通过 `JwtAccountId` 隔离数据归属；内置 OAuth 2.1（强制 PKCE `S256`）与 RS256 JWKS |
 | **🧱 严格隔离的工程边界** | Reactive 网关（`baosys-common-gateway`）与 Servlet 资源服务（`baosys-common-resource`）零耦合互斥，附带自动化依赖隔离脚本与最小第二子系统样例 [examples/notes/](examples/notes/README.md) |
 | **🚀 一台服务器搞定 CI/CD + 运行环境** | 独立自包含的 [cicd/](cicd/README.md) 安装包，支持 **Webhook 推送** 与 **SCM 定时轮询** 双触发、目录级 Docker 命名空间多套隔离、前置目录/端口检查、可选内置 PostgreSQL 17、版本化本地镜像与一键秒级回滚 |
-| **🎨 开箱即用的现代化前端基线** | Vue 3 + TypeScript + Arco Design + 共享包 `@baosys/common-ui`（内置跨标签页并发刷新协调、中英文切换、亮/暗色主题与 [前端开发规范](docs/frontend-conventions.md)） |
+| **🎨 开箱即用的现代化前端基线** | Vue 3 + TypeScript + Arco Design + 共享包 `@baosys/common-ui`（内置全局 AI 悬浮助手、跨标签页并发刷新协调、中英文切换、亮/暗色主题与 [前端开发规范](docs/frontend-conventions.md)） |
 
 > [!NOTE]
 > **清晰的项目边界**：BaoSys 保持小而精的工程起点，当前权限直接分配给账号，尚未内置角色（RBAC）、组织机构与多租户；系统配置页目前为界面骨架。需要复杂组织模型时，可在清晰的分层结构上按业务直接扩展。
+
+---
+
+## 🤖 新特性：全平台 AI 语音智能中台（`baosys-ai`）
+
+> **“别再点菜单填表单了——开口说句话，AI 帮你反问补齐参数、安全调通后台接口，再把结果念给你听。”**
+
+每个新业务系统都想加 AI 助手，但从头写意图识别、多轮追问、语音转写、权限控制和接口编排太耗精力？
+现在，BaoSys 原生内置了全局智能接入子系统 **`baosys-ai`（系统编码 `AI`）**——**配置一次接口模板，全平台所有子系统瞬间拥有受控的语音 AI 操作能力**：
+
+```text
+🎙️ 你说：“帮我建个账号”
+🤖 AI 反问：“好的，请告诉我账户登录名和显示名称？”          ← 自动按可视化工作流逐项引导补参
+🔒 敏感保护：弹出独立密码掩码输入框                          ← 密码直入内存 AES-GCM 保险箱，不经大模型、不落库
+⚠️ 确认执行：展示参数摘要卡，确认后透传你的 JWT 调用后台接口  ← 严格沿用两级权限，无权接口对 AI 完全不可见
+🔊 语音播报：“账户 demo_ops 已创建成功，临时密码已自动销毁。” ← 流式分句 TTS 播报，同时写入脱敏调用审计
+```
+
+| 你会爱上的 4 个硬核特性 | 说明 |
+| :--- | :--- |
+| **🎛️ 任意模型自由切换** | 原生深度适配**阿里云百炼（通义千问 `qwen-plus` / `qwen3-asr-flash` / `qwen3-tts-flash`）**，同时兼容 OpenAI 协议生态（DeepSeek / OpenAI / Ollama / vLLM）；界面增删改查、AES-256-GCM 密钥加密、一键连通性测试与音色试听 |
+| **🧩 零代码接口模板编排** | 4-Tab 可视化编排器：配置意图触发、参数槽位采集顺序、缺失反问话术、正则校验、**动态联动查表消歧**、二次确认与语音播报模板，并支持**在线沙箱调试（Dry-Run）**；内置一键导入 4 套 Manager 真实演示模板 |
+| **🎙️ 零依赖双向语音交互** | 前端原生 `AudioContext` 实时录制 16kHz WAV（无需 FFmpeg），对接云端 ASR / 分句队列 TTS，未配云端语音模型时无缝降级至浏览器原生语音 |
+| **🌐 全局悬浮助手零侵入** | `@baosys/common-ui/ai` 已自动集成至公共布局，拥有 `AI:chat:use` 权限的用户在 **Manager 或任意新子系统右下角** 均可随时唤起 AI 语音助手 |
+
+👉 **想看完整工作流图、安全机制、演示场景与 3 分钟上手步骤？请阅读专属文档：[《BaoSys AI 智能中台（`baosys-ai`）完整介绍》](docs/modules/ai/README.md)**
 
 ---
 
@@ -92,7 +121,15 @@ flowchart LR
         MSvc --> MDB
     end
 
-    subgraph SUB["独立业务子系统（如 examples/notes）"]
+    subgraph AI["AI 智能中台（全局语音与工作流编排）"]
+        AWeb["baosys-ai-web<br/>WebFlux 网关 · SPA 托管<br/>校验入口权限 AI / CSRF"]
+        ASvc["baosys-ai-service<br/>模型路由 · 槽位工作流 · ASR/TTS<br/>透传用户 Bearer JWT 调用下游"]
+        ADB[("PostgreSQL<br/>独立 schema: ai")]
+        AWeb -->|Bearer JWT| ASvc
+        ASvc --> ADB
+    end
+
+    subgraph SUB["更多独立业务子系统（如 examples/notes）"]
         SWeb["baosys-notes-web<br/>WebFlux 网关 · SPA 托管<br/>校验入口权限 DEMO / CSRF"]
         SSvc["baosys-notes-service<br/>@PreAuthorize 校验 DEMO:*:*<br/>JwtAccountId 隔离数据归属"]
         SDB[("PostgreSQL<br/>独立 schema: notes")]
@@ -103,7 +140,12 @@ flowchart LR
     Browser --> Nginx
     Nginx -->|"/baosys-manager/*<br/>/api/baosys-manager/*"| MWeb
     Nginx -->|"/baosys-manager/oauth2/*<br/>/.well-known/*"| MSvc
+    Nginx -->|"/baosys-ai/*<br/>/api/baosys-ai/*"| AWeb
     Nginx -->|"/baosys-notes/*<br/>/api/baosys-notes/*"| SWeb
+    ASvc -.->|"透传用户 JWT 执行模板"| MSvc
+    ASvc -.->|"透传用户 JWT 执行模板"| SSvc
+    AWeb -.->|"拉取公钥 JWKS"| MSvc
+    ASvc -.->|"拉取公钥 JWKS"| MSvc
     SWeb -.->|"拉取公钥 JWKS"| MSvc
     SSvc -.->|"拉取公钥 JWKS"| MSvc
 ```
@@ -165,12 +207,13 @@ docker run --name baosys-postgres -e POSTGRES_DB=app_db -e POSTGRES_USER=postgre
 # 2. 编译打包前后端产物（产物自动收集到根目录 out/）
 mvn verify -DskipTests
 
-# 3. 一键启动 Manager Service + Manager Web（自动生成本地签名密钥并初始化默认管理员 admin / LocalAdmin123!）
-.\startup.bat       # Windows
+# 3. 一键启动 Manager（可选同时拉起 AI 智能中台：自动生成本地签名密钥并初始化默认管理员 admin / LocalAdmin123!）
+.\startup.bat       # 仅启动 Manager（9090 / 8080）
+# .\startup.bat baosys-manager.jar baosys-manager-web.jar baosys-ai.jar baosys-ai-web.jar   # 同时体验 AI 智能中台（9092 / 8082）
 # bash startup.sh   # Linux / macOS
 ```
 
-启动完成后访问 `http://localhost:8080/baosys-manager/` 即可体验完整后台管理界面。
+启动完成后访问 `http://localhost:8080/baosys-manager/` 即可体验完整后台管理界面；若同时启动了 `baosys-ai`，可访问 `http://localhost:8082/baosys-ai/` 配置模型与接口模板（详见 **[AI 智能中台 3 分钟体验指南](docs/modules/ai/README.md#-3-分钟快速体验)**）。
 
 <details>
 <summary><b>展开查看：前后端热更新开发模式 & 最小第二子系统样例（examples/notes）</b></summary>
@@ -204,8 +247,8 @@ flowchart TB
     COMMON --> RES
     SECCORE --> RES
 
-    GW --> MWEB["baosys-manager-web / baosys-notes-web"]
-    RES --> MSVC["baosys-manager-service / baosys-notes-service"]
+    GW --> MWEB["baosys-manager-web / baosys-ai-web / baosys-notes-web"]
+    RES --> MSVC["baosys-manager-service / baosys-ai-service / baosys-notes-service"]
 ```
 
 <details>
@@ -218,11 +261,15 @@ flowchart TB
 | `baosys-common-security-core` | 跨端共享的 JWT 校验、令牌签发、权限转换、共享 Cookie 常量与公开路径配置基类 |
 | `baosys-common-resource` | MVC 资源服务安全（`ResourceSecurityProperties`、`JwtAccountId`）、Servlet 错误处理、请求追踪与异步配置 |
 | `baosys-common-gateway` | WebFlux 网关安全（`GatewaySecurityProperties`、CSRF）、响应式错误处理、请求追踪与 SPA 托管 |
-| `baosys-common-ui` | 前端共享 TypeScript 包 `@baosys/common-ui`（认证协调、请求封装、布局、多语言与主题） |
+| `baosys-common-ui` | 前端共享 TypeScript 包 `@baosys/common-ui`（认证协调、请求封装、布局、全局 AI 悬浮助手、多语言与主题） |
 | `baosys-manager/baosys-manager-api` | Manager 接口契约与 DTO |
 | `baosys-manager/baosys-manager-service` | 用户与权限管理、OAuth 2.1 认证中心、会话审计与数据库访问（默认 `9090`） |
 | `baosys-manager-web` | API 网关与前端静态资源宿主（默认 `8080`） |
 | `baosys-manager-ui` | Vue 3 管理端（开发服务器默认 `5173`） |
+| `baosys-ai/baosys-ai-api` | AI 智能中台接口契约、DTO 与枚举 |
+| `baosys-ai/baosys-ai-service` | 多模型管理、接口模板工作流、安全保险箱、ASR/TTS 语音与脱敏审计服务（默认 `9092`，独立 schema `ai`） |
+| `baosys-ai-web` | AI 智能中台 WebFlux 网关与前端静态资源宿主（默认 `8082`） |
+| `baosys-ai-ui` | AI 对话工作台、模型中心、可视化接口模板编排与审计前端（开发服务器默认 `5175`） |
 | `examples/notes` | 可选构建（`-Pexamples`）的最小第二子系统样例（API/Service/Web/UI），系统编码 `DEMO` |
 | `cicd` | 独立自包含的单机 Jenkins CI/CD + 运行环境一键部署包（推送/轮询双触发、可选内置 PostgreSQL 与 Nginx 路径路由） |
 
@@ -234,6 +281,7 @@ flowchart TB
 
 | 分类 | 文档 | 说明 |
 | :--- | :--- | :--- |
+| **🤖 AI 智能中台** | **[BaoSys AI 智能中台（`baosys-ai`）介绍](docs/modules/ai/README.md)** | 语音交互、任意模型热插拔、零代码接口模板工作流、安全隔离机制与 3 分钟体验指南 |
 | **🚀 部署与上手** | **[单机 CI/CD 一键部署](cicd/README.md)** | 一台 Linux 服务器搭建 Jenkins + 本机运行环境、推送/轮询配置与秒级回滚 |
 | | [启动与部署](docs/development.md) | 本地开发启动、签名密钥准备、Nginx 公网 HTTPS 与端到端回归测试 |
 | | [环境变量配置说明](docs/environment-variables.md) | 后端、系统目录、前端构建与测试的全部环境变量速查 |

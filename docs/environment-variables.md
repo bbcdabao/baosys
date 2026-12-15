@@ -75,6 +75,7 @@ Web 保持 `server.forward-headers-strategy=none`，由 Gateway 的可信代理�
 |---|---|---|
 | `BASE_URL` | `http://localhost:` | 系统 UI 地址的协议和主机前缀 |
 | `MANAGER_UI_URL_SUFFIX` | `8080/baosys-manager/` | 拼接后的 MGR UI 相对地址后缀；Vite 开发环境使用 `5173/baosys-manager/` |
+| `AI_UI_URL_SUFFIX` | `8082/baosys-ai/` | 拼接后的 AI UI 相对地址后缀；Vite 开发环境使用 `5175/baosys-ai/` |
 
 目录中的可选扩展变量遵循与 `MANAGER_UI_URL_SUFFIX` 相同的拼接方式，例如在目录中增量登记第二子系统 `DEMO` 时可使用 `NOTES_UI_URL_SUFFIX`（见 [examples/notes/README.md](../examples/notes/README.md)），但该变量仅在对应目录项实际读取该占位符后才生效。默认目录 [baosys-systems.yml](../baosys-systems.yml) 只登记 MGR。
 
@@ -171,3 +172,19 @@ GATEWAY_TRUSTED_PROXIES
 ```
 
 当实例位于 HTTPS 反向代理后，必须同时核对外部 Origin、系统目录、OAuth redirect URI、Issuer、JWKS 可达性和代理转发头。配置不一致时通常表现为登录 403、刷新 401、Cookie 不共享或签名验签失败。
+
+## 8. `baosys-ai` 子系统环境变量
+
+配置来源：[baosys-ai-service/application.yml](../baosys-ai/baosys-ai-service/src/main/resources/application.yml)、[baosys-ai-web/application.yml](../baosys-ai-web/src/main/resources/application.yml)。
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `AI_PORT` | `9092` | `baosys-ai-service` 监听端口 |
+| `AI_CONTEXT_PATH` | `/baosys-ai` | `baosys-ai-service` Servlet Context Path |
+| `AI_FORWARD_HEADERS_STRATEGY` | `none` | `baosys-ai-service` 代理头处理策略 |
+| `AI_DB_SCHEMA` | `ai` | PostgreSQL 独立 Schema 与 Flyway 目标 Schema |
+| `AI_GATEWAY_PORT` | `8082` | `baosys-ai-web` WebFlux 网关监听端口 |
+| `AI_SERVICE_URL` | `http://localhost:9092` | `baosys-ai-web` 转发目标 Service 地址 |
+| `AI_CRYPTO_MASTER_KEY` | 空（本地开发回退） | 32 字节 Base64 AES-256-GCM 主密钥，用于加密模型 API Key；生产环境必填 |
+| `AI_HTTP_CONNECT_TIMEOUT_MS` | `10000` | 对外调用大模型/语音接口连接超时（毫秒） |
+| `AI_HTTP_READ_TIMEOUT_MS` | `30000` | 对外调用大模型/语音接口读取超时（毫秒） |

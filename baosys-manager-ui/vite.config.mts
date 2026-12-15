@@ -39,6 +39,7 @@ export default defineConfig({
       '/oauth2': { target: 'http://localhost:8080', changeOrigin: true },
       '/login/oauth2': { target: 'http://localhost:8080', changeOrigin: true },
       '/logout': { target: 'http://localhost:8080', changeOrigin: true },
+      '/api/baosys-ai': { target: 'http://localhost:8082', changeOrigin: true },
       '/api': {
         target: 'http://localhost:8080',
         changeOrigin: true,

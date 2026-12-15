@@ -34,6 +34,8 @@
     <module>baosys-common-gateway</module>
     <module>baosys-manager</module>
     <module>baosys-manager-web</module>
+    <module>baosys-ai</module>
+    <module>baosys-ai-web</module>
   </modules>
 
   <properties>
@@ -116,6 +118,11 @@
       <dependency>
         <groupId>baosys</groupId>
         <artifactId>baosys-manager-api</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>baosys</groupId>
+        <artifactId>baosys-ai-api</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>

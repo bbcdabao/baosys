@@ -35,6 +35,7 @@ export default defineConfig({
     port: 5174,
     proxy: {
       '/api/baosys-notes': { target: 'http://localhost:8081', changeOrigin: true },
+      '/api/baosys-ai': { target: 'http://localhost:8082', changeOrigin: true },
       '/api/baosys-manager': { target: 'http://localhost:8080', changeOrigin: true }
     }
   },

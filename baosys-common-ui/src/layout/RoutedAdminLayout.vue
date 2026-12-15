@@ -26,6 +26,10 @@
     @fullscreen-error="Message.warning(t('common.fullscreenUnavailable'))"
   >
     <slot><router-view :key="remountOnQuery ? route.fullPath : undefined" /></slot>
+    <BaoAiAssistant
+      v-if="showAiAssistant"
+      :source-system-code="systemPermission"
+    />
   </AdminLayout>
 </template>
 <script setup lang="ts">
@@ -35,6 +39,7 @@ import { useI18n } from 'vue-i18n'
 import { Message } from '@arco-design/web-vue'
 import '@arco-design/web-vue/es/message/style/css.js'
 import AdminLayout from './AdminLayout.vue'
+import { BaoAiAssistant } from '../ai'
 import { createRouteMenus } from './navigation'
 import { createBreadcrumbs } from './breadcrumbs'
 import { useLocale, localeOptions, isAppLocale } from '@baosys/common-ui/i18n'
@@ -49,8 +54,9 @@ const props = withDefaults(
     systemPermission: string
     signOut: () => void | Promise<void>
     remountOnQuery?: boolean
+    enableAiAssistant?: boolean
   }>(),
-  { appShortName: '' }
+  { appShortName: '', enableAiAssistant: true }
 )
 const route = useRoute(),
   router = useRouter()
@@ -59,6 +65,13 @@ const { locale } = useLocale()
 const { isDark, toggleTheme } = useTheme()
 const collapsed = ref(false),
   loggingOut = ref(false)
+const showAiAssistant = computed(
+  () =>
+    props.enableAiAssistant &&
+    props.systemPermission !== 'AI' &&
+    props.can('AI') &&
+    props.can('AI:chat:use')
+)
 const items = computed(() =>
   props.can(props.systemPermission) ? createRouteMenus(router.getRoutes(), t, props.can) : []
 )

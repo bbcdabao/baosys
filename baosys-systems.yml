@@ -22,3 +22,30 @@ baosys:
           name: { zh-CN: 查看登录会话, en-US: View sessions }
         - code: MGR:user:session:kick
           name: { zh-CN: 撤销登录会话, en-US: Revoke sessions }
+    - system-type: AI
+      ui-base-url: "${baosys.ui-base-url-pre}${AI_UI_URL_SUFFIX:8082/baosys-ai/}"
+      home-path: /
+      name: { zh-CN: AI 智能中台, en-US: AI Hub }
+      permissions:
+        - code: AI:chat:use
+          name: { zh-CN: 使用 AI 语音助手, en-US: Use AI assistant }
+        - code: AI:model:list
+          name: { zh-CN: 查看 AI 模型配置, en-US: View AI models }
+        - code: AI:model:manage
+          name: { zh-CN: 管理 AI 模型配置, en-US: Manage AI models }
+        - code: AI:service:list
+          name: { zh-CN: 查看目标服务白名单, en-US: View target services }
+        - code: AI:service:manage
+          name: { zh-CN: 管理目标服务白名单, en-US: Manage target services }
+        - code: AI:template:list
+          name: { zh-CN: 查看接口模板, en-US: View API templates }
+        - code: AI:template:create
+          name: { zh-CN: 新建接口模板, en-US: Create API templates }
+        - code: AI:template:update
+          name: { zh-CN: 修改接口模板, en-US: Update API templates }
+        - code: AI:template:delete
+          name: { zh-CN: 删除接口模板, en-US: Delete API templates }
+        - code: AI:template:test
+          name: { zh-CN: 调试接口模板, en-US: Test API templates }
+        - code: AI:audit:list
+          name: { zh-CN: 查看调用审计日志, en-US: View invocation audits }

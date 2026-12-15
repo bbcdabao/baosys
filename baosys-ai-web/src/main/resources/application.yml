@@ -1,0 +1,31 @@
+server:
+  port: ${AI_GATEWAY_PORT:8082}
+
+spring:
+  application:
+    name: baosys-ai-web
+  config:
+    import: classpath:baosys/gateway.yml
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: baosys-ai
+              uri: ${AI_SERVICE_URL:http://localhost:9092}
+              predicates:
+                - Path=/api/baosys-ai/**
+              filters:
+                - StripPrefix=1
+
+baosys:
+  security:
+    gateway:
+      csrf-path: /api/baosys-ai/csrf
+      csrf-cookie-name: BAOSYS-AI-XSRF-TOKEN
+      access-rules:
+        - path: /api/baosys-ai/**
+          permission: AI
+
+  spa:
+    base-path: /baosys-ai

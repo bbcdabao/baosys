@@ -1,0 +1,170 @@
+package baosys.ai.app;
+
+import baosys.ai.api.module.contract.ChatApi;
+import baosys.ai.api.module.payloads.ChatTurnRequest;
+import baosys.ai.api.module.payloads.SubmitSecureSlotRequest;
+import baosys.ai.api.module.responses.ChatTurnResponse;
+import baosys.ai.api.module.responses.ConversationDetailResponse;
+import baosys.ai.api.module.responses.ConversationSummaryResponse;
+import baosys.common.api.ApiResponse;
+import baosys.common.web.TraceIds;
+import jakarta.validation.Valid;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/**
+ * 多轮智能对话与工作流控制器（同时支持同步 JSON 与纯 Servlet SSE 流式响应）。
+ */
+@RestController
+@RequestMapping(ChatApi.PREFIX)
+public class ChatController implements ChatApi {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ChatController.class);
+    private static final long SSE_TIMEOUT_MS = 120_000L;
+
+    private final ChatWorkflowAppService workflowService;
+
+    public ChatController(ChatWorkflowAppService workflowService) {
+        this.workflowService = workflowService;
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public ApiResponse<List<ConversationSummaryResponse>> listSessions(int limit) {
+        long accountId = CurrentAccount.requireAccountId();
+        return ApiResponse.success(workflowService.listSessions(accountId, limit), TraceIds.current());
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public ApiResponse<ConversationDetailResponse> getSession(String sessionUuid) {
+        long accountId = CurrentAccount.requireAccountId();
+        return ApiResponse.success(
+            workflowService.getSession(accountId, sessionUuid),
+            TraceIds.current()
+        );
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public ApiResponse<Void> deleteSession(String sessionUuid) {
+        long accountId = CurrentAccount.requireAccountId();
+        workflowService.deleteSession(accountId, sessionUuid);
+        return ApiResponse.success(null, TraceIds.current());
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public ApiResponse<ChatTurnResponse> sendTurn(ChatTurnRequest request) {
+        long accountId = CurrentAccount.requireAccountId();
+        String bearerToken = CurrentAccount.requireBearerToken();
+        Set<String> permissions = CurrentAccount.currentPermissions();
+        return ApiResponse.success(
+            workflowService.handleTurn(accountId, bearerToken, permissions, request),
+            TraceIds.current()
+        );
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public ApiResponse<ChatTurnResponse> submitSecureSlot(
+        String sessionUuid,
+        SubmitSecureSlotRequest request
+    ) {
+        long accountId = CurrentAccount.requireAccountId();
+        String bearerToken = CurrentAccount.requireBearerToken();
+        return ApiResponse.success(
+            workflowService.submitSecureSlot(accountId, bearerToken, sessionUuid, request),
+            TraceIds.current()
+        );
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public ApiResponse<ChatTurnResponse> confirmExecution(String sessionUuid) {
+        long accountId = CurrentAccount.requireAccountId();
+        String bearerToken = CurrentAccount.requireBearerToken();
+        return ApiResponse.success(
+            workflowService.confirmExecution(accountId, bearerToken, sessionUuid),
+            TraceIds.current()
+        );
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public ApiResponse<ChatTurnResponse> cancelWorkflow(String sessionUuid) {
+        long accountId = CurrentAccount.requireAccountId();
+        return ApiResponse.success(
+            workflowService.cancelWorkflow(accountId, sessionUuid),
+            TraceIds.current()
+        );
+    }
+
+    /**
+     * 纯 Servlet {@link SseEmitter} 流式对话端点，在虚拟线程中执行多轮工作流并分段推送事件。
+     */
+    @PostMapping(path = "/turns/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public SseEmitter streamTurn(@Valid @RequestBody ChatTurnRequest request) {
+        long accountId = CurrentAccount.requireAccountId();
+        String bearerToken = CurrentAccount.requireBearerToken();
+        Set<String> permissions = CurrentAccount.currentPermissions();
+        String traceId = TraceIds.current();
+
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+        Thread.ofVirtual().name("ai-chat-sse").start(() -> {
+            try {
+                emitter.send(SseEmitter.event().name("status").data(Map.of("stage", "thinking")));
+                ChatTurnResponse response = workflowService.handleTurn(
+                    accountId,
+                    bearerToken,
+                    permissions,
+                    request
+                );
+                String text = response.replyText() == null ? "" : response.replyText();
+                int chunkSize = 16;
+                for (int i = 0; i < text.length(); i += chunkSize) {
+                    String piece = text.substring(i, Math.min(text.length(), i + chunkSize));
+                    emitter.send(SseEmitter.event().name("delta").data(Map.of("text", piece)));
+                }
+                emitter.send(SseEmitter.event().name("done").data(response));
+                emitter.complete();
+            } catch (AiBusinessException ex) {
+                sendErrorAndComplete(emitter, ex.getCode(), ex.getMessage(), traceId);
+            } catch (Exception ex) {
+                LOG.warn("SSE chat stream failed, traceId={}", traceId, ex);
+                sendErrorAndComplete(emitter, "AI_500_001", "对话处理失败，请重试", traceId);
+            }
+        });
+        return emitter;
+    }
+
+    private static void sendErrorAndComplete(
+        SseEmitter emitter,
+        String code,
+        String message,
+        String traceId
+    ) {
+        try {
+            emitter.send(SseEmitter.event().name("error").data(Map.of(
+                "code", code,
+                "message", message == null ? "服务异常" : message,
+                "traceId", traceId == null ? "" : traceId
+            )));
+            emitter.complete();
+        } catch (IOException ignored) {
+            emitter.completeWithError(ignored);
+        }
+    }
+}
