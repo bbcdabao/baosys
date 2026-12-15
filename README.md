@@ -207,13 +207,12 @@ docker run --name baosys-postgres -e POSTGRES_DB=app_db -e POSTGRES_USER=postgre
 # 2. 编译打包前后端产物（产物自动收集到根目录 out/）
 mvn verify -DskipTests
 
-# 3. 一键启动 Manager（可选同时拉起 AI 智能中台：自动生成本地签名密钥并初始化默认管理员 admin / LocalAdmin123!）
-.\startup.bat       # 仅启动 Manager（9090 / 8080）
-# .\startup.bat baosys-manager.jar baosys-manager-web.jar baosys-ai.jar baosys-ai-web.jar   # 同时体验 AI 智能中台（9092 / 8082）
+# 3. 一键启动 out/ 目录下的全部已打包服务（Manager + AI 等；自动生成本地签名密钥并初始化默认管理员 admin / LocalAdmin123!）
+.\startup.bat       # Windows（也支持传参只启动指定 JAR，如 .\startup.bat baosys-manager.jar baosys-manager-web.jar）
 # bash startup.sh   # Linux / macOS
 ```
 
-启动完成后访问 `http://localhost:8080/baosys-manager/` 即可体验完整后台管理界面；若同时启动了 `baosys-ai`，可访问 `http://localhost:8082/baosys-ai/` 配置模型与接口模板（详见 **[AI 智能中台 3 分钟体验指南](docs/modules/ai/README.md#-3-分钟快速体验)**）。
+启动完成后访问 `http://localhost:8080/baosys-manager/` 即可体验完整后台管理界面，访问 `http://localhost:8082/baosys-ai/` 即可配置 AI 模型与接口模板（详见 **[AI 智能中台 3 分钟体验指南](docs/modules/ai/README.md#-3-分钟快速体验)**）。
 
 <details>
 <summary><b>展开查看：前后端热更新开发模式 & 最小第二子系统样例（examples/notes）</b></summary>

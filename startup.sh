@@ -6,7 +6,35 @@ OUT_DIR="$ROOT_DIR/out"
 RUN_DIR="$ROOT_DIR/.run"
 
 if (( $# == 0 )); then
-    set -- baosys-manager.jar baosys-manager-web.jar
+    if [[ ! -d "$OUT_DIR" ]]; then
+        echo 'Directory out does not exist. Run mvn verify first.' >&2
+        exit 1
+    fi
+    shopt -s nullglob
+    manager_svc=()
+    other_svcs=()
+    manager_web=()
+    other_webs=()
+    for path in "$OUT_DIR"/*.jar; do
+        [[ -f "$path" ]] || continue
+        name="${path##*/}"
+        [[ "$name" == *-sources.jar || "$name" == *-javadoc.jar ]] && continue
+        if [[ "$name" == 'baosys-manager.jar' ]]; then
+            manager_svc+=("$name")
+        elif [[ "$name" == 'baosys-manager-web.jar' ]]; then
+            manager_web+=("$name")
+        elif [[ "$name" == *-web.jar ]]; then
+            other_webs+=("$name")
+        else
+            other_svcs+=("$name")
+        fi
+    done
+    shopt -u nullglob
+    set -- "${manager_svc[@]}" "${other_svcs[@]}" "${manager_web[@]}" "${other_webs[@]}"
+    if (( $# == 0 )); then
+        echo 'No runnable JAR files found in out. Run mvn verify first.' >&2
+        exit 1
+    fi
 fi
 jars=()
 for name in "$@"; do

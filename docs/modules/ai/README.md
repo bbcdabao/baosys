@@ -116,8 +116,8 @@ flowchart LR
 # 1. 编译打包全部模块（包含 baosys-manager 与 baosys-ai，产物输出至根目录 out/）
 mvn verify -DskipTests
 
-# 2. 一键同时拉起 Manager（9090/8080）与 AI（9092/8082）
-.\startup.bat baosys-manager.jar baosys-manager-web.jar baosys-ai.jar baosys-ai-web.jar
+# 2. 一键自动拉起 out/ 目录下的全部服务（含 Manager 9090/8080 与 AI 9092/8082；也可按需传参指定 JAR）
+.\startup.bat
 ```
 
 | 模块 | 默认端口 | 路径入口 / 说明 |
@@ -135,7 +135,7 @@ mvn verify -DskipTests
 打开 `http://localhost:8082/baosys-ai/`（使用管理员账号 `admin / LocalAdmin123!` 登录，确保账号已授予 `AI` 及所需子权限）：
 
 1. **配置模型**：进入 **「模型中心」**，添加或编辑阿里云百炼模型（填写 DashScope API Key，配置 `qwen-plus` / `qwen3-asr-flash` / `qwen3-tts-flash`），点击 **「测试连接」** 和 **「试听音色」** 验证畅通。
-2. **确认服务白名单**：进入 **「目标服务」**，确认 `MGR` 服务指向 `http://localhost:9090/baosys-manager`（也可登记你自己的任意业务子系统）。
+2. **登记目标服务白名单**：进入 **「目标服务」**，新增或确认 `MGR` 服务指向 `http://localhost:8080`（与预置模板路径 `/api/baosys-manager/v1/...` 匹配；也可登记你自己的任意业务子系统）。
 3. **一键导入演示模板**：进入 **「接口模板」**，点击 **「一键导入 Manager 演示模板」**，即刻启用 4 套完整工作流模板（查询用户、多轮引导创建账户、查询在线会话、联动踢下线会话）。
 
 ### 第 3 步：开始语音控制！
@@ -171,8 +171,8 @@ mvn verify -DskipTests
 | :--- | :--- |
 | `AI` | 进入 AI 智能中台及全局悬浮助手的系统级入口权限 |
 | `AI:chat:use` | 使用智能对话、语音识别（ASR）与语音播报（TTS） |
-| `AI:model:list` / `create` / `update` / `delete` | 管理与测试 LLM / ASR / TTS 模型配置 |
-| `AI:service:list` / `create` / `update` / `delete` | 管理允许调用的下游目标服务白名单 |
+| `AI:model:list` / `AI:model:manage` | 查看与管理/测试 LLM / ASR / TTS 模型配置 |
+| `AI:service:list` / `AI:service:manage` | 查看与管理允许调用的下游目标服务白名单 |
 | `AI:template:list` / `create` / `update` / `delete` / `test` | 增删改查、启停与沙箱调试接口工作流模板 |
 | `AI:audit:list` | 查看全链路脱敏接口调用审计日志 |
 

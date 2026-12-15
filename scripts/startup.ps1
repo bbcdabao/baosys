@@ -1,6 +1,6 @@
 param(
     [Parameter(ValueFromRemainingArguments = $true)]
-    [string[]]$Applications = @('baosys-manager.jar', 'baosys-manager-web.jar')
+    [string[]]$Applications
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,6 +10,29 @@ try {
     $rootDir = Split-Path -Parent $PSScriptRoot
     $outDir = Join-Path $rootDir 'out'
     $runDir = Join-Path $rootDir '.run'
+    if ($null -eq $Applications -or $Applications.Count -eq 0) {
+        if (-not (Test-Path -LiteralPath $outDir -PathType Container)) {
+            throw 'Directory out does not exist. Run mvn verify first.'
+        }
+        $discovered = @(
+            Get-ChildItem -LiteralPath $outDir -Filter '*.jar' -File |
+                Where-Object { $_.Name -notlike '*-sources.jar' -and $_.Name -notlike '*-javadoc.jar' } |
+                Sort-Object -Property @(
+                    @{ Expression = {
+                        if ($_.Name -ieq 'baosys-manager.jar') { 0 }
+                        elseif ($_.Name -inotlike '*-web.jar') { 1 }
+                        elseif ($_.Name -ieq 'baosys-manager-web.jar') { 2 }
+                        else { 3 }
+                    } },
+                    @{ Expression = { $_.Name.ToLowerInvariant() } }
+                ) |
+                ForEach-Object { $_.Name }
+        )
+        if ($discovered.Count -eq 0) {
+            throw 'No runnable JAR files found in out. Run mvn verify first.'
+        }
+        $Applications = $discovered
+    }
     $jars = foreach ($name in $Applications) {
         $path = Join-Path $outDir $name
         if ($name -notlike '*.jar' -or $name -match '[/\\]' -or

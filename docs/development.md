@@ -20,9 +20,9 @@ npm --prefix baosys-manager-ui ci
 
 ## 一键启动打包产物
 
-执行 `mvn verify`（或 `mvn install`）后，Linux 使用 `bash startup.sh`（Bash 4.3+），Windows 使用 `.\startup.bat`。脚本按自身位置定位 `out`，默认只启动 `baosys-manager.jar` 和 `baosys-manager-web.jar`，通过绝对 JAR 路径在 `.run/` 中运行；控制台日志仍输出到当前终端。按 Ctrl+C 或任一应用退出时，停止本次启动的其余进程，并返回退出码。
+执行 `mvn verify`（或 `mvn install`）后，Linux 使用 `bash startup.sh`（Bash 4.3+），Windows 使用 `.\startup.bat`。脚本按自身位置定位 `out`，默认自动扫描并启动 `out/` 下的全部可执行 JAR（按 `baosys-manager.jar` → 其余后台服务 → `baosys-manager-web.jar` → 其余 `-web.jar` 顺序，排除 `*-sources.jar` / `*-javadoc.jar`），通过绝对 JAR 路径在 `.run/` 中运行；控制台日志仍输出到当前终端。按 Ctrl+C 或任一应用退出时，停止本次启动的其余进程，并返回退出码。
 
-可在脚本后列出 `out` 下的 JAR 文件名以替换默认启动组，例如 `bash startup.sh baosys-manager.jar "custom app.jar"` 或 `.\startup.bat baosys-manager.jar "custom app.jar"`。文件名支持空格，不接受目录路径；全部文件检查通过后才创建运行文件。未选中的旧产物或样例不会自动启动。
+可在脚本后列出 `out` 下的 JAR 文件名以仅启动指定子集，例如 `bash startup.sh baosys-manager.jar "custom app.jar"` 或 `.\startup.bat baosys-manager.jar "custom app.jar"`。文件名支持空格，不接受目录路径；全部文件检查通过后才创建运行文件。
 
 未设置 `JWT_JWK_SET_LOCATION` 时，脚本使用 `.run/signing-jwks.json`。若存在旧 `out/signing-jwks.json`，先复制并逐字节校验，保留旧文件；两处内容不同则停止并提示明确选择密钥，不自动覆盖。只有两处都不存在时，才用 PATH 中 JDK 25+ 的 `java` 运行 `scripts/GenerateSigningKey.java` 生成，后续启动复用；空文件报错，不重新生成。
 
