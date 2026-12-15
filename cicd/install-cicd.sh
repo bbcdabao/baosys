@@ -52,7 +52,7 @@ fi
 set_env_value() {
     local file="$1" key="$2" val="$3" escaped
     escaped="$(printf '%s' "${val}" | sed 's/[&|\\]/\\&/g')"
-    if grep -q "^${key}=" "${file}"; then
+    if ${SUDO} grep -q "^${key}=" "${file}"; then
         ${SUDO} sed -i "s|^${key}=.*|${key}=${escaped}|" "${file}"
     else
         printf '%s=%s\n' "${key}" "${val}" | ${SUDO} tee -a "${file}" >/dev/null
@@ -60,7 +60,34 @@ set_env_value() {
 }
 
 read_env_value() {
-    grep -E "^${2}=" "$1" 2>/dev/null | tail -n 1 | cut -d'=' -f2- | tr -d '\r' || true
+    local val
+    val="$(grep -E "^${2}=" "$1" 2>/dev/null | tail -n 1 | cut -d'=' -f2- | tr -d '\r' || true)"
+    if [[ "${val}" =~ ^\"(.*)\"$ ]]; then
+        val="${BASH_REMATCH[1]}"
+    elif [[ "${val}" =~ ^\'(.*)\'$ ]]; then
+        val="${BASH_REMATCH[1]}"
+    fi
+    printf '%s' "${val}"
+}
+
+load_env_file() {
+    local file="$1" line key val
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+        line="${line%$'\r'}"
+        if [[ "${line}" =~ ^[[:space:]]*(#|$) ]]; then
+            continue
+        fi
+        if [[ "${line}" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+            key="${BASH_REMATCH[2]}"
+            val="${BASH_REMATCH[3]}"
+            if [[ "${val}" =~ ^\"(.*)\"$ ]]; then
+                val="${BASH_REMATCH[1]}"
+            elif [[ "${val}" =~ ^\'(.*)\'$ ]]; then
+                val="${BASH_REMATCH[1]}"
+            fi
+            export "${key}=${val}"
+        fi
+    done < <(if [[ -r "${file}" ]]; then cat "${file}"; else ${SUDO} cat "${file}"; fi)
 }
 
 generate_secret() {
@@ -301,8 +328,7 @@ init_files() {
 # ------------------------------------------------------------------------------
 load_and_validate_env() {
     local env_file="${INSTALL_DIR}/cicd.env"
-    # shellcheck disable=SC1090
-    set -a; source "${env_file}"; set +a
+    load_env_file "${env_file}"
 
     if [[ -z "${GIT_REPO_URL:-}" || "${GIT_REPO_URL}" == *"your-org"* || "${GIT_REPO_URL}" == *"CHANGE_ME"* ]]; then
         err "请先配置真实的代码仓库地址 GIT_REPO_URL（编辑 ${env_file} 或传入 --repo <仓库地址>）。"
@@ -360,8 +386,7 @@ load_and_validate_env() {
     ${SUDO} chown 1000:1000 "${env_file}"
     ${SUDO} chmod 640 "${env_file}"
 
-    # shellcheck disable=SC1090
-    set -a; source "${env_file}"; set +a
+    load_env_file "${env_file}"
 }
 
 # ------------------------------------------------------------------------------
@@ -410,6 +435,8 @@ init_docker_network() {
             set_env_value "${INSTALL_DIR}/cicd.env" "SUBNET_CIDR" "${SUBNET_CIDR}"
             set_env_value "${INSTALL_DIR}/cicd.env" "NGINX_STATIC_IP" "${NGINX_STATIC_IP}"
             set_env_value "${INSTALL_DIR}/cicd.env" "GATEWAY_TRUSTED_PROXIES" "${GATEWAY_TRUSTED_PROXIES}"
+            ${SUDO} chown 1000:1000 "${INSTALL_DIR}/cicd.env"
+            ${SUDO} chmod 640 "${INSTALL_DIR}/cicd.env"
             log "已自动分配并同步子网 ${SUBNET_CIDR}（Nginx 固定 IP: ${NGINX_STATIC_IP}）。"
             return 0
         fi
@@ -472,7 +499,7 @@ deploy_jenkins() {
     docker_gid="$(stat -c '%g' /var/run/docker.sock)"
     log "宿主机 docker.sock GID=${docker_gid}，开始构建并启动 Jenkins 容器 (命名空间: ${NAMESPACE}-jenkins)..."
 
-    DOCKER_GID="${docker_gid}" ${SUDO:+${SUDO} -E} docker compose \
+    ${SUDO} env DOCKER_GID="${docker_gid}" docker compose \
         --env-file "${INSTALL_DIR}/cicd.env" \
         -f "${INSTALL_DIR}/jenkins/docker-compose.jenkins.yml" \
         up -d --build --force-recreate
