@@ -140,6 +140,10 @@ export function reportFailure(error: unknown): never {
   throw responseError(error.response?.data, status, ErrorClass)
 }
 
+export const DEFAULT_CSRF_PATH = '/api/baosys-manager/v1/browser-auth/csrf'
+
+export type CsrfMode = boolean | 'auto'
+
 type CsrfResponse = { enabled: false } | { enabled?: true; headerName: string; token: string }
 type VersionedConfig = InternalAxiosRequestConfig & {
   authVersion?: AuthVersion
@@ -147,11 +151,35 @@ type VersionedConfig = InternalAxiosRequestConfig & {
   retried?: boolean
 }
 export type RequestOptions = {
-  csrfPath: string
-  /** Optional CSRF endpoint for authClient requests (e.g. Manager's gateway when called from another subsystem). Defaults to csrfPath. */
-  authCsrfPath?: string
+  /** Shared CSRF token endpoint issued by Manager. Defaults to `/api/baosys-manager/v1/browser-auth/csrf`. */
+  csrfPath?: string
+  /**
+   * Controls client-side CSRF token fetching:
+   * - `false`: skip all CSRF requests (useful for local development when backend CSRF is off).
+   * - `true`: always fetch CSRF token before mutating requests without caching `{ enabled: false }`.
+   * - `'auto'` (default): probe once per endpoint and skip subsequent fetches when the server reports `{ enabled: false }`.
+   * When omitted, falls back to `import.meta.env.VITE_CSRF_ENABLED` (`'false'`/`'0'`/`'off'`, `'true'`/`'1'`/`'on'`, otherwise `'auto'`).
+   */
+  csrfEnabled?: CsrfMode
   authPrefix?: string
   recoverSession: (sent: AuthVersion, assertActive: () => void) => Promise<void>
+}
+
+function parseCsrfMode(value: unknown): CsrfMode {
+  if (typeof value === 'boolean') return value
+  if (typeof value !== 'string') return 'auto'
+  const normalized = value.trim().toLowerCase()
+  if (normalized === 'false' || normalized === '0' || normalized === 'off') return false
+  if (normalized === 'true' || normalized === '1' || normalized === 'on') return true
+  return 'auto'
+}
+
+function readEnvCsrfMode(): CsrfMode {
+  const raw =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? import.meta.env.VITE_CSRF_ENABLED
+      : undefined
+  return parseCsrfMode(raw)
 }
 
 /**
@@ -174,8 +202,12 @@ export function createRequests(options: RequestOptions) {
     )
       throw new AccountChangedError()
   }
+  const csrfPath = options.csrfPath ?? DEFAULT_CSRF_PATH
+  const csrfMode = options.csrfEnabled ?? readEnvCsrfMode()
   const csrfPromises = new Map<string, Promise<CsrfResponse>>()
+  const disabledCsrfEndpoints = new Set<string>()
   async function prepareCsrf(config: InternalAxiosRequestConfig, endpoint: string) {
+    if (csrfMode === false || disabledCsrfEndpoints.has(endpoint)) return config
     if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(config.method?.toUpperCase() || 'GET')) {
       let pending = csrfPromises.get(endpoint)
       if (!pending) {
@@ -191,18 +223,20 @@ export function createRequests(options: RequestOptions) {
         csrfPromises.set(endpoint, pending)
       }
       const csrf = await pending
-      if (csrf.enabled !== false) config.headers.set(csrf.headerName, csrf.token)
+      if (isRecord(csrf) && csrf.enabled === false) {
+        if (csrfMode === 'auto') disabledCsrfEndpoints.add(endpoint)
+      } else {
+        config.headers.set(csrf.headerName, csrf.token)
+      }
     }
     return config
   }
-  authClient.interceptors.request.use((config) =>
-    prepareCsrf(config, options.authCsrfPath ?? options.csrfPath)
-  )
+  authClient.interceptors.request.use((config) => prepareCsrf(config, csrfPath))
   client.interceptors.request.use(async (config: VersionedConfig) => {
     config.authVersion ??= authVersion()
     assertCurrent(config)
     try {
-      await prepareCsrf(config, options.csrfPath)
+      await prepareCsrf(config, csrfPath)
     } catch (error) {
       assertCurrent(config)
       throw error

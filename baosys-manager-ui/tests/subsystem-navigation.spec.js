@@ -397,16 +397,28 @@ test('system home URLs preserve prefixes and reject traversal', async ({ page })
         return true
       }
     })
+    const rejectedBase = ['//evil.test/baosys-ai/', 'javascript:alert(1)'].every((candidate) => {
+      try {
+        systemHomeUrl(candidate, '/')
+        return false
+      } catch {
+        return true
+      }
+    })
     return {
       home: systemHomeUrl(base, '/users-management?q=1#detail'),
       root: systemHomeUrl(base, '/'),
-      rejected
+      relativeHome: systemHomeUrl('/baosys-ai/', '/'),
+      rejected,
+      rejectedBase
     }
   })
   expect(result).toEqual({
     home: 'https://example.com/baosys-manager/users-management?q=1#detail',
     root: 'https://example.com/baosys-manager/',
-    rejected: true
+    relativeHome: 'http://localhost:5178/baosys-ai/',
+    rejected: true,
+    rejectedBase: true
   })
 })
 

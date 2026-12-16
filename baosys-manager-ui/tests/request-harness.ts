@@ -6,11 +6,12 @@ import {
   LoginExpiredError
 } from '@baosys/common-ui/authCoordinator'
 import { createAppI18n, formatErrorMessage } from '@baosys/common-ui/i18n'
-import { reportFailure } from '@baosys/common-ui/request'
+import { createRequests, reportFailure } from '@baosys/common-ui/request'
 
 const harness = {
   api,
   createUser,
+  createRequests,
   reportFailure,
   createAppI18n,
   formatErrorMessage,

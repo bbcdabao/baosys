@@ -251,7 +251,7 @@ import '@arco-design/web-vue/es/space/style/css.js'
 import '@arco-design/web-vue/es/tag/style/css.js'
 import { refreshLogin } from '../authCoordinator'
 import { useLocale } from '../i18n'
-import { createRequests, RequestError } from '../request'
+import { createRequests, RequestError, type CsrfMode } from '../request'
 
 interface AssistantSlotState {
   slotKey: string
@@ -307,20 +307,18 @@ const props = withDefaults(
   defineProps<{
     sourceSystemCode: string
     aiApiPrefix?: string
-    aiCsrfPath?: string
-    authCsrfPath?: string
+    csrfPath?: string
+    csrfEnabled?: CsrfMode
   }>(),
   {
-    aiApiPrefix: '/api/baosys-ai/v1',
-    aiCsrfPath: '/api/baosys-ai/csrf',
-    authCsrfPath: '/api/baosys-manager/csrf'
+    aiApiPrefix: '/api/baosys-ai/v1'
   }
 )
 
 const authPrefix = '/api/baosys-manager/v1/browser-auth'
 const aiRequests = createRequests({
-  csrfPath: props.aiCsrfPath,
-  authCsrfPath: props.authCsrfPath,
+  csrfPath: props.csrfPath,
+  csrfEnabled: props.csrfEnabled,
   authPrefix,
   async recoverSession(sent, assertActive) {
     await refreshLogin(

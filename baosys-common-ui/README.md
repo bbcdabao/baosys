@@ -4,8 +4,9 @@
 
 - `./api`：统一 `ApiResponse<T>`。
 - `./authCoordinator`：账号版本、Web Locks、跨标签页通知、认证操作排队。
-- `./request`：`createRequests({ csrfPath, authCsrfPath?, authPrefix?, recoverSession })`、`RequestError`。
-  其中 `csrfPath` 指向本子系统网关的 CSRF 端点，`authCsrfPath` 可选（默认回退 `csrfPath`），非 Manager 子系统应设为 Manager 网关的 `/api/baosys-manager/csrf`，避免刷新令牌时误用业务网关的 CSRF Cookie。
+- `./request`：`createRequests({ csrfPath?, csrfEnabled?, authPrefix?, recoverSession })`、`RequestError`。
+  CSRF 令牌由 Manager 统一通过 `/api/baosys-manager/v1/browser-auth/csrf` 签发（全站共享 Cookie `BAOSYS-XSRF-TOKEN`），由各子系统网关无状态校验；`csrfPath` 可省略，默认使用该统一端点。
+  `csrfEnabled` 支持 `false | true | 'auto'`，未传入时读取 `VITE_CSRF_ENABLED`（默认 `'auto'`）：`'auto'` 模式下每个端点首次写请求探测一次 `/csrf`，若服务端返回 `{ enabled: false }` 则在当前页面生命周期内缓存跳过后续 `/csrf` 请求；设为 `false`（如本地开发 `.env.development` 设置 `VITE_CSRF_ENABLED=false`）则彻底跳过 `/csrf` 请求；设为 `true` 则始终请求 `/csrf` 不缓存关闭态。
 - `./layout`：`AppSpaLayout`、`Sidebar`、`Header`、`Breadcrumb` 及其配置类型。
 - `./pages`：`AuthorizedSystems` 当前用户已授权子系统及权限页面。
 - `./preferences`：公共主题、全屏偏好及安全存储工具。

@@ -41,8 +41,8 @@ services:
       OAUTH2_CLIENT_SECRET_HASH: "${OAUTH2_CLIENT_SECRET_HASH:-{noop}local-dev-client-secret}"
       OAUTH2_REDIRECT_URI: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/login/oauth2/code/baosys"
       MANAGER_PUBLIC_ORIGIN: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}"
-      BASE_URL: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}"
-      MANAGER_UI_URL_SUFFIX: "/baosys-manager/"
+      # Nginx 单入口部署时置空，使子系统目录与登录重定向回退为相对路径（/baosys-manager/、/baosys-ai/），自动跟随当前 Origin。
+      BASE_URL: ""
       DEFAULT_ADMIN_ENABLED: "${DEFAULT_ADMIN_ENABLED:-true}"
       DEFAULT_ADMIN_USERNAME: "${DEFAULT_ADMIN_USERNAME:-admin}"
       DEFAULT_ADMIN_PASSWORD: "${DEFAULT_ADMIN_PASSWORD}"

@@ -1,7 +1,7 @@
 import { AxiosError } from 'axios'
 import { refreshLogin, LoginExpiredError } from '@baosys/common-ui/authCoordinator'
 import { createRequests } from '@baosys/common-ui/request'
-import { AI_CSRF_PATH, BROWSER_AUTH_PREFIX, MANAGER_CSRF_PATH } from '@/constants/api'
+import { BROWSER_AUTH_PREFIX } from '@/constants/api'
 import emitter from '@/event-bus'
 
 export {
@@ -15,8 +15,6 @@ export {
 } from '@baosys/common-ui/request'
 
 const requests = createRequests({
-  csrfPath: AI_CSRF_PATH,
-  authCsrfPath: MANAGER_CSRF_PATH,
   authPrefix: BROWSER_AUTH_PREFIX,
   async recoverSession(sent, assertActive) {
     try {

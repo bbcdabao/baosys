@@ -7,17 +7,13 @@ spring:
   application:
     name: baosys-notes
   config:
-    import: classpath:baosys/resource.yml
+    import:
+      - classpath:baosys/resource.yml
+      - classpath:baosys/postgres.yml
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/app_db}
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:postgres123456}
     hikari:
       schema: ${NOTES_DB_SCHEMA:notes}
   flyway:
-    enabled: true
-    create-schemas: true
     default-schema: ${NOTES_DB_SCHEMA:notes}
     schemas: ${NOTES_DB_SCHEMA:notes}
-    locations: classpath:db/migration
     table: flyway_schema_history_notes

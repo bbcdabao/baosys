@@ -1,14 +1,17 @@
 package baosys.manager.app.controllers;
 
 import baosys.common.api.ApiResponse;
+import baosys.common.security.CsrfTokenMasks;
 import baosys.common.security.TokenCookies;
+import baosys.common.web.TraceIds;
 import baosys.manager.api.module.contract.BrowserAuthApi;
 import baosys.manager.api.module.payloads.BrowserLoginRequest;
+import baosys.manager.api.module.responses.BrowserCsrfResponse;
 import baosys.manager.api.module.responses.BrowserLoginResponse;
-import baosys.common.web.TraceIds;
 import baosys.manager.app.services.BrowserAuthAppService;
 import baosys.manager.infra.security.SharedLoginProperties;
 import java.time.*;
+import java.util.UUID;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
@@ -26,6 +29,31 @@ public class SharedLoginController implements BrowserAuthApi {
     public SharedLoginController(BrowserAuthAppService service, SharedLoginProperties properties) {
         this.service = service;
         this.properties = properties;
+    }
+
+    @Override
+    public ResponseEntity<BrowserCsrfResponse> csrf(String csrfCookie) {
+        boolean reuseExisting = CsrfTokenMasks.isValidCookieValue(csrfCookie);
+        String rawToken = reuseExisting ? csrfCookie : UUID.randomUUID().toString();
+        var builder = ResponseEntity.ok().cacheControl(CacheControl.noStore());
+        if (!reuseExisting) {
+            builder.header(
+                HttpHeaders.SET_COOKIE,
+                ResponseCookie.from(TokenCookies.CSRF_COOKIE_NAME, rawToken)
+                    .httpOnly(true)
+                    .sameSite("Lax")
+                    .path("/")
+                    .build()
+                    .toString()
+            );
+        }
+        return builder.body(
+            new BrowserCsrfResponse(
+                TokenCookies.CSRF_HEADER_NAME,
+                TokenCookies.CSRF_PARAMETER_NAME,
+                CsrfTokenMasks.mask(rawToken)
+            )
+        );
     }
 
     @Override

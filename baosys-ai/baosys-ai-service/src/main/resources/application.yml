@@ -8,26 +8,19 @@ spring:
   application:
     name: baosys-ai
   config:
-    import: classpath:baosys/resource.yml
-  threads:
-    virtual:
-      enabled: true
+    import:
+      - classpath:baosys/resource.yml
+      - classpath:baosys/postgres.yml
   servlet:
     multipart:
       max-file-size: 15MB
       max-request-size: 16MB
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/app_db}
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:postgres123456}
     hikari:
       schema: ${AI_DB_SCHEMA:ai}
   flyway:
-    enabled: true
-    create-schemas: true
     default-schema: ${AI_DB_SCHEMA:ai}
     schemas: ${AI_DB_SCHEMA:ai}
-    locations: classpath:db/migration
     table: flyway_schema_history_ai
 
 baosys:

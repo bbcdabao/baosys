@@ -6,6 +6,13 @@ spring:
     name: baosys-notes-web
   config:
     import: classpath:baosys/gateway.yml
+
+baosys:
+  spa:
+    base-path: /baosys-notes
+---
+# 独立示例网关：在后续文档中覆盖基线的 routes 与 access-rules。
+spring:
   cloud:
     gateway:
       server:
@@ -21,11 +28,6 @@ spring:
 baosys:
   security:
     gateway:
-      csrf-path: /api/baosys-notes/csrf
-      csrf-cookie-name: BAOSYS-NOTES-XSRF-TOKEN
       access-rules:
         - path: /api/baosys-notes/**
           permission: DEMO
-
-  spa:
-    base-path: /baosys-notes

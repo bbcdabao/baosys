@@ -22,7 +22,6 @@ import org.springframework.context.annotation.Import;
 @Import({
     ReactiveJwtDecoderConfiguration.class,
     GatewaySecurityFilterChainConfiguration.class,
-    CsrfController.class,
     BrowserOAuth2Configuration.class
 })
 public class GatewaySecurityConfiguration {

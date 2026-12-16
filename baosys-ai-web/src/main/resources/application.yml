@@ -6,50 +6,7 @@ spring:
     name: baosys-ai-web
   config:
     import: classpath:baosys/gateway.yml
-  cloud:
-    gateway:
-      server:
-        webflux:
-          routes:
-            - id: baosys-ai
-              uri: ${AI_SERVICE_URL:http://localhost:9092}
-              predicates:
-                - Path=/api/baosys-ai/**
-              filters:
-                - StripPrefix=1
-            # 本地无 Nginx 直连 8082 时，转发共享会话、系统目录与浏览器刷新登录接口至 Manager。
-            - id: baosys-manager-shared
-              uri: ${MANAGER_SERVICE_URL:http://localhost:9090}
-              predicates:
-                - Path=/api/baosys-manager/v1/users/me,/api/baosys-manager/v1/systems,/api/baosys-manager/v1/browser-auth/**
-              filters:
-                - StripPrefix=1
-            - id: baosys-manager-csrf
-              uri: ${MANAGER_GATEWAY_URL:http://localhost:8080}
-              predicates:
-                - Path=/api/baosys-manager/csrf
 
 baosys:
-  security:
-    gateway:
-      csrf-path: /api/baosys-ai/csrf
-      csrf-cookie-name: BAOSYS-AI-XSRF-TOKEN
-      access-rules:
-        # 共享会话与系统目录接口仅要求有效登录态，须放在子系统规则之前。
-        - path: /api/baosys-manager/v1/users/me
-        - path: /api/baosys-manager/v1/systems
-        - path: /api/baosys-ai/**
-          permission: AI
-
   spa:
     base-path: /baosys-ai
----
-# Application overrides follow the shared imported baseline.
-baosys:
-  security:
-    gateway:
-      permit-all-paths:
-        - /api/baosys-manager/v1/browser-auth/**
-        - /api/baosys-manager/csrf
-        - /actuator/health/**
-        - /actuator/info

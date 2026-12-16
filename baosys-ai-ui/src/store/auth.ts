@@ -4,6 +4,7 @@ import { AccountChangedError, LoginExpiredError } from '@baosys/common-ui/authCo
 import type { SystemDefinition } from '@baosys/common-ui/pages'
 import { getCurrentUser, getSystemCatalog, type CurrentUser } from '@/api/session'
 import emitter from '@/event-bus'
+import { syncManagerUiBaseUrl } from '@/utils/loginRedirect'
 import { invalidateRequests, RequestError } from '@/utils/request'
 
 type SessionState = 'idle' | 'checking' | 'ready' | 'error' | 'expired'
@@ -46,6 +47,7 @@ export const useAuthStore = defineStore('auth', () => {
         assertCurrent()
         const catalog = await getSystemCatalog()
         assertCurrent()
+        syncManagerUiBaseUrl(catalog)
         snapshot.value = { user, systems: catalog }
         state.value = 'ready'
         return user

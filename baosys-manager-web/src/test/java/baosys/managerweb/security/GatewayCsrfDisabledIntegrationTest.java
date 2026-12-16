@@ -3,8 +3,11 @@ package baosys.managerweb.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import baosys.common.gateway.security.GatewaySecurityProperties;
+import baosys.common.security.CsrfTokenMasks;
+import baosys.common.security.TokenCookies;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +16,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -27,7 +31,22 @@ import reactor.netty.http.server.HttpServer;
 @Import(GatewayCsrfDisabledIntegrationTest.Tokens.class)
 class GatewayCsrfDisabledIntegrationTest {
     static final DisposableServer upstream = HttpServer.create().host("127.0.0.1").port(0)
-        .handle((request, response) -> response.status(204).send()).bindNow();
+        .handle((request, response) -> {
+            if ("/baosys-manager/v1/browser-auth/csrf".equals(request.uri())) {
+                String raw = UUID.randomUUID().toString();
+                String cookie = ResponseCookie.from(TokenCookies.CSRF_COOKIE_NAME, raw)
+                    .httpOnly(true).sameSite("Lax").path("/").build().toString();
+                String body = "{\"headerName\":\"" + TokenCookies.CSRF_HEADER_NAME
+                    + "\",\"parameterName\":\"" + TokenCookies.CSRF_PARAMETER_NAME
+                    + "\",\"token\":\"" + CsrfTokenMasks.mask(raw) + "\"}";
+                return response.status(200)
+                    .header("Content-Type", "application/json")
+                    .header("Cache-Control", "no-store")
+                    .header("Set-Cookie", cookie)
+                    .sendString(Mono.just(body));
+            }
+            return response.status(204).send();
+        }).bindNow();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -41,11 +60,14 @@ class GatewayCsrfDisabledIntegrationTest {
     @Autowired GatewaySecurityProperties properties;
 
     @Test
-    void disabledByDefaultAndEndpointDoesNotIssueTokenCookie() {
+    void disabledByDefaultAndForwardsManagerCsrfEndpointPublicly() {
         assertThat(properties.isCsrfEnabled()).isFalse();
-        client.get().uri("/api/baosys-manager/csrf").exchange().expectStatus().isOk()
-            .expectCookie().doesNotExist("BAOSYS-MGR-XSRF-TOKEN")
-            .expectBody().jsonPath("$.enabled").isEqualTo(false).jsonPath("$.token").doesNotExist();
+        assertThat(properties.getCsrfCookieName()).isEqualTo(TokenCookies.CSRF_COOKIE_NAME);
+        client.get().uri("/api/baosys-manager/v1/browser-auth/csrf").exchange().expectStatus().isOk()
+            .expectCookie().httpOnly(TokenCookies.CSRF_COOKIE_NAME, true)
+            .expectBody()
+            .jsonPath("$.headerName").isEqualTo(TokenCookies.CSRF_HEADER_NAME)
+            .jsonPath("$.token").isNotEmpty();
     }
 
     @Test

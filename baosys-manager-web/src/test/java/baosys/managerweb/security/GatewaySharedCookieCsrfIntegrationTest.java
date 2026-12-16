@@ -2,9 +2,12 @@ package baosys.managerweb.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import baosys.common.security.CsrfTokenMasks;
+import baosys.common.security.TokenCookies;
 import baosys.common.security.token.JwtConstants;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -15,6 +18,7 @@ import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTest
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
@@ -41,6 +45,29 @@ class GatewaySharedCookieCsrfIntegrationTest {
         .host("127.0.0.1")
         .port(0)
         .handle((request, response) -> {
+            if ("/baosys-manager/v1/browser-auth/csrf".equals(request.uri())) {
+                String raw = UUID.randomUUID().toString();
+                String cookie = ResponseCookie.from(TokenCookies.CSRF_COOKIE_NAME, raw)
+                    .httpOnly(true)
+                    .sameSite("Lax")
+                    .path("/")
+                    .build()
+                    .toString();
+                String body =
+                    "{\"headerName\":\"" +
+                    TokenCookies.CSRF_HEADER_NAME +
+                    "\",\"parameterName\":\"" +
+                    TokenCookies.CSRF_PARAMETER_NAME +
+                    "\",\"token\":\"" +
+                    CsrfTokenMasks.mask(raw) +
+                    "\"}";
+                return response
+                    .status(200)
+                    .header("Content-Type", "application/json")
+                    .header("Cache-Control", "no-store")
+                    .header("Set-Cookie", cookie)
+                    .sendString(Mono.just(body));
+            }
             FORWARDED_AUTH.set(request.requestHeaders().get("Authorization"));
             return response.status(204).send();
         })
@@ -104,18 +131,19 @@ class GatewaySharedCookieCsrfIntegrationTest {
             .isForbidden();
         var csrf = webTestClient
             .get()
-            .uri("/api/baosys-manager/csrf")
+            .uri("/api/baosys-manager/v1/browser-auth/csrf")
             .exchange()
             .expectBody(CsrfResponse.class)
             .returnResult();
+        String csrfCookieValue = csrf
+            .getResponseCookies()
+            .getFirst(TokenCookies.CSRF_COOKIE_NAME)
+            .getValue();
         webTestClient
             .delete()
             .uri("/api/baosys-manager/v1/users/12")
             .cookie("BAOSYS_ACCESS_TOKEN", "user-token")
-            .cookie(
-                "BAOSYS-MGR-XSRF-TOKEN",
-                csrf.getResponseCookies().getFirst("BAOSYS-MGR-XSRF-TOKEN").getValue()
-            )
+            .cookie(TokenCookies.CSRF_COOKIE_NAME, csrfCookieValue)
             .header(csrf.getResponseBody().headerName(), csrf.getResponseBody().token())
             .exchange()
             .expectStatus()
@@ -132,10 +160,7 @@ class GatewaySharedCookieCsrfIntegrationTest {
                 .post()
                 .uri("/api/baosys-manager/v1/browser-auth/" + endpoint)
                 .cookie("BAOSYS_ACCESS_TOKEN", "invalid")
-                .cookie(
-                    "BAOSYS-MGR-XSRF-TOKEN",
-                    csrf.getResponseCookies().getFirst("BAOSYS-MGR-XSRF-TOKEN").getValue()
-                )
+                .cookie(TokenCookies.CSRF_COOKIE_NAME, csrfCookieValue)
                 .header(csrf.getResponseBody().headerName(), csrf.getResponseBody().token())
                 .exchange()
                 .expectStatus()
