@@ -91,4 +91,60 @@ class SubsystemNavigationTest {
         assertThatThrownBy(() -> navigation("http://localhost:8081/", "/login"))
             .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void supportsRelativeBaseUrlsForSingleOriginNginxDeployment() {
+        var names = Map.of("zh-CN", "系统", "en-US", "System");
+        var relative = new SubsystemNavigation(
+            new SystemCatalog(List.of(
+                new SystemDefinition("MGR", names, List.of(), "/baosys-manager/", "/users-management"),
+                new SystemDefinition("CAT", names, List.of(), "/baosys-cat/", "/")
+            )),
+            new SharedLoginProperties("http://192.168.1.10:8080")
+        );
+
+        assertThat(relative.loginUrl()).isEqualTo("/baosys-manager/#/login");
+        assertThat(relative.authorizedSystemsUrl()).isEqualTo("/baosys-manager/#/authorized-systems");
+        assertThat(relative.destination(null, "MGR", Set.of("MGR")))
+            .isEqualTo("/baosys-manager/users-management");
+        assertThat(relative.destination(null, "CAT", Set.of("CAT"))).isEqualTo("/baosys-cat/");
+        assertThat(relative.destination(null, "CAT", Set.of("MGR")))
+            .isEqualTo("/baosys-manager/#/authorized-systems");
+        assertThat(relative.validateReturnUrl("/baosys-cat/#/tasks?q=1"))
+            .isEqualTo("/baosys-cat/#/tasks?q=1");
+        assertThat(relative.validateReturnUrl("http://192.168.1.10:8080/baosys-cat/#/tasks?q=1"))
+            .isEqualTo("/baosys-cat/#/tasks?q=1");
+        assertThat(relative.destination("/baosys-cat/#/tasks", "MGR", Set.of("CAT")))
+            .isEqualTo("/baosys-cat/#/tasks");
+        assertThat(relative.destination("/baosys-cat/#/tasks", "MGR", Set.of("MGR")))
+            .isEqualTo("/baosys-manager/#/authorized-systems");
+
+        for (String invalid : List.of(
+            "https://evil.test/baosys-cat/",
+            "http://localhost:8082/baosys-cat/",
+            "//evil.test/baosys-cat/",
+            "/baosys-cat/../baosys-manager/users",
+            "/baosys-cat/login",
+            "/other/page"
+        )) {
+            assertThatThrownBy(() -> relative.validateReturnUrl(invalid))
+                .as(invalid)
+                .isInstanceOf(BusinessException.class);
+        }
+
+        // 不允许混用相对路径与绝对路径，也不允许重叠或遍历相对基址。
+        for (String badBase : List.of("http://192.168.1.10:8080/baosys-cat/", "/", "/baosys-manager/sub/", "/../baosys-cat/", "//evil.test/cat/")) {
+            assertThatThrownBy(() ->
+                new SubsystemNavigation(
+                    new SystemCatalog(List.of(
+                        new SystemDefinition("MGR", names, List.of(), "/baosys-manager/", "/"),
+                        new SystemDefinition("CAT", names, List.of(), badBase, "/")
+                    )),
+                    new SharedLoginProperties("http://192.168.1.10:8080")
+                )
+            )
+                .as(badBase)
+                .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
 }

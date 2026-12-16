@@ -14,7 +14,6 @@ export {
 
 const authPrefix = '/api/baosys-manager/v1/browser-auth'
 const requests = createRequests({
-  csrfPath: '/api/baosys-manager/csrf',
   authPrefix,
   async recoverSession(sent, assertActive) {
     try {

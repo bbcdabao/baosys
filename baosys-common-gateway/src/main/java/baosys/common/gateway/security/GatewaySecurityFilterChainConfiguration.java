@@ -60,16 +60,11 @@ public class GatewaySecurityFilterChainConfiguration {
             () -> JsonMapper.builder().build());
 
         var errors = new ReactiveApiSecurityHandler(mapper);
-        if (gateway.isCsrfEnabled() && (!StringUtils.hasText(gateway.getCsrfPath()) ||
-            !gateway.getCsrfPath().matches("/api/[a-zA-Z0-9-]+/csrf") ||
-            !StringUtils.hasText(gateway.getCsrfCookieName()) ||
-            !gateway.getCsrfCookieName().matches("[a-zA-Z0-9_-]+"))) {
-            throw new IllegalArgumentException("Each gateway requires its own csrf-path and csrf-cookie-name");
+        if (gateway.isCsrfEnabled() && (!StringUtils.hasText(gateway.getCsrfCookieName()) ||
+            !gateway.getCsrfCookieName().trim().matches("[a-zA-Z0-9_-]+"))) {
+            throw new IllegalArgumentException("Gateway CSRF requires a valid csrf-cookie-name");
         }
         var publicPathList = gateway.normalizedPermitAllPaths("baosys.security.gateway.permit-all-paths");
-        if (StringUtils.hasText(gateway.getCsrfPath())) {
-            publicPathList.add(gateway.getCsrfPath().trim());
-        }
 
         String[] permitAllPaths = publicPathList.toArray(String[]::new);
 
@@ -105,7 +100,8 @@ public class GatewaySecurityFilterChainConfiguration {
                     return;
                 }
                 var repository = new CookieServerCsrfTokenRepository();
-                repository.setCookieName(gateway.getCsrfCookieName());
+                repository.setCookieName(gateway.getCsrfCookieName().trim());
+                repository.setHeaderName(TokenCookies.CSRF_HEADER_NAME);
                 repository.setCookiePath("/");
                 repository.setCookieCustomizer(cookie -> cookie.sameSite("Lax"));
                 csrf

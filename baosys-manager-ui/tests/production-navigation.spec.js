@@ -50,7 +50,7 @@ async function setup(page, origin, permissions, variant = 'default') {
       return route.abort()
     }
     const pathname = url.pathname
-    if (pathname === '/api/baosys-manager/csrf') {
+    if (pathname === '/api/baosys-manager/v1/browser-auth/csrf') {
       return route.fulfill({ json: { enabled: false } })
     }
     const success = (data) => route.fulfill({ json: { code: 'SUCCESS', data } })

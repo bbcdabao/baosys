@@ -405,3 +405,93 @@ test('client fallback errors throw distinct RequestError subclasses and localize
     unknownFallback: '自定义兜底'
   })
 })
+
+test('auto CSRF mode caches disabled endpoints after the first probe and does not cache failures', async ({
+  page
+}) => {
+  let csrfCalls = 0
+  let failOnce = true
+  await page.route('**/api/custom-csrf', (route) => {
+    csrfCalls++
+    if (failOnce) {
+      failOnce = false
+      return route.fulfill({ status: 503, json: { message: 'csrf unavailable' } })
+    }
+    return route.fulfill({ json: { enabled: false } })
+  })
+  await page.route('**/api/contract', (route) =>
+    route.fulfill({ json: { code: 'SUCCESS', data: 'ok' } })
+  )
+
+  const result = await page.evaluate(async () => {
+    const { createRequests } = window.requestHarness
+    const req = createRequests({
+      csrfPath: '/api/custom-csrf',
+      csrfEnabled: 'auto',
+      recoverSession: async () => {}
+    })
+    let firstFailed = false
+    try {
+      await req.post('/api/contract', {})
+    } catch {
+      firstFailed = true
+    }
+    const second = await req.post('/api/contract', {})
+    const third = await req.post('/api/contract', {})
+    return { firstFailed, second, third }
+  })
+
+  expect(result).toEqual({ firstFailed: true, second: 'ok', third: 'ok' })
+  // 第 1 次 503 失败不缓存，第 2 次探测到 enabled=false 后缓存，第 3 次直接跳过。
+  expect(csrfCalls).toBe(2)
+})
+
+test('explicit csrfEnabled=false skips all CSRF probes while csrfEnabled=true always fetches', async ({
+  page
+}) => {
+  let disabledCsrfCalls = 0
+  let forcedCsrfCalls = 0
+  const seenHeaders = []
+  await page.route('**/api/disabled-csrf', (route) => {
+    disabledCsrfCalls++
+    return route.fulfill({ status: 500, json: { message: 'should not be called' } })
+  })
+  await page.route('**/api/forced-csrf', (route) => {
+    forcedCsrfCalls++
+    if (forcedCsrfCalls === 1) {
+      return route.fulfill({ json: { enabled: false } })
+    }
+    return route.fulfill({
+      json: { enabled: true, headerName: 'X-XSRF-TOKEN', token: `tok-${forcedCsrfCalls}` }
+    })
+  })
+  await page.route('**/api/contract', (route) => {
+    seenHeaders.push(route.request().headers()['x-xsrf-token'] ?? null)
+    return route.fulfill({ json: { code: 'SUCCESS', data: 'ok' } })
+  })
+
+  const result = await page.evaluate(async () => {
+    const { createRequests } = window.requestHarness
+    const offReq = createRequests({
+      csrfPath: '/api/disabled-csrf',
+      csrfEnabled: false,
+      recoverSession: async () => {}
+    })
+    const onReq = createRequests({
+      csrfPath: '/api/forced-csrf',
+      csrfEnabled: true,
+      recoverSession: async () => {}
+    })
+    return {
+      off1: await offReq.post('/api/contract', {}),
+      off2: await offReq.post('/api/contract', {}),
+      on1: await onReq.post('/api/contract', {}),
+      on2: await onReq.post('/api/contract', {})
+    }
+  })
+
+  expect(result).toEqual({ off1: 'ok', off2: 'ok', on1: 'ok', on2: 'ok' })
+  expect(disabledCsrfCalls).toBe(0)
+  expect(forcedCsrfCalls).toBe(2)
+  expect(seenHeaders).toEqual([null, null, null, 'tok-2'])
+})

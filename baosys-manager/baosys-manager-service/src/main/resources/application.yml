@@ -11,6 +11,7 @@ spring:
   config:
     import:
       - classpath:baosys/resource.yml
+      - classpath:baosys/postgres.yml
       - ${BAOSYS_SYSTEMS_CONFIG:classpath:baosys-systems.yml}
   security:
     oauth2:
@@ -35,17 +36,11 @@ spring:
     jdbc:
       initialize-schema: never
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/app_db}
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:postgres123456}
     hikari:
       schema: ${MANAGER_DB_SCHEMA:manager}
   flyway:
-    enabled: true
-    create-schemas: true
     default-schema: ${MANAGER_DB_SCHEMA:manager}
     schemas: ${MANAGER_DB_SCHEMA:manager}
-    locations: classpath:db/migration
     table: flyway_schema_history_manager
 mybatis-plus:
   configuration:
@@ -62,14 +57,3 @@ baosys:
     manager-origin: ${MANAGER_PUBLIC_ORIGIN:http://localhost:8080}
   authorization:
     jwk-set-location: ${JWT_JWK_SET_LOCATION}
----
-# Application overrides follow the shared imported baseline.
-baosys:
-  security:
-    resource:
-      # 覆盖基线列表：在保留通用探针的同时放行 OpenAPI/Swagger 文档路径。
-      permit-all-paths:
-        - /actuator/health/**
-        - /actuator/info
-        - /swagger-ui/**
-        - /v3/api-docs/**

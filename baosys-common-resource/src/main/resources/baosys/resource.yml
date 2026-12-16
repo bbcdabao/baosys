@@ -3,6 +3,9 @@ spring:
     import:
       - classpath:baosys/operations.yml
       - classpath:baosys/jwt.yml
+  threads:
+    virtual:
+      enabled: true
 
 baosys:
   security:

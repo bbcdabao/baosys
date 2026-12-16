@@ -35,10 +35,6 @@ class GatewayBaselineConfigTest {
               config:
                 import: classpath:baosys/gateway.yml
             baosys:
-              security:
-                gateway:
-                  csrf-path: /api/baosys-demo/csrf
-                  csrf-cookie-name: BAOSYS-DEMO-XSRF-TOKEN
               spa:
                 base-path: /baosys-demo
             """
@@ -87,12 +83,36 @@ class GatewayBaselineConfigTest {
             assertThat(root.getAppender("CONSOLE")).isNotNull();
             assertThat(root.getAppender("FILE")).isNotNull();
 
+            assertThat(env.getProperty("management.endpoints.web.exposure.include"))
+                .isEqualTo("health,info,metrics,gateway");
+            assertThat(env.getProperty("management.endpoint.gateway.access"))
+                .isEqualTo("read-only");
+            assertThat(
+                env.getProperty("management.endpoint.health.probes.enabled", Boolean.class)
+            ).isTrue();
+
             var security = context.getBean(GatewaySecurityProperties.class);
             assertThat(security.isCsrfEnabled()).isFalse();
-            assertThat(security.getCsrfPath()).isEqualTo("/api/baosys-demo/csrf");
-            assertThat(security.getCsrfCookieName()).isEqualTo("BAOSYS-DEMO-XSRF-TOKEN");
-            assertThat(security.getPermitAllPaths())
-                .containsExactly("/actuator/health/**", "/actuator/info");
+            assertThat(security.getCsrfCookieName()).isEqualTo("BAOSYS-XSRF-TOKEN");
+            assertThat(security.getPermitAllPaths()).containsExactly(
+                "/api/baosys-manager/v1/browser-auth/**",
+                "/actuator/health/**",
+                "/actuator/info"
+            );
+            assertThat(env.getProperty("spring.cloud.gateway.server.webflux.routes[0].id"))
+                .isEqualTo("baosys-manager");
+            assertThat(env.getProperty("spring.cloud.gateway.server.webflux.routes[0].uri"))
+                .isEqualTo("http://localhost:9090");
+            assertThat(security.getAccessRules())
+                .extracting(
+                    GatewaySecurityProperties.RoutePermission::getPath,
+                    GatewaySecurityProperties.RoutePermission::getPermission
+                )
+                .containsExactly(
+                    org.assertj.core.groups.Tuple.tuple("/api/baosys-manager/v1/users/me", null),
+                    org.assertj.core.groups.Tuple.tuple("/api/baosys-manager/v1/systems", null),
+                    org.assertj.core.groups.Tuple.tuple("/api/baosys-manager/**", "MGR")
+                );
 
             var spa = context.getBean(SpaProperties.class);
             assertThat(spa.isEnabled()).isTrue();

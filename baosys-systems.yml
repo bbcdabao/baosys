@@ -3,10 +3,9 @@
 # 须以 "<系统编码>:" 开头且各分段非空（仅允许 [A-Za-z0-9._-]，禁止逗号与空白），支持多段如 MGR:user:session:list。
 # 子系统入口权限直接使用 system-type 缩写，无需重复列入 permissions。
 baosys:
-  ui-base-url-pre: ${BASE_URL:http://localhost:}
   systems:
     - system-type: MGR
-      ui-base-url: "${baosys.ui-base-url-pre}${MANAGER_UI_URL_SUFFIX:8080/baosys-manager/}"
+      ui-base-url: "${MANAGER_UI_BASE_URL:${BASE_URL:http://localhost:8080}/baosys-manager/}"
       home-path: /
       name: { zh-CN: 后台管理, en-US: Management }
       permissions:

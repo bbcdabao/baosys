@@ -1,6 +1,7 @@
 package baosys.common.gateway.security;
 
 import baosys.common.security.AbstractEndpointAccessProperties;
+import baosys.common.security.TokenCookies;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -43,8 +44,10 @@ public class GatewaySecurityProperties extends AbstractEndpointAccessProperties 
      */
     private boolean csrfEnabled = false;
 
-    private String csrfPath;
-    private String csrfCookieName;
+    /**
+     * 网关无状态校验的 CSRF Cookie 名称，默认与 Manager 统一签发的 {@code BAOSYS-XSRF-TOKEN} 一致。
+     */
+    private String csrfCookieName = TokenCookies.CSRF_COOKIE_NAME;
 
     /**
      * 路径与登录/系统入口权限要求的映射，对应 {@code baosys.security.gateway.access-rules}，默认空列表。
@@ -85,14 +88,6 @@ public class GatewaySecurityProperties extends AbstractEndpointAccessProperties 
 
     public void setCsrfEnabled(boolean value) {
         csrfEnabled = value;
-    }
-
-    public String getCsrfPath() {
-        return csrfPath;
-    }
-
-    public void setCsrfPath(String value) {
-        csrfPath = value;
     }
 
     public String getCsrfCookieName() {

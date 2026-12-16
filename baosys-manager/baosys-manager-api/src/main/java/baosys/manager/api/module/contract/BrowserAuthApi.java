@@ -2,11 +2,13 @@ package baosys.manager.api.module.contract;
 
 import baosys.common.api.ApiResponse;
 import baosys.manager.api.module.payloads.BrowserLoginRequest;
+import baosys.manager.api.module.responses.BrowserCsrfResponse;
 import baosys.manager.api.module.responses.BrowserLoginResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
@@ -16,6 +18,11 @@ import org.springframework.web.bind.annotation.RequestBody;
  */
 public interface BrowserAuthApi {
     String PREFIX = "/v1/browser-auth";
+
+    @GetMapping(value = "/csrf", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<BrowserCsrfResponse> csrf(
+        @CookieValue(name = "BAOSYS-XSRF-TOKEN", required = false) String csrfCookie
+    );
 
     @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<ApiResponse<BrowserLoginResponse>> login(

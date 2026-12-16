@@ -46,6 +46,7 @@ class ResourceBaselineConfigTest {
         ) {
             var env = context.getEnvironment();
             assertThat(env.getProperty("server.shutdown")).isEqualTo("graceful");
+            assertThat(env.getProperty("spring.threads.virtual.enabled", Boolean.class)).isTrue();
             assertThat(env.getProperty("logging.config"))
                 .isEqualTo("classpath:baosys/logging/logback-spring.xml");
             assertThat(
@@ -104,6 +105,48 @@ class ResourceBaselineConfigTest {
                 "/swagger-ui/**",
                 "/v3/api-docs/**"
             );
+        } finally {
+            releaseFileAppender();
+        }
+    }
+
+    @Test
+    void optionalPostgresImportLoadsDatasourceAndFlywayDefaults(@TempDir Path tempDir)
+        throws Exception {
+        Path config = tempDir.resolve("application.yml");
+        Path logFile = tempDir.resolve("baosys-db-demo.log");
+        Files.writeString(
+            config,
+            """
+            spring:
+              application:
+                name: baosys-db-demo
+              config:
+                import:
+                  - classpath:baosys/resource.yml
+                  - classpath:baosys/postgres.yml
+              datasource:
+                hikari:
+                  schema: demo
+            """
+        );
+
+        var app = new SpringApplication(PropertiesTestApp.class);
+        app.setWebApplicationType(WebApplicationType.NONE);
+        try (
+            var context = app.run(
+                "--spring.config.location=" + config.toUri(),
+                "--logging.file.name=" + logFile.toAbsolutePath()
+            )
+        ) {
+            var env = context.getEnvironment();
+            assertThat(env.getProperty("spring.datasource.url"))
+                .isEqualTo("jdbc:postgresql://localhost:5432/app_db");
+            assertThat(env.getProperty("spring.datasource.hikari.schema")).isEqualTo("demo");
+            assertThat(env.getProperty("spring.flyway.enabled", Boolean.class)).isTrue();
+            assertThat(env.getProperty("spring.flyway.create-schemas", Boolean.class)).isTrue();
+            assertThat(env.getProperty("spring.flyway.locations"))
+                .isEqualTo("classpath:db/migration");
         } finally {
             releaseFileAppender();
         }

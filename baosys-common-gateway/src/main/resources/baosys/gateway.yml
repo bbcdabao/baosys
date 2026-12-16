@@ -29,6 +29,25 @@ spring:
             host-append: false
             port-append: false
             proto-append: false
+          # 全站网关路由合集（默认直连模式，兼容本地无 Nginx、多网关及统一单网关部署）。
+          routes:
+            - id: baosys-manager
+              uri: ${baosys.gateway.uris.manager}
+              predicates:
+                - Path=/api/baosys-manager/**
+              filters:
+                - StripPrefix=1
+
+    # 启用 Nacos 服务发现时：
+    # 1. 在网关 pom.xml 引入服务发现依赖（如 spring-cloud-starter-alibaba-nacos-discovery）。
+    # 2. 放开下面的 nacos 配置，并将下方 baosys.gateway.uris 的默认地址切为 lb://baosys-manager。
+    # nacos:
+    #   discovery:
+    #     server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+    #     namespace: ${NACOS_NAMESPACE:}
+    #     group: ${NACOS_GROUP:DEFAULT_GROUP}
+    #     username: ${NACOS_USERNAME:nacos}
+    #     password: ${NACOS_PASSWORD:nacos}
   web:
     resources:
       cache:
@@ -37,14 +56,26 @@ spring:
           cache-public: true
 
 baosys:
+  gateway:
+    # 下游后端微服务目标地址（Docker Compose 通过环境变量传入 http://<容器名>:<端口>；
+    # 启用服务发现时默认值可改为 lb://baosys-manager）。
+    uris:
+      manager: ${MANAGER_SERVICE_URL:http://localhost:9090}
   security:
     gateway:
       csrf-enabled: ${CSRF_ENABLED:false}
-      # 默认放行通用健康探针与 info；Spring Boot 对列表属性采用整表替换，
-      # 若具体网关需要追加公开路径，须在自身 application.yml 的后续 `---` 文档中显式写全列表。
+      # 默认放行全站统一浏览器登录/刷新/登出/CSRF 入口及通用健康探针；
+      # Spring Boot 对列表属性采用整表替换，若具体网关需要追加公开路径，须在后续 `---` 文档中显式写全列表。
       permit-all-paths:
+        - /api/baosys-manager/v1/browser-auth/**
         - /actuator/health/**
         - /actuator/info
+      access-rules:
+        # 全局共享接口：省略 permission 表示仅要求登录，须放在子系统规则之前。
+        - path: /api/baosys-manager/v1/users/me
+        - path: /api/baosys-manager/v1/systems
+        - path: /api/baosys-manager/**
+          permission: MGR
 
   spa:
     enabled: true
@@ -54,3 +85,13 @@ baosys:
       enabled: true
       excluded-prefixes:
         - baosys-
+---
+# 覆盖上面导入的 operations.yml 中的端点暴露列表，为网关统一追加只读 gateway 端点。
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,gateway
+  endpoint:
+    gateway:
+      access: read-only

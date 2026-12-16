@@ -2,67 +2,11 @@ server:
   port: ${GATEWAY_PORT:8080}
 
 spring:
-  config:
-    import: classpath:baosys/gateway.yml
   application:
     name: baosys-manager-web
-  cloud:
-    gateway:
-      server:
-        webflux:
-          routes:
-            - id: baosys-manager
-              uri: ${MANAGER_SERVICE_URL:http://localhost:9090}
-              predicates:
-                - Path=/api/baosys-manager/**
-              filters:
-                - StripPrefix=1
-
-    # 启用 Nacos 服务发现时：
-    # 1. 放开 pom.xml 中的 Nacos Discovery 依赖。
-    # 2. 放开下面的 nacos 配置。
-    # 3. 配置 MANAGER_SERVICE_URL=lb://baosys-manager。
-    # nacos:
-    #   discovery:
-    #     server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
-    #     namespace: ${NACOS_NAMESPACE:}
-    #     group: ${NACOS_GROUP:DEFAULT_GROUP}
-    #     username: ${NACOS_USERNAME:nacos}
-    #     password: ${NACOS_PASSWORD:nacos}
+  config:
+    import: classpath:baosys/gateway.yml
 
 baosys:
-  security:
-    gateway:
-      csrf-path: /api/baosys-manager/csrf
-      csrf-cookie-name: BAOSYS-MGR-XSRF-TOKEN
-      access-rules:
-        # 全局共享接口：省略 permission 表示仅要求登录，须放在子系统规则之前。
-        - path: /api/baosys-manager/v1/users/me
-        - path: /api/baosys-manager/v1/systems
-        - path: /api/baosys-manager/**
-          permission: MGR
-
   spa:
     base-path: /baosys-manager
----
-# Application overrides follow the shared imported baseline.
-baosys:
-  security:
-    gateway:
-      # 覆盖基线列表：在保留通用探针的同时放行浏览器共享登录/刷新/登出接口。
-      permit-all-paths:
-        - /api/baosys-manager/v1/browser-auth/**
-        - /actuator/health/**
-        - /actuator/info
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info,metrics,gateway
-  endpoint:
-    health:
-      probes:
-        enabled: true
-    gateway:
-      access: read-only

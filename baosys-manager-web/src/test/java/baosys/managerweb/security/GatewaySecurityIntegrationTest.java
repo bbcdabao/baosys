@@ -1,10 +1,13 @@
 package baosys.managerweb.security;
 
+import baosys.common.security.CsrfTokenMasks;
+import baosys.common.security.TokenCookies;
 import baosys.common.security.token.JwtConstants;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -15,6 +18,7 @@ import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTest
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -44,6 +48,29 @@ class GatewaySecurityIntegrationTest {
         .host("127.0.0.1")
         .port(0)
         .handle((request, response) -> {
+            if (request.uri().equals("/baosys-manager/v1/browser-auth/csrf")) {
+                String raw = UUID.randomUUID().toString();
+                String cookie = ResponseCookie.from(TokenCookies.CSRF_COOKIE_NAME, raw)
+                    .httpOnly(true)
+                    .sameSite("Lax")
+                    .path("/")
+                    .build()
+                    .toString();
+                String body =
+                    "{\"headerName\":\"" +
+                    TokenCookies.CSRF_HEADER_NAME +
+                    "\",\"parameterName\":\"" +
+                    TokenCookies.CSRF_PARAMETER_NAME +
+                    "\",\"token\":\"" +
+                    CsrfTokenMasks.mask(raw) +
+                    "\"}";
+                return response
+                    .status(200)
+                    .header("Content-Type", "application/json")
+                    .header("Cache-Control", "no-store")
+                    .header("Set-Cookie", cookie)
+                    .sendString(Mono.just(body));
+            }
             if (request.uri().equals("/oauth2/token")) {
                 REFRESH_COUNT.incrementAndGet();
                 return response
@@ -216,7 +243,7 @@ class GatewaySecurityIntegrationTest {
         var session = browserSession("admin-token");
         var csrf = webTestClient
             .get()
-            .uri("/api/baosys-manager/csrf")
+            .uri("/api/baosys-manager/v1/browser-auth/csrf")
             .exchange()
             .expectStatus()
             .isOk()
@@ -224,7 +251,7 @@ class GatewaySecurityIntegrationTest {
             .value("Cache-Control", value -> assertThat(value).contains("no-store"))
             .expectBody(CsrfResponse.class)
             .returnResult();
-        var cookie = csrf.getResponseCookies().getFirst("BAOSYS-MGR-XSRF-TOKEN");
+        var cookie = csrf.getResponseCookies().getFirst(TokenCookies.CSRF_COOKIE_NAME);
         assertThat(cookie).isNotNull();
         assertThat(cookie.isHttpOnly()).isTrue();
         assertThat(csrf.getResponseBody().token()).isNotEqualTo(cookie.getValue());
@@ -232,7 +259,7 @@ class GatewaySecurityIntegrationTest {
             .delete()
             .uri("/api/baosys-manager/v1/users/12")
             .cookie("SESSION", session)
-            .cookie("BAOSYS-MGR-XSRF-TOKEN", cookie.getValue())
+            .cookie(TokenCookies.CSRF_COOKIE_NAME, cookie.getValue())
             .header(csrf.getResponseBody().headerName(), csrf.getResponseBody().token())
             .exchange()
             .expectStatus()
@@ -241,7 +268,7 @@ class GatewaySecurityIntegrationTest {
             .delete()
             .uri("/api/baosys-manager/v1/users/12")
             .cookie("SESSION", session)
-            .cookie("BAOSYS-MGR-XSRF-TOKEN", cookie.getValue())
+            .cookie(TokenCookies.CSRF_COOKIE_NAME, cookie.getValue())
             .header(csrf.getResponseBody().headerName(), "wrong")
             .exchange()
             .expectStatus()
@@ -313,7 +340,7 @@ class GatewaySecurityIntegrationTest {
         assertThat(FORWARDED_AUTH.get()).isEqualTo("Bearer user-token");
         var csrf = webTestClient
             .get()
-            .uri("/api/baosys-manager/csrf")
+            .uri("/api/baosys-manager/v1/browser-auth/csrf")
             .cookie("SESSION", session)
             .exchange()
             .expectBody(CsrfResponse.class)
@@ -322,7 +349,10 @@ class GatewaySecurityIntegrationTest {
             .post()
             .uri("/logout")
             .cookie("SESSION", session)
-            .cookie("BAOSYS-MGR-XSRF-TOKEN", csrf.getResponseCookies().getFirst("BAOSYS-MGR-XSRF-TOKEN").getValue())
+            .cookie(
+                TokenCookies.CSRF_COOKIE_NAME,
+                csrf.getResponseCookies().getFirst(TokenCookies.CSRF_COOKIE_NAME).getValue()
+            )
             .header(csrf.getResponseBody().headerName(), csrf.getResponseBody().token())
             .exchange()
             .expectStatus()
