@@ -4,6 +4,4 @@ type Events = {
   'go-login': void
 }
 
-const emitter = mitt<Events>()
-
-export default emitter
+export default mitt<Events>()
