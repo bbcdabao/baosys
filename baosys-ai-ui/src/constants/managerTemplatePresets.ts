@@ -155,7 +155,12 @@ export const MANAGER_TEMPLATE_PRESETS: ManagerTemplatePreset[] = [
         },
         defaultValue: null,
         sensitive: true,
-        lookupConfig: null
+        lookupConfig: null,
+        widgetConfig: {
+          widgetType: 'PASSWORD',
+          placeholder: '请输入至少 8 位初始密码（AES-GCM 加密直传）',
+          groupInMiniForm: true
+        }
       },
       {
         slotKey: 'defaultSystemType',
@@ -164,14 +169,30 @@ export const MANAGER_TEMPLATE_PRESETS: ManagerTemplatePreset[] = [
         required: true,
         askOrder: 30,
         extractHint: '将“后台管理”映射为 MGR，“AI中台/语音助手”映射为 AI',
-        promptQuestion: '请问该账户的默认登录子系统是什么？（可选：MGR 后台管理、AI 智能中台）',
+        promptQuestion: '请选择该账户的默认登录子系统：',
         validation: {
           enumOptions: ['MGR', 'AI'],
           errorPrompt: '默认子系统必须为已注册编码（如 MGR 或 AI），请重新选择。'
         },
-        defaultValue: null,
+        defaultValue: 'AI',
         sensitive: false,
-        lookupConfig: null
+        lookupConfig: null,
+        widgetConfig: {
+          widgetType: 'RADIO',
+          options: [
+            { value: 'MGR', label: '后台管理系统', description: 'MGR' },
+            { value: 'AI', label: 'AI 智能中台', description: 'AI' }
+          ],
+          remoteSource: {
+            path: '/api/baosys-manager/v1/systems',
+            httpMethod: 'GET',
+            itemsPath: '$.data',
+            valueField: 'systemType',
+            labelField: 'name.zh-CN',
+            descriptionField: 'systemType'
+          },
+          groupInMiniForm: true
+        }
       },
       {
         slotKey: 'permissions',
@@ -181,11 +202,51 @@ export const MANAGER_TEMPLATE_PRESETS: ManagerTemplatePreset[] = [
         askOrder: 40,
         extractHint:
           '提取权限编码数组，如仅 AI 助手为 ["AI","AI:chat:use"]，管理后台查看用户为 ["MGR","MGR:user:list"]',
-        promptQuestion: '需要为该账户分配哪些权限？（例如仅使用 AI 助手，或授予后台管理权限）',
+        promptQuestion: '请在下方权限树中勾选需要授予该账户的子系统与接口权限：',
         validation: {},
         defaultValue: ['AI', 'AI:chat:use'],
         sensitive: false,
-        lookupConfig: null
+        lookupConfig: null,
+        widgetConfig: {
+          widgetType: 'TREE_SELECT',
+          options: [
+            {
+              value: 'MGR',
+              label: '后台管理系统',
+              children: [
+                { value: 'MGR:user:list', label: '查看用户列表' },
+                { value: 'MGR:user:add', label: '创建用户' },
+                { value: 'MGR:user:update', label: '编辑用户' },
+                { value: 'MGR:user:delete', label: '删除用户' },
+                { value: 'MGR:user:session:list', label: '查看在线会话' },
+                { value: 'MGR:user:session:kick', label: '强制下线会话' }
+              ]
+            },
+            {
+              value: 'AI',
+              label: 'AI 智能中台',
+              children: [
+                { value: 'AI:chat:use', label: '使用 AI 对话与语音助手' },
+                { value: 'AI:model:list', label: '查看模型配置' },
+                { value: 'AI:service:list', label: '查看目标服务白名单' },
+                { value: 'AI:template:list', label: '查看工作流模板' },
+                { value: 'AI:audit:list', label: '查看调用审计日志' }
+              ]
+            }
+          ],
+          remoteSource: {
+            path: '/api/baosys-manager/v1/systems',
+            httpMethod: 'GET',
+            itemsPath: '$.data',
+            valueField: 'systemType',
+            labelField: 'name.zh-CN',
+            childrenPath: 'permissions',
+            childValueField: 'code',
+            childLabelField: 'name.zh-CN',
+            includeParentValue: true
+          },
+          groupInMiniForm: true
+        }
       },
       {
         slotKey: 'enabled',
@@ -198,7 +259,11 @@ export const MANAGER_TEMPLATE_PRESETS: ManagerTemplatePreset[] = [
         validation: {},
         defaultValue: true,
         sensitive: false,
-        lookupConfig: null
+        lookupConfig: null,
+        widgetConfig: {
+          widgetType: 'SWITCH',
+          groupInMiniForm: true
+        }
       }
     ]
   },
@@ -346,6 +411,202 @@ export const MANAGER_TEMPLATE_PRESETS: ManagerTemplatePreset[] = [
           valuePath: '$.items[*].id',
           labelPath: '$.items[*].loginClient'
         }
+      }
+    ]
+  },
+  {
+    templateCode: 'MGR_USER_ONBOARD_FLOW',
+    name: '微表单建号并核验详情（2 步 REST 工作流）',
+    targetSystemCode: 'MGR',
+    intentDescription:
+      '通过一次性微表单（含安全密码框、子系统单选与权限树勾选）快速创建账户，并在创建成功后自动调用第二步接口核验账户详情。',
+    sampleUtterances: ['快速入职建号并校验', '用表单创建一个账户并核验', '批量表单开通新账号'],
+    requiredPermission: 'MGR:user:add',
+    httpMethod: 'POST',
+    pathTemplate: '/api/baosys-manager/v1/users',
+    queryTemplate: {},
+    headersTemplate: {},
+    bodyTemplate:
+      '{\n  "name": "{{name}}",\n  "pass": "{{pass}}",\n  "permissions": {{permissions}},\n  "enabled": {{enabled}},\n  "defaultSystemType": "{{defaultSystemType}}"\n}',
+    authMode: 'USER_JWT_PASSTHROUGH',
+    collectionStrategy: 'BATCH_MISSING',
+    riskLevel: 'WRITE',
+    confirmRequired: true,
+    confirmPromptTemplate:
+      '即将执行 2 步工作流：创建账户「{{name}}」（默认子系统 {{defaultSystemType}}，权限 {{permissions}}）并立即查询核验。确认执行吗？',
+    errorRecoveryRules: [
+      {
+        httpStatus: 409,
+        bizCode: '',
+        messageRegex: '',
+        targetSlotKey: 'name',
+        retryPrompt: '账户名「{{name}}」已存在，请在下方更换新的账户名称。'
+      }
+    ],
+    responseExtractPath: '$.data',
+    replyMode: 'LLM_SUMMARY',
+    answerPrompt:
+      '请简洁播报新账户已创建并通过详情核验（包含账户名、编号与启用状态），切勿提及密码。',
+    directReplyTemplate: '',
+    enabled: true,
+    slots: [
+      {
+        slotKey: 'name',
+        label: '账户名称',
+        valueType: 'STRING',
+        required: true,
+        askOrder: 10,
+        extractHint: '新账户登录用户名，最多 32 个字符',
+        promptQuestion: '请输入新账户登录名称',
+        validation: { maxLength: 32 },
+        defaultValue: null,
+        sensitive: false,
+        lookupConfig: null,
+        widgetConfig: {
+          widgetType: 'TEXT',
+          placeholder: '例如 demo_ops',
+          groupInMiniForm: true
+        }
+      },
+      {
+        slotKey: 'pass',
+        label: '初始密码',
+        valueType: 'PASSWORD',
+        required: true,
+        askOrder: 20,
+        extractHint: '初始密码至少 8 位',
+        promptQuestion: '请设置初始密码',
+        validation: { minLength: 8, maxUtf8Bytes: 72 },
+        defaultValue: null,
+        sensitive: true,
+        lookupConfig: null,
+        widgetConfig: {
+          widgetType: 'PASSWORD',
+          placeholder: '至少 8 位，加密保险箱直传',
+          groupInMiniForm: true
+        }
+      },
+      {
+        slotKey: 'defaultSystemType',
+        label: '默认子系统',
+        valueType: 'ENUM',
+        required: true,
+        askOrder: 30,
+        extractHint: '默认登录子系统编码',
+        promptQuestion: '请选择默认登录子系统',
+        validation: { enumOptions: ['MGR', 'AI'] },
+        defaultValue: 'AI',
+        sensitive: false,
+        lookupConfig: null,
+        widgetConfig: {
+          widgetType: 'RADIO',
+          options: [
+            { value: 'MGR', label: '后台管理系统', description: 'MGR' },
+            { value: 'AI', label: 'AI 智能中台', description: 'AI' }
+          ],
+          remoteSource: {
+            path: '/api/baosys-manager/v1/systems',
+            httpMethod: 'GET',
+            itemsPath: '$.data',
+            valueField: 'systemType',
+            labelField: 'name.zh-CN',
+            descriptionField: 'systemType'
+          },
+          groupInMiniForm: true
+        }
+      },
+      {
+        slotKey: 'permissions',
+        label: '权限集合',
+        valueType: 'STRING_ARRAY',
+        required: true,
+        askOrder: 40,
+        extractHint: '授予账户的权限编码集合',
+        promptQuestion: '请勾选授予该账户的权限',
+        validation: {},
+        defaultValue: ['AI', 'AI:chat:use'],
+        sensitive: false,
+        lookupConfig: null,
+        widgetConfig: {
+          widgetType: 'TREE_SELECT',
+          options: [
+            {
+              value: 'MGR',
+              label: '后台管理系统',
+              children: [
+                { value: 'MGR:user:list', label: '查看用户列表' },
+                { value: 'MGR:user:add', label: '创建用户' },
+                { value: 'MGR:user:session:list', label: '查看在线会话' }
+              ]
+            },
+            {
+              value: 'AI',
+              label: 'AI 智能中台',
+              children: [
+                { value: 'AI:chat:use', label: '使用 AI 对话与语音助手' },
+                { value: 'AI:template:list', label: '查看工作流模板' }
+              ]
+            }
+          ],
+          remoteSource: {
+            path: '/api/baosys-manager/v1/systems',
+            httpMethod: 'GET',
+            itemsPath: '$.data',
+            valueField: 'systemType',
+            labelField: 'name.zh-CN',
+            childrenPath: 'permissions',
+            childValueField: 'code',
+            childLabelField: 'name.zh-CN',
+            includeParentValue: true
+          },
+          groupInMiniForm: true
+        }
+      },
+      {
+        slotKey: 'enabled',
+        label: '立即启用',
+        valueType: 'BOOLEAN',
+        required: false,
+        askOrder: 50,
+        extractHint: '创建后是否立即启用',
+        promptQuestion: '是否立即启用账户',
+        validation: {},
+        defaultValue: true,
+        sensitive: false,
+        lookupConfig: null,
+        widgetConfig: {
+          widgetType: 'SWITCH',
+          groupInMiniForm: true
+        }
+      }
+    ],
+    workflowSteps: [
+      {
+        stepKey: 'create_user',
+        name: '创建系统账户',
+        httpMethod: 'POST',
+        pathTemplate: '/api/baosys-manager/v1/users',
+        queryTemplate: {},
+        headersTemplate: {},
+        bodyTemplate:
+          '{\n  "name": "{{name}}",\n  "pass": "{{pass}}",\n  "permissions": {{permissions}},\n  "enabled": {{enabled}},\n  "defaultSystemType": "{{defaultSystemType}}"\n}',
+        responseExtractPath: '$.data',
+        outputMappings: {
+          createdUserId: '$.id'
+        },
+        continueOnError: false
+      },
+      {
+        stepKey: 'verify_user',
+        name: '查询核验新账户详情',
+        httpMethod: 'GET',
+        pathTemplate: '/api/baosys-manager/v1/users/{{createdUserId}}',
+        queryTemplate: {},
+        headersTemplate: {},
+        bodyTemplate: '',
+        responseExtractPath: '$.data',
+        outputMappings: {},
+        continueOnError: false
       }
     ]
   }

@@ -82,5 +82,66 @@ public record CreateApiTemplateRequest(
 
     Boolean enabled,
 
-    List<@Valid TemplateSlotPayload> slots
-) {}
+    List<@Valid TemplateSlotPayload> slots,
+
+    List<@Valid WorkflowStepPayload> workflowSteps
+) {
+    public CreateApiTemplateRequest(
+        String templateCode,
+        String name,
+        String targetSystemCode,
+        Long targetServiceId,
+        String intentDescription,
+        List<String> sampleUtterances,
+        String requiredPermission,
+        HttpMethodType httpMethod,
+        String pathTemplate,
+        Map<String, String> queryTemplate,
+        Map<String, String> headersTemplate,
+        String bodyTemplate,
+        TargetAuthMode authMode,
+        CollectionStrategy collectionStrategy,
+        RiskLevel riskLevel,
+        Boolean confirmRequired,
+        String confirmPromptTemplate,
+        List<ErrorRecoveryRule> errorRecoveryRules,
+        String responseExtractPath,
+        ReplyMode replyMode,
+        String answerPrompt,
+        String directReplyTemplate,
+        Long llmModelId,
+        Long ttsModelId,
+        Boolean enabled,
+        List<TemplateSlotPayload> slots
+    ) {
+        this(
+            templateCode,
+            name,
+            targetSystemCode,
+            targetServiceId,
+            intentDescription,
+            sampleUtterances,
+            requiredPermission,
+            httpMethod,
+            pathTemplate,
+            queryTemplate,
+            headersTemplate,
+            bodyTemplate,
+            authMode,
+            collectionStrategy,
+            riskLevel,
+            confirmRequired,
+            confirmPromptTemplate,
+            errorRecoveryRules,
+            responseExtractPath,
+            replyMode,
+            answerPrompt,
+            directReplyTemplate,
+            llmModelId,
+            ttsModelId,
+            enabled,
+            slots,
+            List.of()
+        );
+    }
+}

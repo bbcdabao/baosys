@@ -132,6 +132,40 @@ public class TargetApiExecutor implements DisposableBean {
         );
     }
 
+    /**
+     * 安全拉取只读下游 JSON（专供对话小组件动态加载选项列表/权限树使用，不写入业务操作审计日志）。
+     */
+    public String fetchReadOnlyJson(
+        HttpMethodType method,
+        String resolvedUrl,
+        TargetAuthMode authMode,
+        String bearerToken,
+        int timeoutMs
+    ) {
+        HttpMethodType effectiveMethod = method == null ? HttpMethodType.GET : method;
+        if (effectiveMethod != HttpMethodType.GET) {
+            return null;
+        }
+        RestClient client = resolveClient(timeoutMs);
+        String traceId = TraceIds.current();
+        RestClient.RequestBodySpec spec = client
+            .method(HttpMethod.GET)
+            .uri(URI.create(resolvedUrl));
+        if (traceId != null && !traceId.isBlank()) {
+            spec.header("X-Trace-Id", traceId);
+        }
+        if (authMode == TargetAuthMode.USER_JWT_PASSTHROUGH
+            && bearerToken != null
+            && !bearerToken.isBlank()) {
+            spec.header(HttpHeaders.AUTHORIZATION, "Bearer " + bearerToken);
+        }
+        ResponseEntity<String> response = spec.retrieve().toEntity(String.class);
+        if (!response.getStatusCode().is2xxSuccessful()) {
+            return null;
+        }
+        return response.getBody();
+    }
+
     private Long recordAudit(
         ExecutionCommand command,
         String traceId,

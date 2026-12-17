@@ -9,13 +9,16 @@ import baosys.ai.api.module.payloads.ModelType;
 import baosys.ai.api.module.payloads.ReplyMode;
 import baosys.ai.api.module.payloads.RiskLevel;
 import baosys.ai.api.module.payloads.SlotValueType;
+import baosys.ai.api.module.payloads.SlotWidgetConfig;
 import baosys.ai.api.module.payloads.TargetAuthMode;
 import baosys.ai.api.module.payloads.TemplateSlotPayload;
 import baosys.ai.api.module.payloads.UpdateApiTemplateRequest;
+import baosys.ai.api.module.payloads.WorkflowStepPayload;
 import baosys.ai.api.module.responses.ApiTemplateDetailResponse;
 import baosys.ai.api.module.responses.ApiTemplateSummaryResponse;
 import baosys.ai.api.module.responses.DryRunTemplateResponse;
 import baosys.ai.api.module.responses.TemplateSlotResponse;
+import baosys.ai.api.module.responses.WorkflowStepExecutionView;
 import baosys.ai.infra.persistence.ApiTemplateEntity;
 import baosys.ai.infra.persistence.ApiTemplateRepository;
 import baosys.ai.infra.persistence.ApiTemplateSlotEntity;
@@ -26,6 +29,7 @@ import baosys.ai.infra.persistence.TargetServiceRepository;
 import baosys.ai.infra.template.RenderedHttpRequest;
 import baosys.ai.infra.template.SafeTemplateRenderer;
 import baosys.ai.infra.template.TargetApiExecutor;
+import baosys.ai.infra.template.WorkflowStepExecutor;
 import baosys.common.api.PageResponse;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,6 +37,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -50,12 +55,14 @@ public class ApiTemplateAppService {
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {};
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {};
     private static final TypeReference<List<ErrorRecoveryRule>> RECOVERY_LIST_TYPE = new TypeReference<>() {};
+    private static final TypeReference<List<WorkflowStepPayload>> STEP_LIST_TYPE = new TypeReference<>() {};
 
     private final ApiTemplateRepository templateRepository;
     private final TargetServiceRepository targetServiceRepository;
     private final ModelProviderRepository modelProviderRepository;
     private final SafeTemplateRenderer renderer;
     private final TargetApiExecutor executor;
+    private final WorkflowStepExecutor stepExecutor;
     private final ObjectMapper objectMapper;
 
     public ApiTemplateAppService(
@@ -66,11 +73,33 @@ public class ApiTemplateAppService {
         TargetApiExecutor executor,
         ObjectMapper objectMapper
     ) {
+        this(
+            templateRepository,
+            targetServiceRepository,
+            modelProviderRepository,
+            renderer,
+            executor,
+            new WorkflowStepExecutor(targetServiceRepository, renderer, executor, objectMapper),
+            objectMapper
+        );
+    }
+
+    @Autowired
+    public ApiTemplateAppService(
+        ApiTemplateRepository templateRepository,
+        TargetServiceRepository targetServiceRepository,
+        ModelProviderRepository modelProviderRepository,
+        SafeTemplateRenderer renderer,
+        TargetApiExecutor executor,
+        WorkflowStepExecutor stepExecutor,
+        ObjectMapper objectMapper
+    ) {
         this.templateRepository = templateRepository;
         this.targetServiceRepository = targetServiceRepository;
         this.modelProviderRepository = modelProviderRepository;
         this.renderer = renderer;
         this.executor = executor;
+        this.stepExecutor = stepExecutor;
         this.objectMapper = objectMapper;
     }
 
@@ -127,13 +156,18 @@ public class ApiTemplateAppService {
         }
         TargetServiceEntity targetService = requireTargetService(request.targetServiceId());
         validateOptionalModels(request.llmModelId(), request.ttsModelId());
-        renderer.validateTemplateDefinition(
+        List<WorkflowStepPayload> workflowSteps = request.workflowSteps() == null
+            ? List.of()
+            : request.workflowSteps();
+        validateStepServices(workflowSteps);
+        renderer.validateWorkflowDefinition(
             request.pathTemplate(),
             request.queryTemplate(),
             request.headersTemplate(),
             request.bodyTemplate(),
             request.slots(),
-            request.errorRecoveryRules()
+            request.errorRecoveryRules(),
+            workflowSteps
         );
 
         ApiTemplateEntity toInsert = new ApiTemplateEntity(
@@ -166,7 +200,8 @@ public class ApiTemplateAppService {
             request.enabled() == null || request.enabled(),
             accountId,
             null,
-            null
+            null,
+            toJson(workflowSteps)
         );
 
         ApiTemplateEntity saved;
@@ -191,13 +226,18 @@ public class ApiTemplateAppService {
         ApiTemplateEntity existing = requireTemplate(id);
         TargetServiceEntity targetService = requireTargetService(request.targetServiceId());
         validateOptionalModels(request.llmModelId(), request.ttsModelId());
-        renderer.validateTemplateDefinition(
+        List<WorkflowStepPayload> workflowSteps = request.workflowSteps() == null
+            ? parseWorkflowSteps(existing.workflowStepsJson())
+            : request.workflowSteps();
+        validateStepServices(workflowSteps);
+        renderer.validateWorkflowDefinition(
             request.pathTemplate(),
             request.queryTemplate(),
             request.headersTemplate(),
             request.bodyTemplate(),
             request.slots(),
-            request.errorRecoveryRules()
+            request.errorRecoveryRules(),
+            workflowSteps
         );
 
         ApiTemplateEntity toUpdate = new ApiTemplateEntity(
@@ -232,7 +272,8 @@ public class ApiTemplateAppService {
             request.enabled() == null ? existing.enabled() : request.enabled(),
             existing.createdBy(),
             existing.createdAt(),
-            existing.updatedAt()
+            existing.updatedAt(),
+            toJson(workflowSteps)
         );
 
         ApiTemplateEntity updated = templateRepository.update(toUpdate);
@@ -289,7 +330,8 @@ public class ApiTemplateAppService {
             false,
             accountId,
             null,
-            null
+            null,
+            source.workflowStepsJson()
         );
         ApiTemplateEntity saved = templateRepository.insert(clone);
         templateRepository.replaceSlots(saved.id(), sourceSlots);
@@ -319,6 +361,11 @@ public class ApiTemplateAppService {
         List<SafeTemplateRenderer.SlotSpec> slotSpecs = slotEntities.stream()
             .map(this::toSlotSpec)
             .toList();
+
+        List<WorkflowStepPayload> workflowSteps = parseWorkflowSteps(template.workflowStepsJson());
+        if (!workflowSteps.isEmpty()) {
+            return dryRunMultiStep(accountId, bearerToken, template, slotSpecs, workflowSteps, request);
+        }
 
         RenderedHttpRequest rendered = renderer.render(
             template.httpMethod(),
@@ -400,6 +447,78 @@ public class ApiTemplateAppService {
             result.latencyMs(),
             result.auditId()
         );
+    }
+
+    private DryRunTemplateResponse dryRunMultiStep(
+        long accountId,
+        String bearerToken,
+        ApiTemplateEntity template,
+        List<SafeTemplateRenderer.SlotSpec> slotSpecs,
+        List<WorkflowStepPayload> workflowSteps,
+        DryRunTemplateRequest request
+    ) {
+        // 先校验槽位完整性与类型合法性。
+        RenderedHttpRequest slotCheck = renderer.render(
+            template.httpMethod(),
+            "http://localhost",
+            "/slot-check",
+            Map.of(),
+            Map.of(),
+            null,
+            slotSpecs,
+            request.slotValues()
+        );
+        boolean executeHttp = Boolean.TRUE.equals(request.executeHttp()) && slotCheck.isReadyToExecute();
+        WorkflowStepExecutor.MultiStepExecutionResult multi = stepExecutor.executeSteps(
+            template,
+            workflowSteps,
+            slotSpecs,
+            request.slotValues() == null ? Map.of() : request.slotValues(),
+            accountId,
+            null,
+            bearerToken,
+            null,
+            executeHttp
+        );
+
+        WorkflowStepExecutionView firstStep = multi.stepResults().isEmpty() ? null : multi.stepResults().get(0);
+        Map<String, String> previewHeaders = new LinkedHashMap<>();
+        if (template.authMode() == TargetAuthMode.USER_JWT_PASSTHROUGH) {
+            previewHeaders.put("Authorization", "Bearer ****** (透传当前用户 JWT)");
+        }
+        String errMsg = !slotCheck.isReadyToExecute()
+            ? "存在缺失必填参数或校验不通过的槽位"
+            : multi.errorMessage();
+
+        return new DryRunTemplateResponse(
+            template.templateCode(),
+            firstStep == null ? template.httpMethod() : firstStep.httpMethod(),
+            firstStep == null ? template.pathTemplate() : firstStep.maskedUrl(),
+            previewHeaders,
+            firstStep == null ? null : firstStep.maskedBody(),
+            slotCheck.missingRequiredSlots(),
+            slotCheck.validationErrors(),
+            executeHttp,
+            multi.lastHttpStatus(),
+            slotCheck.isReadyToExecute() && multi.success(),
+            multi.finalExtractedData(),
+            null,
+            errMsg,
+            multi.totalLatencyMs(),
+            multi.lastAuditId(),
+            multi.stepResults()
+        );
+    }
+
+    private void validateStepServices(List<WorkflowStepPayload> steps) {
+        if (steps == null || steps.isEmpty()) {
+            return;
+        }
+        for (WorkflowStepPayload step : steps) {
+            if (step.targetServiceId() != null) {
+                requireTargetService(step.targetServiceId());
+            }
+        }
     }
 
     private ApiTemplateEntity resolveTemplateForDryRun(DryRunTemplateRequest request) {
@@ -510,7 +629,8 @@ public class ApiTemplateAppService {
                 toJson(payload.validation() == null ? Map.of() : payload.validation()),
                 payload.defaultValue() == null ? null : toJson(payload.defaultValue()),
                 sensitive,
-                payload.lookupConfig() == null ? null : toJson(payload.lookupConfig())
+                payload.lookupConfig() == null ? null : toJson(payload.lookupConfig()),
+                payload.widgetConfig() == null ? null : toJson(payload.widgetConfig())
             ));
         }
         return list;
@@ -533,6 +653,8 @@ public class ApiTemplateAppService {
         String targetServiceName,
         int slotCount
     ) {
+        List<WorkflowStepPayload> steps = parseWorkflowSteps(entity.workflowStepsJson());
+        int stepCount = steps.isEmpty() ? 1 : steps.size();
         return new ApiTemplateSummaryResponse(
             entity.id(),
             entity.templateCode(),
@@ -549,6 +671,7 @@ public class ApiTemplateAppService {
             entity.confirmRequired(),
             entity.replyMode(),
             slotCount,
+            stepCount,
             entity.version(),
             entity.enabled(),
             entity.createdBy(),
@@ -575,7 +698,8 @@ public class ApiTemplateAppService {
                 parseObjectMap(s.validationJson()),
                 parseAnyJson(s.defaultValueJson()),
                 s.sensitive(),
-                s.lookupConfigJson() == null ? null : parseObjectMap(s.lookupConfigJson())
+                s.lookupConfigJson() == null ? null : parseObjectMap(s.lookupConfigJson()),
+                parseWidgetConfig(s.widgetConfigJson())
             ))
             .toList();
 
@@ -613,7 +737,8 @@ public class ApiTemplateAppService {
             entity.createdBy(),
             entity.createdAt(),
             entity.updatedAt(),
-            slotResponses
+            slotResponses,
+            parseWorkflowSteps(entity.workflowStepsJson())
         );
     }
 
@@ -651,6 +776,21 @@ public class ApiTemplateAppService {
         }
         List<ErrorRecoveryRule> parsed = objectMapper.readValue(json, RECOVERY_LIST_TYPE);
         return parsed == null ? List.of() : parsed;
+    }
+
+    private List<WorkflowStepPayload> parseWorkflowSteps(String json) {
+        if (json == null || json.isBlank() || "[]".equals(json.trim())) {
+            return List.of();
+        }
+        List<WorkflowStepPayload> parsed = objectMapper.readValue(json, STEP_LIST_TYPE);
+        return parsed == null ? List.of() : parsed;
+    }
+
+    private SlotWidgetConfig parseWidgetConfig(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        return objectMapper.readValue(json, SlotWidgetConfig.class);
     }
 
     private Object parseAnyJson(String json) {

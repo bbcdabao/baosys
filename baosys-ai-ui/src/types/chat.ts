@@ -1,4 +1,10 @@
-import type { RiskLevel, SlotValueType } from '@/types/template'
+import type {
+  AiPendingConfirmation,
+  AiSubmitWidgetInputPayload,
+  AiWorkflowActiveWidget,
+  AiWorkflowStepExecution
+} from '@baosys/common-ui/ai'
+import type { SlotValueType } from '@/types/template'
 
 export type WorkflowStatus =
   | 'IDLE'
@@ -29,13 +35,10 @@ export interface LookupCandidate {
   resolvedSlots: Record<string, unknown>
 }
 
-export interface PendingConfirmation {
-  templateCode: string
-  templateName: string
-  riskLevel: RiskLevel
-  promptText: string
-  maskedParams: Record<string, unknown>
-}
+export type PendingConfirmation = AiPendingConfirmation
+export type WorkflowActiveWidget = AiWorkflowActiveWidget
+export type WorkflowStepExecutionView = AiWorkflowStepExecution
+export type SubmitWidgetInputPayload = AiSubmitWidgetInputPayload
 
 export interface WorkflowStateView {
   status: WorkflowStatus
@@ -47,6 +50,8 @@ export interface WorkflowStateView {
   slots: WorkflowSlotState[]
   lookupCandidates: LookupCandidate[]
   pendingConfirmation: PendingConfirmation | null
+  activeWidget: WorkflowActiveWidget | null
+  stepNames: string[]
 }
 
 export interface ConversationSummary {
@@ -69,6 +74,7 @@ export interface ChatMessageItem {
   auditId?: number | null
   executionHttpStatus?: number | null
   executionSuccess?: boolean | null
+  stepResults?: WorkflowStepExecutionView[]
 }
 
 export interface ConversationDetail {
@@ -98,4 +104,5 @@ export interface ChatTurnResponse {
   extractedData: unknown
   auditId: number | null
   llmModelUsed: string | null
+  stepResults?: WorkflowStepExecutionView[]
 }

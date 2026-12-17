@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import baosys.ai.api.module.payloads.HttpMethodType;
 import baosys.ai.api.module.payloads.SlotValueType;
 import baosys.ai.api.module.payloads.TemplateSlotPayload;
+import baosys.ai.api.module.payloads.WorkflowStepPayload;
 import baosys.ai.app.error.AiBusinessException;
 import java.util.List;
 import java.util.Map;
@@ -136,5 +137,37 @@ class SafeTemplateRendererTest {
 
         assertThat(rendered.isReadyToExecute()).isFalse();
         assertThat(rendered.validationErrors()).containsKeys("userId", "pass");
+    }
+
+    @Test
+    void validatesMultiStepOutputVariableChainingAndRejectsUnknownStepVariables() {
+        List<TemplateSlotPayload> slots = List.of(
+            new TemplateSlotPayload("name", "账户名", SlotValueType.STRING, true, 10, null, null, null, null, false, null)
+        );
+        List<WorkflowStepPayload> validSteps = List.of(
+            new WorkflowStepPayload(
+                "step1", "创建", null, HttpMethodType.POST, "/api/users",
+                Map.of(), Map.of(), "{\"name\":\"{{name}}\"}",
+                null, "$.data", Map.of("createdUserId", "$.id"), null, null, false
+            ),
+            new WorkflowStepPayload(
+                "step2", "核验", null, HttpMethodType.GET, "/api/users/{{createdUserId}}",
+                Map.of(), Map.of(), null,
+                null, "$.data", Map.of(), null, null, false
+            )
+        );
+        renderer.validateWorkflowDefinition("/api/users", Map.of(), Map.of(), null, slots, List.of(), validSteps);
+
+        // 下游引用了未定义的变量应报错。
+        List<WorkflowStepPayload> invalidSteps = List.of(
+            new WorkflowStepPayload(
+                "step1", "核验", null, HttpMethodType.GET, "/api/users/{{unknownVar}}",
+                Map.of(), Map.of(), null,
+                null, "$.data", Map.of(), null, null, false
+            )
+        );
+        assertThatThrownBy(() -> renderer.validateWorkflowDefinition(
+            "/api/users", Map.of(), Map.of(), null, slots, List.of(), invalidSteps
+        )).isInstanceOf(AiBusinessException.class).extracting("code").isEqualTo("AI_400_102");
     }
 }

@@ -26,6 +26,7 @@ public record ApiTemplateSummaryResponse(
     boolean confirmRequired,
     ReplyMode replyMode,
     int slotCount,
+    int stepCount,
     int version,
     boolean enabled,
     long createdBy,

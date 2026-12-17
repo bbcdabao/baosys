@@ -130,6 +130,12 @@
           {{ result.errorMessage }}
         </a-alert>
 
+        <WorkflowStepTimeline
+          v-if="result.stepResults && result.stepResults.length > 0"
+          :steps="result.stepResults"
+          style="margin-bottom: 12px"
+        />
+
         <div class="code-label">{{ t('template.dryRunResolvedUrl') }}</div>
         <pre class="code-block">{{ result.resolvedMethod }} {{ result.resolvedUrl }}</pre>
 
@@ -166,6 +172,7 @@
 import { Message } from '@arco-design/web-vue'
 import { reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { WorkflowStepTimeline } from '@baosys/common-ui/ai'
 import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import { dryRunTemplate } from '@/api/template'
 import type { ApiTemplateDetail, DryRunTemplateResult } from '@/types/template'

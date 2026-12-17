@@ -29,13 +29,13 @@ public class ApiTemplateRepository {
         body_template, auth_mode, collection_strategy, risk_level, confirm_required,
         confirm_prompt_template, error_recovery_rules_json::text, response_extract_path,
         reply_mode, answer_prompt, direct_reply_template, llm_model_id, tts_model_id,
-        version, enabled, created_by, created_at, updated_at
+        version, enabled, created_by, created_at, updated_at, workflow_steps_json::text
         """;
 
     private static final String SLOT_COLUMNS = """
         id, template_id, slot_key, label, value_type, required, ask_order,
         extract_hint, prompt_question, validation_json::text, default_value_json::text,
-        sensitive, lookup_config_json::text
+        sensitive, lookup_config_json::text, widget_config_json::text
         """;
 
     private static final RowMapper<ApiTemplateEntity> TEMPLATE_MAPPER = ApiTemplateRepository::mapTemplate;
@@ -122,10 +122,10 @@ public class ApiTemplateRepository {
                 + "body_template, auth_mode, collection_strategy, risk_level, confirm_required, "
                 + "confirm_prompt_template, error_recovery_rules_json, response_extract_path, "
                 + "reply_mode, answer_prompt, direct_reply_template, llm_model_id, tts_model_id, "
-                + "version, enabled, created_by"
+                + "version, enabled, created_by, workflow_steps_json"
                 + ") VALUES ("
                 + "?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, "
-                + "?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+                + "?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb"
                 + ") RETURNING " + SELECT_COLUMNS,
             TEMPLATE_MAPPER,
             entity.templateCode(),
@@ -154,7 +154,8 @@ public class ApiTemplateRepository {
             entity.ttsModelId(),
             entity.version(),
             entity.enabled(),
-            entity.createdBy()
+            entity.createdBy(),
+            entity.workflowStepsJson() == null ? "[]" : entity.workflowStepsJson()
         );
     }
 
@@ -169,6 +170,7 @@ public class ApiTemplateRepository {
                 + "confirm_prompt_template = ?, error_recovery_rules_json = ?::jsonb, "
                 + "response_extract_path = ?, reply_mode = ?, answer_prompt = ?, "
                 + "direct_reply_template = ?, llm_model_id = ?, tts_model_id = ?, "
+                + "workflow_steps_json = ?::jsonb, "
                 + "version = version + 1, enabled = ?, updated_at = NOW() "
                 + "WHERE id = ? RETURNING " + SELECT_COLUMNS,
             TEMPLATE_MAPPER,
@@ -195,6 +197,7 @@ public class ApiTemplateRepository {
             entity.directReplyTemplate(),
             entity.llmModelId(),
             entity.ttsModelId(),
+            entity.workflowStepsJson() == null ? "[]" : entity.workflowStepsJson(),
             entity.enabled(),
             entity.id()
         );
@@ -242,8 +245,8 @@ public class ApiTemplateRepository {
                 "INSERT INTO ai_api_template_slot ("
                     + "template_id, slot_key, label, value_type, required, ask_order, "
                     + "extract_hint, prompt_question, validation_json, default_value_json, "
-                    + "sensitive, lookup_config_json"
-                    + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb)",
+                    + "sensitive, lookup_config_json, widget_config_json"
+                    + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb, ?::jsonb)",
                 templateId,
                 slot.slotKey(),
                 slot.label(),
@@ -255,7 +258,8 @@ public class ApiTemplateRepository {
                 slot.validationJson(),
                 slot.defaultValueJson(),
                 slot.sensitive(),
-                slot.lookupConfigJson()
+                slot.lookupConfigJson(),
+                slot.widgetConfigJson()
             );
         }
     }
@@ -322,7 +326,8 @@ public class ApiTemplateRepository {
             rs.getBoolean("enabled"),
             rs.getLong("created_by"),
             rs.getObject("created_at", OffsetDateTime.class),
-            rs.getObject("updated_at", OffsetDateTime.class)
+            rs.getObject("updated_at", OffsetDateTime.class),
+            rs.getString("workflow_steps_json")
         );
     }
 
@@ -340,7 +345,8 @@ public class ApiTemplateRepository {
             rs.getString("validation_json"),
             rs.getString("default_value_json"),
             rs.getBoolean("sensitive"),
-            rs.getString("lookup_config_json")
+            rs.getString("lookup_config_json"),
+            rs.getString("widget_config_json")
         );
     }
 }

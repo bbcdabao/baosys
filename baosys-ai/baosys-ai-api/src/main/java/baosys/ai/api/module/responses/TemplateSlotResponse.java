@@ -1,6 +1,7 @@
 package baosys.ai.api.module.responses;
 
 import baosys.ai.api.module.payloads.SlotValueType;
+import baosys.ai.api.module.payloads.SlotWidgetConfig;
 import java.util.Map;
 
 /**
@@ -18,5 +19,6 @@ public record TemplateSlotResponse(
     Map<String, Object> validation,
     Object defaultValue,
     boolean sensitive,
-    Map<String, Object> lookupConfig
+    Map<String, Object> lookupConfig,
+    SlotWidgetConfig widgetConfig
 ) {}

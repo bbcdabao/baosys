@@ -1,12 +1,13 @@
 package baosys.ai.api.module.payloads;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Map;
 
 /**
- * 模板参数槽位配置载荷，用于定义引导反问顺序、校验规则、敏感保护与前置联动查询。
+ * 模板参数槽位配置载荷，用于定义引导反问顺序、校验规则、敏感保护、前置联动查询与交互小组件。
  */
 public record TemplateSlotPayload(
     @NotBlank(message = "槽位键不能为空")
@@ -36,5 +37,37 @@ public record TemplateSlotPayload(
 
     Boolean sensitive,
 
-    Map<String, Object> lookupConfig
-) {}
+    Map<String, Object> lookupConfig,
+
+    @Valid
+    SlotWidgetConfig widgetConfig
+) {
+    public TemplateSlotPayload(
+        String slotKey,
+        String label,
+        SlotValueType valueType,
+        Boolean required,
+        Integer askOrder,
+        String extractHint,
+        String promptQuestion,
+        Map<String, Object> validation,
+        Object defaultValue,
+        Boolean sensitive,
+        Map<String, Object> lookupConfig
+    ) {
+        this(
+            slotKey,
+            label,
+            valueType,
+            required,
+            askOrder,
+            extractHint,
+            promptQuestion,
+            validation,
+            defaultValue,
+            sensitive,
+            lookupConfig,
+            null
+        );
+    }
+}

@@ -134,6 +134,24 @@
           </a-table-column>
 
           <a-table-column
+            :title="t('template.stepCountLabel')"
+            :width="105"
+          >
+            <template #cell="{ record }">
+              <a-tag
+                size="small"
+                :color="(record.stepCount ?? 1) > 1 ? 'purple' : 'gray'"
+              >
+                {{
+                  (record.stepCount ?? 1) > 1
+                    ? t('template.multiStepBadge', { count: record.stepCount })
+                    : t('template.singleStepBadge')
+                }}
+              </a-tag>
+            </template>
+          </a-table-column>
+
+          <a-table-column
             :title="t('template.slotCountLabel')"
             :width="85"
             data-index="slotCount"

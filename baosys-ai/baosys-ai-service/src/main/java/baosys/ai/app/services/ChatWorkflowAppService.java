@@ -8,15 +8,20 @@ import baosys.ai.api.module.payloads.InputMode;
 import baosys.ai.api.module.payloads.ModelType;
 import baosys.ai.api.module.payloads.ReplyMode;
 import baosys.ai.api.module.payloads.SubmitSecureSlotRequest;
+import baosys.ai.api.module.payloads.SubmitWidgetInputRequest;
 import baosys.ai.api.module.payloads.WorkflowStatus;
+import baosys.ai.api.module.payloads.WorkflowStepPayload;
 import baosys.ai.api.module.responses.ChatMessageResponse;
 import baosys.ai.api.module.responses.ChatTurnResponse;
 import baosys.ai.api.module.responses.ConversationDetailResponse;
 import baosys.ai.api.module.responses.ConversationSummaryResponse;
 import baosys.ai.api.module.responses.LookupCandidate;
 import baosys.ai.api.module.responses.PendingConfirmation;
+import baosys.ai.api.module.responses.WorkflowActiveWidget;
 import baosys.ai.api.module.responses.WorkflowSlotState;
 import baosys.ai.api.module.responses.WorkflowStateView;
+import baosys.ai.api.module.responses.WorkflowStepExecutionView;
+import baosys.ai.api.module.responses.WorkflowWidgetField;
 import baosys.ai.infra.model.LlmChatClient;
 import baosys.ai.infra.model.LlmChatMessage;
 import baosys.ai.infra.model.LlmChatRequest;
@@ -35,11 +40,14 @@ import baosys.ai.infra.persistence.TargetServiceRepository;
 import baosys.ai.infra.template.RenderedHttpRequest;
 import baosys.ai.infra.template.SafeTemplateRenderer;
 import baosys.ai.infra.template.TargetApiExecutor;
+import baosys.ai.infra.template.WorkflowStepExecutor;
 import baosys.ai.infra.workflow.SensitiveSlotVault;
+import baosys.ai.infra.workflow.WidgetOptionLoader;
 import baosys.ai.infra.workflow.WorkflowPromptBuilder;
 import baosys.ai.infra.workflow.WorkflowRuntimeState;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -52,6 +60,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
@@ -78,6 +87,7 @@ public class ChatWorkflowAppService {
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {};
     private static final TypeReference<Map<String, Object>> OBJECT_MAP_TYPE = new TypeReference<>() {};
     private static final TypeReference<List<ErrorRecoveryRule>> RECOVERY_LIST_TYPE = new TypeReference<>() {};
+    private static final TypeReference<List<WorkflowStepPayload>> STEP_LIST_TYPE = new TypeReference<>() {};
 
     private final ConversationRepository conversationRepository;
     private final ApiTemplateRepository templateRepository;
@@ -87,6 +97,8 @@ public class ChatWorkflowAppService {
     private final SafeTemplateRenderer renderer;
     private final TargetApiExecutor executor;
     private final SensitiveSlotVault sensitiveVault;
+    private final WidgetOptionLoader widgetOptionLoader;
+    private final WorkflowStepExecutor stepExecutor;
     private final ObjectMapper objectMapper;
 
     public ChatWorkflowAppService(
@@ -100,6 +112,35 @@ public class ChatWorkflowAppService {
         SensitiveSlotVault sensitiveVault,
         ObjectMapper objectMapper
     ) {
+        this(
+            conversationRepository,
+            templateRepository,
+            targetServiceRepository,
+            modelRoutingService,
+            llmChatClient,
+            renderer,
+            executor,
+            sensitiveVault,
+            new WidgetOptionLoader(targetServiceRepository, executor, objectMapper),
+            new WorkflowStepExecutor(targetServiceRepository, renderer, executor, objectMapper),
+            objectMapper
+        );
+    }
+
+    @Autowired
+    public ChatWorkflowAppService(
+        ConversationRepository conversationRepository,
+        ApiTemplateRepository templateRepository,
+        TargetServiceRepository targetServiceRepository,
+        ModelRoutingService modelRoutingService,
+        LlmChatClient llmChatClient,
+        SafeTemplateRenderer renderer,
+        TargetApiExecutor executor,
+        SensitiveSlotVault sensitiveVault,
+        WidgetOptionLoader widgetOptionLoader,
+        WorkflowStepExecutor stepExecutor,
+        ObjectMapper objectMapper
+    ) {
         this.conversationRepository = conversationRepository;
         this.templateRepository = templateRepository;
         this.targetServiceRepository = targetServiceRepository;
@@ -108,6 +149,8 @@ public class ChatWorkflowAppService {
         this.renderer = renderer;
         this.executor = executor;
         this.sensitiveVault = sensitiveVault;
+        this.widgetOptionLoader = widgetOptionLoader;
+        this.stepExecutor = stepExecutor;
         this.objectMapper = objectMapper;
     }
 
@@ -125,9 +168,13 @@ public class ChatWorkflowAppService {
     }
 
     public ConversationDetailResponse getSession(long accountId, String sessionUuid) {
+        return getSession(accountId, null, sessionUuid);
+    }
+
+    public ConversationDetailResponse getSession(long accountId, String bearerToken, String sessionUuid) {
         ConversationEntity conv = requireConversation(accountId, sessionUuid);
         WorkflowRuntimeState state = parseState(conv.workflowStateJson());
-        WorkflowStateView view = buildWorkflowView(accountId, conv, state);
+        WorkflowStateView view = buildWorkflowView(accountId, bearerToken, conv, state);
         List<ChatMessageResponse> messages = conversationRepository.findMessages(conv.id(), 100)
             .stream()
             .map(this::toMessageResponse)
@@ -272,6 +319,196 @@ public class ChatWorkflowAppService {
             state.getCollectedSlots().put(targetSlot.slotKey(), request.value());
         }
         return advanceWorkflow(accountId, bearerToken, conv, template, slots, state, null, null);
+    }
+
+    /**
+     * 统一结构化小组件提交入口（支持单槽位组件与微表单批量提交，敏感字段直入 AES-GCM 保险箱）。
+     */
+    public ChatTurnResponse submitWidgetInput(
+        long accountId,
+        String bearerToken,
+        String sessionUuid,
+        SubmitWidgetInputRequest request
+    ) {
+        ConversationEntity conv = requireConversation(accountId, sessionUuid);
+        conv = resetIfExpired(accountId, conv);
+        if (conv.workflowStatus() != WorkflowStatus.SLOT_COLLECTING
+            && conv.workflowStatus() != WorkflowStatus.WAITING_CONFIRM) {
+            throw new AiBusinessException(
+                HttpStatus.BAD_REQUEST,
+                "AI_400_301",
+                "当前会话没有处于待录入参数的工作流中"
+            );
+        }
+        ApiTemplateEntity template = requireActiveTemplate(conv);
+        List<ApiTemplateSlotEntity> slots = templateRepository.findSlotsByTemplateId(template.id());
+        Map<String, ApiTemplateSlotEntity> slotMap = new LinkedHashMap<>();
+        for (ApiTemplateSlotEntity s : slots) {
+            slotMap.put(s.slotKey(), s);
+        }
+
+        Map<String, Object> normalValues = request.values() == null ? Map.of() : request.values();
+        Map<String, String> secretValues = request.sensitiveValues() == null
+            ? Map.of()
+            : request.sensitiveValues();
+        if (normalValues.isEmpty() && secretValues.isEmpty()) {
+            throw new AiBusinessException(HttpStatus.BAD_REQUEST, "AI_400_305", "请至少填写一项参数后再提交");
+        }
+
+        WorkflowRuntimeState state = parseState(conv.workflowStateJson());
+        List<String> summaryParts = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        String firstErrorSlot = null;
+
+        for (Map.Entry<String, Object> entry : normalValues.entrySet()) {
+            ApiTemplateSlotEntity target = slotMap.get(entry.getKey());
+            if (target == null) {
+                throw new AiBusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "AI_400_302",
+                    "当前模板不存在槽位: " + entry.getKey()
+                );
+            }
+            Object rawVal = entry.getValue();
+            if (isBlankSlotInput(rawVal)) {
+                if (target.required() && !isSlotFilled(accountId, conv.sessionUuid(), target, state)) {
+                    if (firstErrorSlot == null) {
+                        firstErrorSlot = target.slotKey();
+                    }
+                    errors.add("「" + target.label() + "」为必填项");
+                }
+                continue;
+            }
+            String err = validateSingleSlotValue(target, rawVal);
+            if (err != null) {
+                if (firstErrorSlot == null) {
+                    firstErrorSlot = target.slotKey();
+                }
+                errors.add(err);
+                continue;
+            }
+            if (target.sensitive()) {
+                sensitiveVault.put(accountId, conv.sessionUuid(), target.slotKey(), String.valueOf(rawVal));
+                state.getSensitiveFilledKeys().add(target.slotKey());
+                summaryParts.add(target.label() + "=******");
+            } else {
+                state.getCollectedSlots().put(target.slotKey(), rawVal);
+                summaryParts.add(target.label() + "=" + formatSummaryValue(rawVal));
+            }
+        }
+
+        for (Map.Entry<String, String> entry : secretValues.entrySet()) {
+            ApiTemplateSlotEntity target = slotMap.get(entry.getKey());
+            if (target == null) {
+                throw new AiBusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "AI_400_302",
+                    "当前模板不存在槽位: " + entry.getKey()
+                );
+            }
+            String rawSecret = entry.getValue();
+            if (rawSecret == null || rawSecret.isBlank()) {
+                if (target.required() && !isSlotFilled(accountId, conv.sessionUuid(), target, state)) {
+                    if (firstErrorSlot == null) {
+                        firstErrorSlot = target.slotKey();
+                    }
+                    errors.add("「" + target.label() + "」为必填项");
+                }
+                continue;
+            }
+            String err = validateSingleSlotValue(target, rawSecret);
+            if (err != null) {
+                if (firstErrorSlot == null) {
+                    firstErrorSlot = target.slotKey();
+                }
+                errors.add(err);
+                continue;
+            }
+            sensitiveVault.put(accountId, conv.sessionUuid(), target.slotKey(), rawSecret);
+            state.getSensitiveFilledKeys().add(target.slotKey());
+            summaryParts.add(target.label() + "=******");
+        }
+
+        String userSummary = summaryParts.isEmpty()
+            ? "已通过交互小组件提交参数"
+            : "已通过交互小组件录入：" + String.join("，", summaryParts);
+        conversationRepository.insertMessage(conv.id(), "USER", InputMode.TEXT, userSummary, "{}");
+
+        if (!errors.isEmpty()) {
+            if (firstErrorSlot != null) {
+                state.setCurrentSlotKey(firstErrorSlot);
+            }
+            conv = persistWorkflow(conv, WorkflowStatus.SLOT_COLLECTING, template.id(), state);
+            return saveAssistantTurn(
+                accountId,
+                bearerToken,
+                conv,
+                state,
+                String.join("；", errors),
+                false,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of()
+            );
+        }
+
+        return advanceWorkflow(accountId, bearerToken, conv, template, slots, state, null, null);
+    }
+
+    /**
+     * 在确认或收集阶段重新打开指定槽位的辅助小组件进行修改。
+     */
+    public ChatTurnResponse reopenSlotForEdit(
+        long accountId,
+        String bearerToken,
+        String sessionUuid,
+        String slotKey
+    ) {
+        ConversationEntity conv = requireConversation(accountId, sessionUuid);
+        conv = resetIfExpired(accountId, conv);
+        if (conv.workflowStatus() != WorkflowStatus.WAITING_CONFIRM
+            && conv.workflowStatus() != WorkflowStatus.SLOT_COLLECTING) {
+            throw new AiBusinessException(
+                HttpStatus.BAD_REQUEST,
+                "AI_400_301",
+                "当前会话没有处于可修改参数的工作流中"
+            );
+        }
+        ApiTemplateEntity template = requireActiveTemplate(conv);
+        List<ApiTemplateSlotEntity> slots = templateRepository.findSlotsByTemplateId(template.id());
+        ApiTemplateSlotEntity target = findSlot(slots, slotKey);
+        if (target == null) {
+            throw new AiBusinessException(
+                HttpStatus.BAD_REQUEST,
+                "AI_400_302",
+                "当前模板不存在槽位: " + slotKey
+            );
+        }
+
+        WorkflowRuntimeState state = parseState(conv.workflowStateJson());
+        state.setCurrentSlotKey(target.slotKey());
+        state.setPendingConfirmPrompt(null);
+        state.setLookupCandidates(List.of());
+        conv = persistWorkflow(conv, WorkflowStatus.SLOT_COLLECTING, template.id(), state);
+
+        String prompt = "请在下方小组件中修改「" + target.label() + "」：";
+        return saveAssistantTurn(
+            accountId,
+            bearerToken,
+            conv,
+            state,
+            prompt,
+            false,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of()
+        );
     }
 
     /**
@@ -699,6 +936,7 @@ public class ChatWorkflowAppService {
                         conv = persistWorkflow(conv, WorkflowStatus.SLOT_COLLECTING, template.id(), state);
                         return saveAssistantTurn(
                             accountId,
+                            bearerToken,
                             conv,
                             state,
                             "未查到与「" + lookupKeyword + "」相关的记录，请换个名称重试或直接提供编号。",
@@ -707,7 +945,8 @@ public class ChatWorkflowAppService {
                             null,
                             null,
                             null,
-                            modelUsed
+                            modelUsed,
+                            List.of()
                         );
                     }
                     if (lookup.candidates().size() == 1) {
@@ -725,6 +964,7 @@ public class ChatWorkflowAppService {
                     }
                     return saveAssistantTurn(
                         accountId,
+                        bearerToken,
                         conv,
                         state,
                         sb.toString().trim(),
@@ -733,7 +973,8 @@ public class ChatWorkflowAppService {
                         null,
                         null,
                         null,
-                        modelUsed
+                        modelUsed,
+                        List.of()
                     );
                 }
             }
@@ -744,6 +985,7 @@ public class ChatWorkflowAppService {
             String question = buildMissingSlotsPrompt(template, missingRequired);
             return saveAssistantTurn(
                 accountId,
+                bearerToken,
                 conv,
                 state,
                 question,
@@ -752,7 +994,8 @@ public class ChatWorkflowAppService {
                 null,
                 null,
                 null,
-                modelUsed
+                modelUsed,
+                List.of()
             );
         }
 
@@ -765,6 +1008,7 @@ public class ChatWorkflowAppService {
             conv = persistWorkflow(conv, WorkflowStatus.WAITING_CONFIRM, template.id(), state);
             return saveAssistantTurn(
                 accountId,
+                bearerToken,
                 conv,
                 state,
                 confirmText,
@@ -773,7 +1017,8 @@ public class ChatWorkflowAppService {
                 null,
                 null,
                 null,
-                modelUsed
+                modelUsed,
+                List.of()
             );
         }
 
@@ -789,6 +1034,49 @@ public class ChatWorkflowAppService {
         WorkflowRuntimeState state,
         String modelUsed
     ) {
+        // 合并非敏感槽位与内存保险箱中的敏感槽位。
+        Map<String, Object> mergedValues = new LinkedHashMap<>(state.getCollectedSlots());
+        mergedValues.putAll(sensitiveVault.getAllForSession(accountId, conv.sessionUuid()));
+
+        // 检查是否有敏感槽位在内存中过期丢失。
+        for (ApiTemplateSlotEntity s : slots) {
+            if (s.sensitive() && s.required() && !mergedValues.containsKey(s.slotKey())) {
+                state.getSensitiveFilledKeys().remove(s.slotKey());
+                state.setCurrentSlotKey(s.slotKey());
+                conv = persistWorkflow(conv, WorkflowStatus.SLOT_COLLECTING, template.id(), state);
+                return saveAssistantTurn(
+                    accountId,
+                    bearerToken,
+                    conv,
+                    state,
+                    "由于安全保护机制，您之前录入的「" + s.label() + "」已过期，请重新安全录入。",
+                    false,
+                    null,
+                    null,
+                    null,
+                    null,
+                    modelUsed,
+                    List.of()
+                );
+            }
+        }
+
+        List<SafeTemplateRenderer.SlotSpec> specs = slots.stream().map(this::toSlotSpec).toList();
+        List<WorkflowStepPayload> workflowSteps = parseWorkflowSteps(template.workflowStepsJson());
+        if (!workflowSteps.isEmpty()) {
+            return executeMultiStepAndReply(
+                accountId,
+                bearerToken,
+                conv,
+                template,
+                specs,
+                workflowSteps,
+                mergedValues,
+                state,
+                modelUsed
+            );
+        }
+
         TargetServiceEntity targetService = targetServiceRepository.findById(template.targetServiceId())
             .orElseThrow(() -> new AiBusinessException(
                 HttpStatus.BAD_REQUEST,
@@ -803,32 +1091,6 @@ public class ChatWorkflowAppService {
             );
         }
 
-        // 合并非敏感槽位与内存保险箱中的敏感槽位。
-        Map<String, Object> mergedValues = new LinkedHashMap<>(state.getCollectedSlots());
-        mergedValues.putAll(sensitiveVault.getAllForSession(accountId, conv.sessionUuid()));
-
-        // 检查是否有敏感槽位在内存中过期丢失。
-        for (ApiTemplateSlotEntity s : slots) {
-            if (s.sensitive() && s.required() && !mergedValues.containsKey(s.slotKey())) {
-                state.getSensitiveFilledKeys().remove(s.slotKey());
-                state.setCurrentSlotKey(s.slotKey());
-                conv = persistWorkflow(conv, WorkflowStatus.SLOT_COLLECTING, template.id(), state);
-                return saveAssistantTurn(
-                    accountId,
-                    conv,
-                    state,
-                    "由于安全保护机制，您之前录入的「" + s.label() + "」已过期，请重新安全录入。",
-                    false,
-                    null,
-                    null,
-                    null,
-                    null,
-                    modelUsed
-                );
-            }
-        }
-
-        List<SafeTemplateRenderer.SlotSpec> specs = slots.stream().map(this::toSlotSpec).toList();
         RenderedHttpRequest rendered = renderer.render(
             template.httpMethod(),
             targetService.baseUrl(),
@@ -843,7 +1105,20 @@ public class ChatWorkflowAppService {
         if (!rendered.isReadyToExecute()) {
             String err = "参数校验未通过：" + rendered.validationErrors();
             conv = persistWorkflow(conv, WorkflowStatus.SLOT_COLLECTING, template.id(), state);
-            return saveAssistantTurn(accountId, conv, state, err, false, null, null, null, null, modelUsed);
+            return saveAssistantTurn(
+                accountId,
+                bearerToken,
+                conv,
+                state,
+                err,
+                false,
+                null,
+                null,
+                null,
+                null,
+                modelUsed,
+                List.of()
+            );
         }
 
         TargetApiExecutor.TargetExecutionResult execResult = executor.execute(
@@ -885,6 +1160,7 @@ public class ChatWorkflowAppService {
                 );
                 return saveAssistantTurn(
                     accountId,
+                    bearerToken,
                     conv,
                     state,
                     retryReply,
@@ -893,7 +1169,8 @@ public class ChatWorkflowAppService {
                     execResult.httpStatus(),
                     execResult.extractedResponse(),
                     execResult.auditId(),
-                    modelUsed
+                    modelUsed,
+                    List.of()
                 );
             }
         }
@@ -906,6 +1183,7 @@ public class ChatWorkflowAppService {
         String replyText = buildExecutionReply(template, rendered.maskedSlotValues(), execResult);
         return saveAssistantTurn(
             accountId,
+            bearerToken,
             conv,
             resetState,
             replyText,
@@ -914,7 +1192,97 @@ public class ChatWorkflowAppService {
             execResult.httpStatus(),
             execResult.extractedResponse(),
             execResult.auditId(),
-            modelUsed
+            modelUsed,
+            List.of()
+        );
+    }
+
+    private ChatTurnResponse executeMultiStepAndReply(
+        long accountId,
+        String bearerToken,
+        ConversationEntity conv,
+        ApiTemplateEntity template,
+        List<SafeTemplateRenderer.SlotSpec> specs,
+        List<WorkflowStepPayload> workflowSteps,
+        Map<String, Object> mergedValues,
+        WorkflowRuntimeState state,
+        String modelUsed
+    ) {
+        WorkflowStepExecutor.MultiStepExecutionResult multi = stepExecutor.executeSteps(
+            template,
+            workflowSteps,
+            specs,
+            mergedValues,
+            accountId,
+            conv.id(),
+            bearerToken,
+            modelUsed,
+            true
+        );
+
+        if (!multi.success() && multi.lastFailure() != null) {
+            ErrorRecoveryRule matchedRule = matchRecoveryRule(
+                parseRecoveryRules(template.errorRecoveryRulesJson()),
+                multi.lastFailure()
+            );
+            if (matchedRule != null) {
+                String fallbackSlot = matchedRule.targetSlotKey();
+                state.getCollectedSlots().remove(fallbackSlot);
+                if (state.getSensitiveFilledKeys().remove(fallbackSlot)) {
+                    sensitiveVault.clearSlot(accountId, conv.sessionUuid(), fallbackSlot);
+                }
+                state.setCurrentSlotKey(fallbackSlot);
+                state.setPendingConfirmPrompt(null);
+                conv = persistWorkflow(conv, WorkflowStatus.SLOT_COLLECTING, template.id(), state);
+                String retryReply = renderSimplePlaceholders(
+                    matchedRule.retryPrompt(),
+                    multi.maskedSlotValues()
+                );
+                return saveAssistantTurn(
+                    accountId,
+                    bearerToken,
+                    conv,
+                    state,
+                    retryReply,
+                    true,
+                    false,
+                    multi.lastHttpStatus(),
+                    multi.finalExtractedData(),
+                    multi.lastAuditId(),
+                    modelUsed,
+                    multi.stepResults()
+                );
+            }
+        }
+
+        sensitiveVault.clearSession(accountId, conv.sessionUuid());
+        WorkflowRuntimeState resetState = WorkflowRuntimeState.empty();
+        conv = persistWorkflow(conv, WorkflowStatus.IDLE, null, resetState);
+
+        TargetApiExecutor.TargetExecutionResult summaryTarget = new TargetApiExecutor.TargetExecutionResult(
+            multi.lastHttpStatus(),
+            multi.success(),
+            multi.lastFailure() == null ? null : multi.lastFailure().bizCode(),
+            multi.finalExtractedData(),
+            null,
+            multi.errorMessage(),
+            multi.totalLatencyMs(),
+            multi.lastAuditId()
+        );
+        String replyText = buildExecutionReply(template, multi.maskedSlotValues(), summaryTarget);
+        return saveAssistantTurn(
+            accountId,
+            bearerToken,
+            conv,
+            resetState,
+            replyText,
+            true,
+            multi.success(),
+            multi.lastHttpStatus(),
+            multi.finalExtractedData(),
+            multi.lastAuditId(),
+            modelUsed,
+            multi.stepResults()
         );
     }
 
@@ -1373,6 +1741,36 @@ public class ChatWorkflowAppService {
         Long auditId,
         String llmModelUsed
     ) {
+        return saveAssistantTurn(
+            accountId,
+            null,
+            conv,
+            state,
+            replyText,
+            executed,
+            executionSuccess,
+            executionHttpStatus,
+            extractedData,
+            auditId,
+            llmModelUsed,
+            List.of()
+        );
+    }
+
+    private ChatTurnResponse saveAssistantTurn(
+        long accountId,
+        String bearerToken,
+        ConversationEntity conv,
+        WorkflowRuntimeState state,
+        String replyText,
+        boolean executed,
+        Boolean executionSuccess,
+        Integer executionHttpStatus,
+        Object extractedData,
+        Long auditId,
+        String llmModelUsed,
+        List<WorkflowStepExecutionView> stepResults
+    ) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("workflowStatus", conv.workflowStatus().name());
         if (executed) {
@@ -1382,6 +1780,9 @@ public class ChatWorkflowAppService {
             if (auditId != null) {
                 metadata.put("auditId", auditId);
             }
+            if (stepResults != null && !stepResults.isEmpty()) {
+                metadata.put("stepResults", stepResults);
+            }
         }
         conversationRepository.insertMessage(
             conv.id(),
@@ -1390,7 +1791,7 @@ public class ChatWorkflowAppService {
             replyText,
             objectMapper.writeValueAsString(metadata)
         );
-        WorkflowStateView view = buildWorkflowView(accountId, conv, state);
+        WorkflowStateView view = buildWorkflowView(accountId, bearerToken, conv, state);
         return new ChatTurnResponse(
             conv.sessionUuid(),
             replyText,
@@ -1400,12 +1801,14 @@ public class ChatWorkflowAppService {
             executionHttpStatus,
             extractedData,
             auditId,
-            llmModelUsed
+            llmModelUsed,
+            stepResults == null ? List.of() : stepResults
         );
     }
 
     private WorkflowStateView buildWorkflowView(
         long accountId,
+        String bearerToken,
         ConversationEntity conv,
         WorkflowRuntimeState state
     ) {
@@ -1419,7 +1822,9 @@ public class ChatWorkflowAppService {
                 false,
                 List.of(),
                 List.of(),
-                null
+                null,
+                null,
+                List.of()
             );
         }
         ApiTemplateEntity template = templateRepository.findById(conv.activeTemplateId()).orElse(null);
@@ -1433,20 +1838,27 @@ public class ChatWorkflowAppService {
                 false,
                 List.of(),
                 List.of(),
-                null
+                null,
+                null,
+                List.of()
             );
         }
         List<ApiTemplateSlotEntity> slots = templateRepository.findSlotsByTemplateId(template.id());
+        List<WorkflowStepPayload> workflowSteps = parseWorkflowSteps(template.workflowStepsJson());
+        List<String> stepNames = workflowSteps.stream().map(WorkflowStepPayload::name).toList();
+
         List<WorkflowSlotState> slotViews = new ArrayList<>(slots.size());
+        Map<String, String> slotLabels = new LinkedHashMap<>();
         String currentLabel = null;
         boolean currentSensitive = false;
         for (ApiTemplateSlotEntity s : slots) {
+            slotLabels.put(s.slotKey(), s.label());
             boolean filled = isSlotFilled(accountId, conv.sessionUuid(), s, state);
             String displayVal = null;
             if (filled) {
                 displayVal = s.sensitive()
                     ? SafeTemplateRenderer.MASKED_VALUE
-                    : String.valueOf(state.getCollectedSlots().get(s.slotKey()));
+                    : formatSummaryValue(state.getCollectedSlots().get(s.slotKey()));
             }
             if (s.slotKey().equals(state.getCurrentSlotKey())) {
                 currentLabel = s.label();
@@ -1464,14 +1876,26 @@ public class ChatWorkflowAppService {
             ));
         }
 
+        WorkflowActiveWidget activeWidget = null;
+        if (conv.workflowStatus() == WorkflowStatus.SLOT_COLLECTING) {
+            activeWidget = buildActiveWidget(accountId, bearerToken, conv.sessionUuid(), template, slots, state);
+        }
+
         PendingConfirmation pending = null;
         if (conv.workflowStatus() == WorkflowStatus.WAITING_CONFIRM) {
+            List<String> stepSummaries = workflowSteps.isEmpty()
+                ? List.of(template.httpMethod().name() + " " + template.pathTemplate())
+                : workflowSteps.stream()
+                    .map(step -> step.name() + " (" + step.httpMethod().name() + " " + step.pathTemplate() + ")")
+                    .toList();
             pending = new PendingConfirmation(
                 template.templateCode(),
                 template.name(),
                 template.riskLevel(),
                 state.getPendingConfirmPrompt(),
-                buildMaskedParams(slots, state)
+                buildMaskedParams(slots, state),
+                slotLabels,
+                stepSummaries
             );
         }
 
@@ -1484,7 +1908,79 @@ public class ChatWorkflowAppService {
             currentSensitive,
             slotViews,
             state.getLookupCandidates(),
-            pending
+            pending,
+            activeWidget,
+            stepNames
+        );
+    }
+
+    private WorkflowActiveWidget buildActiveWidget(
+        long accountId,
+        String bearerToken,
+        String sessionUuid,
+        ApiTemplateEntity template,
+        List<ApiTemplateSlotEntity> slots,
+        WorkflowRuntimeState state
+    ) {
+        List<ApiTemplateSlotEntity> missingRequired = slots.stream()
+            .filter(s -> s.required() && !isSlotFilled(accountId, sessionUuid, s, state))
+            .toList();
+
+        ApiTemplateSlotEntity focused = findSlot(slots, state.getCurrentSlotKey());
+
+        // 若是微表单采集策略，且当前并非在单独修改已填槽位，则将缺失槽位合并成一张微表单卡片！
+        boolean editingFilledSlot = focused != null && isSlotFilled(accountId, sessionUuid, focused, state);
+        boolean preferMiniForm = !editingFilledSlot
+            && (template.collectionStrategy() == CollectionStrategy.BATCH_MISSING
+                || (template.collectionStrategy() == CollectionStrategy.AUTO_SMART
+                    && missingRequired.size() > 1));
+
+        if (preferMiniForm) {
+            List<ApiTemplateSlotEntity> formSlots = missingRequired.stream()
+                .filter(widgetOptionLoader::canGroupInMiniForm)
+                .toList();
+            if (formSlots.size() > 1) {
+                List<WorkflowWidgetField> fields = formSlots.stream()
+                    .map(s -> widgetOptionLoader.buildField(
+                        template,
+                        s,
+                        state.getCollectedSlots().get(s.slotKey()),
+                        bearerToken
+                    ))
+                    .toList();
+                return new WorkflowActiveWidget(
+                    "MINI_FORM",
+                    "请补全「" + template.name() + "」所需参数",
+                    "一次性填写以下信息后点击提交（密码等敏感字段将直接进入加密保险箱，不经大模型）。",
+                    "提交参数",
+                    fields
+                );
+            }
+        }
+
+        ApiTemplateSlotEntity target = focused != null
+            ? focused
+            : (missingRequired.isEmpty() ? null : missingRequired.get(0));
+        if (target == null) {
+            return null;
+        }
+        WorkflowWidgetField field = widgetOptionLoader.buildField(
+            template,
+            target,
+            state.getCollectedSlots().get(target.slotKey()),
+            bearerToken
+        );
+        String desc = target.sensitive()
+            ? "敏感信息将直入内存 AES-GCM 保险箱，不发给大模型、不落库、不记录日志。"
+            : (target.promptQuestion() != null && !target.promptQuestion().isBlank()
+                ? target.promptQuestion()
+                : "可通过下方小组件快捷录入，也可直接语音或文字回复。");
+        return new WorkflowActiveWidget(
+            "SINGLE",
+            target.label(),
+            desc,
+            target.sensitive() ? "安全提交" : "确认提交",
+            List.of(field)
         );
     }
 
@@ -1642,6 +2138,43 @@ public class ChatWorkflowAppService {
         }
         List<ErrorRecoveryRule> parsed = objectMapper.readValue(json, RECOVERY_LIST_TYPE);
         return parsed == null ? List.of() : parsed;
+    }
+
+    private List<WorkflowStepPayload> parseWorkflowSteps(String json) {
+        if (json == null || json.isBlank() || "[]".equals(json.trim())) {
+            return List.of();
+        }
+        List<WorkflowStepPayload> parsed = objectMapper.readValue(json, STEP_LIST_TYPE);
+        return parsed == null ? List.of() : parsed;
+    }
+
+    private static boolean isBlankSlotInput(Object value) {
+        if (value == null) {
+            return true;
+        }
+        if (value instanceof String str) {
+            return str.isBlank();
+        }
+        if (value instanceof Collection<?> col) {
+            return col.isEmpty();
+        }
+        return false;
+    }
+
+    private static String formatSummaryValue(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof Boolean bool) {
+            return bool ? "是" : "否";
+        }
+        if (value instanceof Collection<?> col) {
+            if (col.size() <= 4) {
+                return col.stream().map(String::valueOf).reduce((a, b) -> a + ", " + b).orElse("[]");
+            }
+            return col.size() + " 项";
+        }
+        return String.valueOf(value);
     }
 
     private Object parseAnyJson(String json) {

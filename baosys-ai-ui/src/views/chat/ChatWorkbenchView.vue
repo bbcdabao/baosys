@@ -121,6 +121,19 @@
               {{ t('chat.cancelWorkflow') }}
             </a-button>
           </div>
+          <div
+            v-if="workflow.stepNames && workflow.stepNames.length > 1"
+            class="workflow-steps-strip"
+          >
+            <a-tag
+              v-for="(stepName, idx) in workflow.stepNames"
+              :key="idx"
+              size="small"
+              color="purple"
+            >
+              {{ idx + 1 }}. {{ stepName }}
+            </a-tag>
+          </div>
           <div class="slot-progress-bar">
             <a-tag
               v-for="slot in workflow.slots"
@@ -179,6 +192,10 @@
                   {{ t('chat.replayVoice') }}
                 </a-button>
               </div>
+              <WorkflowStepTimeline
+                v-if="resolveMessageSteps(msg).length > 0"
+                :steps="resolveMessageSteps(msg)"
+              />
               <div
                 v-if="msg.extractedData !== undefined && msg.extractedData !== null"
                 class="exec-card"
@@ -225,8 +242,15 @@
             </a-space>
           </div>
 
+          <WorkflowWidgetCard
+            v-if="workflow && workflow.status === 'SLOT_COLLECTING' && workflow.activeWidget"
+            :widget="workflow.activeWidget"
+            :busy="busy"
+            @submit="handleWidgetSubmit"
+          />
+
           <div
-            v-if="workflow && workflow.currentSlotSensitive && workflow.currentSlotKey"
+            v-else-if="workflow && workflow.currentSlotSensitive && workflow.currentSlotKey"
             class="action-card secure-card"
           >
             <div class="action-card-title">{{ t('chat.secureInputTitle') }}</div>
@@ -251,40 +275,14 @@
             </div>
           </div>
 
-          <div
+          <WorkflowConfirmCard
             v-if="workflow && workflow.status === 'WAITING_CONFIRM' && workflow.pendingConfirmation"
-            class="action-card confirm-card"
-          >
-            <div class="action-card-title">
-              {{ t('chat.confirmTitle') }} · {{ workflow.pendingConfirmation.templateName }}
-              <a-tag
-                color="red"
-                size="small"
-                style="margin-left: 6px"
-              >
-                {{ workflow.pendingConfirmation.riskLevel }}
-              </a-tag>
-            </div>
-            <pre class="confirm-params">{{
-              JSON.stringify(workflow.pendingConfirmation.maskedParams, null, 2)
-            }}</pre>
-            <a-space>
-              <a-button
-                type="primary"
-                status="warning"
-                :loading="busy"
-                @click="handleConfirmExecution"
-              >
-                {{ t('chat.confirmExecute') }}
-              </a-button>
-              <a-button
-                :disabled="busy"
-                @click="handleCancelWorkflow"
-              >
-                {{ t('chat.confirmCancel') }}
-              </a-button>
-            </a-space>
-          </div>
+            :confirmation="workflow.pendingConfirmation"
+            :busy="busy"
+            @confirm="handleConfirmExecution"
+            @cancel="handleCancelWorkflow"
+            @edit-slot="handleReopenSlot"
+          />
         </div>
 
         <div class="composer">
@@ -330,6 +328,7 @@
 import { Message } from '@arco-design/web-vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { WorkflowConfirmCard, WorkflowStepTimeline, WorkflowWidgetCard } from '@baosys/common-ui/ai'
 import { PageContainer, PageHeader } from '@baosys/common-ui/components'
 import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import {
@@ -338,8 +337,10 @@ import {
   deleteChatSession,
   getChatSession,
   listChatSessions,
+  reopenSlotForEdit,
   sendChatTurn,
-  submitSecureSlot
+  submitSecureSlot,
+  submitWidgetInput
 } from '@/api/chat'
 import { getVoiceCapabilities, type VoiceCapabilities } from '@/api/voice'
 import { useLatestRequest } from '@/composables/useLatestRequest'
@@ -349,8 +350,10 @@ import type {
   ChatMessageItem,
   ChatTurnResponse,
   ConversationSummary,
+  SubmitWidgetInputPayload,
   WorkflowSlotState,
-  WorkflowStateView
+  WorkflowStateView,
+  WorkflowStepExecutionView
 } from '@/types/chat'
 import { RequestError } from '@/utils/request'
 
@@ -393,6 +396,14 @@ const slotTagColor = (slot: WorkflowSlotState): string => {
   if (slot.filled) return 'green'
   if (workflow.value?.currentSlotKey === slot.slotKey) return 'arcoblue'
   return slot.required ? 'orange' : 'gray'
+}
+
+const resolveMessageSteps = (msg: ChatMessageItem): WorkflowStepExecutionView[] => {
+  if (msg.stepResults && msg.stepResults.length > 0) {
+    return msg.stepResults
+  }
+  const fromMeta = msg.metadata?.stepResults
+  return Array.isArray(fromMeta) ? (fromMeta as WorkflowStepExecutionView[]) : []
 }
 
 const scrollToBottom = async (): Promise<void> => {
@@ -478,7 +489,8 @@ const appendTurnResponse = async (response: ChatTurnResponse): Promise<void> => 
     extractedData: response.extractedData,
     auditId: response.auditId,
     executionHttpStatus: response.executionHttpStatus,
-    executionSuccess: response.executionSuccess
+    executionSuccess: response.executionSuccess,
+    stepResults: response.stepResults
   })
   await scrollToBottom()
   if (autoSpeak.value && response.replyText) {
@@ -574,6 +586,64 @@ const handleSecureSubmit = async (): Promise<void> => {
   busy.value = true
   try {
     const res = await submitSecureSlot(activeSessionUuid.value, workflow.value.currentSlotKey, val)
+    if (!latest.isAlive()) return
+    await appendTurnResponse(res)
+  } catch (error) {
+    if (latest.isAlive()) Message.error(formatActionError(error))
+  } finally {
+    if (latest.isAlive()) busy.value = false
+  }
+}
+
+const formatWidgetPreview = (payload: SubmitWidgetInputPayload): string => {
+  const parts: string[] = []
+  for (const [k, v] of Object.entries(payload.values || {})) {
+    const label = workflow.value?.slots.find((s) => s.slotKey === k)?.label || k
+    if (Array.isArray(v)) {
+      parts.push(`${label}=${v.length <= 3 ? v.join(', ') : `${v.length} 项`}`)
+    } else if (typeof v === 'boolean') {
+      parts.push(`${label}=${v ? '是' : '否'}`)
+    } else {
+      parts.push(`${label}=${String(v)}`)
+    }
+  }
+  for (const k of Object.keys(payload.sensitiveValues || {})) {
+    const label = workflow.value?.slots.find((s) => s.slotKey === k)?.label || k
+    parts.push(`${label}=******`)
+  }
+  return parts.length > 0 ? `已通过交互小组件录入：${parts.join('，')}` : '已提交参数'
+}
+
+const handleWidgetSubmit = async (payload: SubmitWidgetInputPayload): Promise<void> => {
+  if (!activeSessionUuid.value || busy.value) return
+  voicePlayer.stop()
+  messages.value.push({
+    id: localMsgSeq--,
+    role: 'USER',
+    inputMode: 'TEXT',
+    content: formatWidgetPreview(payload),
+    metadata: {},
+    createdAt: new Date().toISOString()
+  })
+  await scrollToBottom()
+
+  busy.value = true
+  try {
+    const res = await submitWidgetInput(activeSessionUuid.value, payload)
+    if (!latest.isAlive()) return
+    await appendTurnResponse(res)
+  } catch (error) {
+    if (latest.isAlive()) Message.error(formatActionError(error))
+  } finally {
+    if (latest.isAlive()) busy.value = false
+  }
+}
+
+const handleReopenSlot = async (slotKey: string): Promise<void> => {
+  if (!activeSessionUuid.value || busy.value) return
+  busy.value = true
+  try {
+    const res = await reopenSlotForEdit(activeSessionUuid.value, slotKey)
     if (!latest.isAlive()) return
     await appendTurnResponse(res)
   } catch (error) {
@@ -725,6 +795,13 @@ onMounted(() => {
 .workflow-code {
   font-size: 12px;
   color: var(--color-text-3);
+}
+
+.workflow-steps-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
 }
 
 .slot-progress-bar {

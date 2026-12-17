@@ -5,6 +5,7 @@ import baosys.ai.app.services.ChatWorkflowAppService;
 import baosys.ai.api.module.contract.ChatApi;
 import baosys.ai.api.module.payloads.ChatTurnRequest;
 import baosys.ai.api.module.payloads.SubmitSecureSlotRequest;
+import baosys.ai.api.module.payloads.SubmitWidgetInputRequest;
 import baosys.ai.api.module.responses.ChatTurnResponse;
 import baosys.ai.api.module.responses.ConversationDetailResponse;
 import baosys.ai.api.module.responses.ConversationSummaryResponse;
@@ -54,8 +55,9 @@ public class ChatController implements ChatApi {
     @PreAuthorize("hasAuthority('AI:chat:use')")
     public ApiResponse<ConversationDetailResponse> getSession(String sessionUuid) {
         long accountId = CurrentAccount.requireAccountId();
+        String bearerToken = CurrentAccount.requireBearerToken();
         return ApiResponse.success(
-            workflowService.getSession(accountId, sessionUuid),
+            workflowService.getSession(accountId, bearerToken, sessionUuid),
             TraceIds.current()
         );
     }
@@ -90,6 +92,34 @@ public class ChatController implements ChatApi {
         String bearerToken = CurrentAccount.requireBearerToken();
         return ApiResponse.success(
             workflowService.submitSecureSlot(accountId, bearerToken, sessionUuid, request),
+            TraceIds.current()
+        );
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public ApiResponse<ChatTurnResponse> submitWidgetInput(
+        String sessionUuid,
+        SubmitWidgetInputRequest request
+    ) {
+        long accountId = CurrentAccount.requireAccountId();
+        String bearerToken = CurrentAccount.requireBearerToken();
+        return ApiResponse.success(
+            workflowService.submitWidgetInput(accountId, bearerToken, sessionUuid, request),
+            TraceIds.current()
+        );
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:chat:use')")
+    public ApiResponse<ChatTurnResponse> reopenSlotForEdit(
+        String sessionUuid,
+        String slotKey
+    ) {
+        long accountId = CurrentAccount.requireAccountId();
+        String bearerToken = CurrentAccount.requireBearerToken();
+        return ApiResponse.success(
+            workflowService.reopenSlotForEdit(accountId, bearerToken, sessionUuid, slotKey),
             TraceIds.current()
         );
     }

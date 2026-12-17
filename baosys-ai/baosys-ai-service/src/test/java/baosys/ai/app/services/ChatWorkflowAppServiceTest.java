@@ -11,7 +11,9 @@ import baosys.ai.api.module.payloads.ModelType;
 import baosys.ai.api.module.payloads.ReplyMode;
 import baosys.ai.api.module.payloads.RiskLevel;
 import baosys.ai.api.module.payloads.SlotValueType;
+import baosys.ai.api.module.payloads.SlotWidgetType;
 import baosys.ai.api.module.payloads.SubmitSecureSlotRequest;
+import baosys.ai.api.module.payloads.SubmitWidgetInputRequest;
 import baosys.ai.api.module.payloads.TargetAuthMode;
 import baosys.ai.api.module.payloads.WorkflowStatus;
 import baosys.ai.api.module.responses.ChatTurnResponse;
@@ -99,6 +101,15 @@ class ChatWorkflowAppServiceTest {
                 exchange.getResponseHeaders().add("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, created.length);
                 exchange.getResponseBody().write(created);
+                exchange.close();
+                return;
+            }
+            if ("GET".equals(exchange.getRequestMethod())) {
+                byte[] detail = "{\"code\":\"SUCCESS\",\"data\":{\"id\":88,\"name\":\"lisi\",\"enabled\":true}}"
+                    .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, detail.length);
+                exchange.getResponseBody().write(detail);
                 exchange.close();
                 return;
             }
@@ -326,6 +337,69 @@ class ChatWorkflowAppServiceTest {
         assertThat(r3.replyText()).contains("502");
     }
 
+    @Test
+    void supportsMiniFormWidgetSubmitEditSlotReopenAndMultiStepWorkflowExecution() {
+        scriptedLlmOutputs.add("{\"action\":\"MATCH_TEMPLATE\",\"templateCode\":\"MGR_ONBOARD_FLOW\",\"extractedSlots\":{}}");
+        scriptedLlmOutputs.add("已通过 2 步工作流创建并核验账户 lisi。");
+
+        Set<String> perms = Set.of("AI", "AI:chat:use", "MGR", "MGR:user:add");
+        ChatTurnResponse t1 = service.handleTurn(
+            101L, "jwt-admin", perms,
+            new ChatTurnRequest(null, "MGR", "用表单创建一个账户并核验", InputMode.TEXT, null, false)
+        );
+        assertThat(t1.workflow().status()).isEqualTo(WorkflowStatus.SLOT_COLLECTING);
+        assertThat(t1.workflow().activeWidget()).isNotNull();
+        assertThat(t1.workflow().activeWidget().mode()).isEqualTo("MINI_FORM");
+        assertThat(t1.workflow().activeWidget().fields()).hasSize(3);
+        assertThat(t1.workflow().stepNames()).containsExactly("创建账户", "核验详情");
+
+        String sid = t1.sessionUuid();
+        int llmCallsAfterMatch = llmCallCount.get();
+
+        // 通过统一小组件接口一次性提交普通槽位 + 敏感密码，完全不消耗 LLM！
+        ChatTurnResponse t2 = service.submitWidgetInput(
+            101L,
+            "jwt-admin",
+            sid,
+            new SubmitWidgetInputRequest(
+                Map.of("name", "lisi", "permissions", List.of("AI", "AI:chat:use")),
+                Map.of("pass", "StrongPass99!")
+            )
+        );
+        assertThat(llmCallCount.get()).isEqualTo(llmCallsAfterMatch);
+        assertThat(t2.workflow().status()).isEqualTo(WorkflowStatus.WAITING_CONFIRM);
+        assertThat(t2.workflow().pendingConfirmation().stepSummaries()).hasSize(2);
+        assertThat(t2.workflow().pendingConfirmation().maskedParams().get("pass")).isEqualTo("已安全录入");
+
+        // 在确认卡点击修改权限 -> 切回权限单组件编辑。
+        ChatTurnResponse editResp = service.reopenSlotForEdit(101L, "jwt-admin", sid, "permissions");
+        assertThat(editResp.workflow().status()).isEqualTo(WorkflowStatus.SLOT_COLLECTING);
+        assertThat(editResp.workflow().activeWidget().mode()).isEqualTo("SINGLE");
+        assertThat(editResp.workflow().activeWidget().fields().get(0).widgetType())
+            .isEqualTo(SlotWidgetType.TREE_SELECT);
+
+        ChatTurnResponse t3 = service.submitWidgetInput(
+            101L,
+            "jwt-admin",
+            sid,
+            new SubmitWidgetInputRequest(
+                Map.of("permissions", List.of("MGR", "MGR:user:list")),
+                Map.of()
+            )
+        );
+        assertThat(t3.workflow().status()).isEqualTo(WorkflowStatus.WAITING_CONFIRM);
+
+        // 确认执行 2 步 REST 工作流：POST /users -> GET /users/88，且敏感密码自动焚毁。
+        ChatTurnResponse done = service.confirmExecution(101L, "jwt-admin", sid);
+        assertThat(done.executed()).isTrue();
+        assertThat(done.executionSuccess()).isTrue();
+        assertThat(done.stepResults()).hasSize(2);
+        assertThat(done.stepResults().get(0).outputVariables()).containsEntry("createdUserId", 88);
+        assertThat(done.stepResults().get(1).maskedUrl()).endsWith("/api/baosys-manager/v1/users/88");
+        assertThat(vault.contains(101L, sid, "pass")).isFalse();
+        assertThat(convRepo.allMessages()).allSatisfy(m -> assertThat(m.content()).doesNotContain("StrongPass99!"));
+    }
+
     private ApiTemplateRepository buildTemplateRepo() {
         ApiTemplateEntity createTpl = new ApiTemplateEntity(
             1L, "MGR_USER_CREATE", "创建后台账户", "MGR", 1L, "创建新账户",
@@ -378,15 +452,62 @@ class ChatWorkflowAppServiceTest {
             )
         );
 
-        Map<Long, ApiTemplateEntity> byId = Map.of(1L, createTpl, 2L, listSessTpl, 3L, kickTpl);
+        String onboardStepsJson = """
+            [
+              {
+                "stepKey": "create_user",
+                "name": "创建账户",
+                "httpMethod": "POST",
+                "pathTemplate": "/api/baosys-manager/v1/users",
+                "queryTemplate": {},
+                "headersTemplate": {},
+                "bodyTemplate": "{\\"name\\":\\"{{name}}\\",\\"pass\\":\\"{{pass}}\\",\\"permissions\\":{{permissions}}}",
+                "responseExtractPath": "$.data",
+                "outputMappings": {"createdUserId": "$.id"},
+                "continueOnError": false
+              },
+              {
+                "stepKey": "verify_user",
+                "name": "核验详情",
+                "httpMethod": "GET",
+                "pathTemplate": "/api/baosys-manager/v1/users/{{createdUserId}}",
+                "queryTemplate": {},
+                "headersTemplate": {},
+                "responseExtractPath": "$.data",
+                "outputMappings": {},
+                "continueOnError": false
+              }
+            ]
+            """;
+        ApiTemplateEntity onboardTpl = new ApiTemplateEntity(
+            4L, "MGR_ONBOARD_FLOW", "微表单建号核验", "MGR", 1L, "用微表单建号并核验",
+            "[\"用表单创建一个账户并核验\"]", "MGR:user:add", HttpMethodType.POST,
+            "/api/baosys-manager/v1/users", "{}", "{}", null,
+            TargetAuthMode.USER_JWT_PASSTHROUGH, CollectionStrategy.BATCH_MISSING, RiskLevel.WRITE,
+            true, "确认执行 2 步工作流创建 {{name}} 吗？", "[]", "$.data",
+            ReplyMode.LLM_SUMMARY, "简短播报", null, null, null, 1, true, 101L,
+            OffsetDateTime.now(), OffsetDateTime.now(), onboardStepsJson
+        );
+        List<ApiTemplateSlotEntity> onboardSlots = List.of(
+            new ApiTemplateSlotEntity(9L, 4L, "name", "账户名称", SlotValueType.STRING, true, 10, null, "账户名", "{}", null, false, null, null),
+            new ApiTemplateSlotEntity(10L, 4L, "pass", "初始密码", SlotValueType.PASSWORD, true, 20, null, "密码", "{\"minLength\":8}", null, true, null, null),
+            new ApiTemplateSlotEntity(
+                11L, 4L, "permissions", "权限集合", SlotValueType.STRING_ARRAY, true, 30, null, "权限", "{}", null, false, null,
+                "{\"widgetType\":\"TREE_SELECT\",\"options\":[{\"value\":\"MGR\",\"label\":\"管理\",\"children\":[{\"value\":\"MGR:user:list\",\"label\":\"查用户\"}]}]}"
+            )
+        );
+
+        Map<Long, ApiTemplateEntity> byId = Map.of(
+            1L, createTpl, 2L, listSessTpl, 3L, kickTpl, 4L, onboardTpl
+        );
         Map<Long, List<ApiTemplateSlotEntity>> slotMap = Map.of(
-            1L, createSlots, 2L, listSessSlots, 3L, kickSlots
+            1L, createSlots, 2L, listSessSlots, 3L, kickSlots, 4L, onboardSlots
         );
 
         return new ApiTemplateRepository(null) {
             @Override
             public List<ApiTemplateEntity> findAllEnabled() {
-                return List.of(createTpl, listSessTpl, kickTpl);
+                return List.of(createTpl, listSessTpl, kickTpl, onboardTpl);
             }
 
             @Override

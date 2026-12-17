@@ -4,6 +4,7 @@ import baosys.ai.api.module.payloads.ErrorRecoveryRule;
 import baosys.ai.api.module.payloads.HttpMethodType;
 import baosys.ai.api.module.payloads.SlotValueType;
 import baosys.ai.api.module.payloads.TemplateSlotPayload;
+import baosys.ai.api.module.payloads.WorkflowStepPayload;
 import baosys.ai.app.error.AiBusinessException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -33,6 +34,7 @@ public class SafeTemplateRenderer {
     private static final Pattern PLACEHOLDER_PATTERN = Pattern.compile("\\{\\{\\s*([A-Za-z][A-Za-z0-9_]*)\\s*}}");
     private static final Pattern QUOTED_PLACEHOLDER_PATTERN =
         Pattern.compile("\"\\{\\{\\s*([A-Za-z][A-Za-z0-9_]*)\\s*}}\"");
+    private static final Pattern VAR_NAME_PATTERN = Pattern.compile("^[A-Za-z][A-Za-z0-9_]*$");
 
     private final ObjectMapper objectMapper;
 
@@ -51,9 +53,29 @@ public class SafeTemplateRenderer {
         List<TemplateSlotPayload> slots,
         List<ErrorRecoveryRule> recoveryRules
     ) {
-        validatePathTemplate(pathTemplate);
-        validateHeadersTemplate(headersTemplate);
+        validateWorkflowDefinition(
+            pathTemplate,
+            queryTemplate,
+            headersTemplate,
+            bodyTemplate,
+            slots,
+            recoveryRules,
+            List.of()
+        );
+    }
 
+    /**
+     * 在模板保存阶段执行静态完整性与安全校验（同时支持单接口模式与多 RESTful 接口工作流步骤）。
+     */
+    public void validateWorkflowDefinition(
+        String pathTemplate,
+        Map<String, String> queryTemplate,
+        Map<String, String> headersTemplate,
+        String bodyTemplate,
+        List<TemplateSlotPayload> slots,
+        List<ErrorRecoveryRule> recoveryRules,
+        List<WorkflowStepPayload> workflowSteps
+    ) {
         Set<String> definedSlots = new HashSet<>();
         if (slots != null) {
             for (TemplateSlotPayload slot : slots) {
@@ -64,30 +86,70 @@ public class SafeTemplateRenderer {
                         "存在重复的槽位键: " + slot.slotKey()
                     );
                 }
+                validateSlotWidgetConfig(slot);
             }
         }
 
-        Set<String> referenced = new HashSet<>();
-        collectPlaceholders(pathTemplate, referenced);
-        if (queryTemplate != null) {
-            for (String value : queryTemplate.values()) {
-                collectPlaceholders(value, referenced);
-            }
-        }
-        if (headersTemplate != null) {
-            for (String value : headersTemplate.values()) {
-                collectPlaceholders(value, referenced);
-            }
-        }
-        collectPlaceholders(bodyTemplate, referenced);
+        if (workflowSteps == null || workflowSteps.isEmpty()) {
+            validateSingleRequestTemplates(
+                pathTemplate,
+                queryTemplate,
+                headersTemplate,
+                bodyTemplate,
+                definedSlots,
+                null
+            );
+        } else {
+            validatePathTemplate(pathTemplate);
+            validateHeadersTemplate(headersTemplate);
 
-        for (String key : referenced) {
-            if (!definedSlots.contains(key)) {
-                throw new AiBusinessException(
-                    HttpStatus.BAD_REQUEST,
-                    "AI_400_102",
-                    "请求模板引用了未定义的槽位: {{" + key + "}}"
+            Set<String> stepKeys = new HashSet<>();
+            Set<String> availableVars = new HashSet<>(definedSlots);
+            for (WorkflowStepPayload step : workflowSteps) {
+                if (!stepKeys.add(step.stepKey())) {
+                    throw new AiBusinessException(
+                        HttpStatus.BAD_REQUEST,
+                        "AI_400_111",
+                        "工作流中存在重复的步骤标识: " + step.stepKey()
+                    );
+                }
+                if (step.conditionSlotKey() != null
+                    && !step.conditionSlotKey().isBlank()
+                    && !availableVars.contains(step.conditionSlotKey().trim())) {
+                    throw new AiBusinessException(
+                        HttpStatus.BAD_REQUEST,
+                        "AI_400_112",
+                        "步骤 " + step.stepKey() + " 的条件引用了未定义变量: " + step.conditionSlotKey()
+                    );
+                }
+                validateSingleRequestTemplates(
+                    step.pathTemplate(),
+                    step.queryTemplate(),
+                    step.headersTemplate(),
+                    step.bodyTemplate(),
+                    availableVars,
+                    step.stepKey()
                 );
+                if (step.outputMappings() != null) {
+                    for (Map.Entry<String, String> mapping : step.outputMappings().entrySet()) {
+                        String varName = mapping.getKey() == null ? "" : mapping.getKey().trim();
+                        if (!VAR_NAME_PATTERN.matcher(varName).matches()) {
+                            throw new AiBusinessException(
+                                HttpStatus.BAD_REQUEST,
+                                "AI_400_113",
+                                "步骤 " + step.stepKey() + " 的输出变量名不合法: " + mapping.getKey()
+                            );
+                        }
+                        if (mapping.getValue() == null || mapping.getValue().isBlank()) {
+                            throw new AiBusinessException(
+                                HttpStatus.BAD_REQUEST,
+                                "AI_400_113",
+                                "步骤 " + step.stepKey() + " 的输出映射路径不能为空: " + varName
+                            );
+                        }
+                        availableVars.add(varName);
+                    }
+                }
             }
         }
 
@@ -115,6 +177,53 @@ public class SafeTemplateRenderer {
         }
     }
 
+    private void validateSlotWidgetConfig(TemplateSlotPayload slot) {
+        if (slot.widgetConfig() == null || slot.widgetConfig().remoteSource() == null) {
+            return;
+        }
+        String remotePath = slot.widgetConfig().remoteSource().path();
+        if (remotePath != null && !remotePath.isBlank()) {
+            validatePathTemplate(remotePath);
+        }
+    }
+
+    private void validateSingleRequestTemplates(
+        String pathTemplate,
+        Map<String, String> queryTemplate,
+        Map<String, String> headersTemplate,
+        String bodyTemplate,
+        Set<String> allowedVars,
+        String stepKey
+    ) {
+        validatePathTemplate(pathTemplate);
+        validateHeadersTemplate(headersTemplate);
+
+        Set<String> referenced = new HashSet<>();
+        collectPlaceholders(pathTemplate, referenced);
+        if (queryTemplate != null) {
+            for (String value : queryTemplate.values()) {
+                collectPlaceholders(value, referenced);
+            }
+        }
+        if (headersTemplate != null) {
+            for (String value : headersTemplate.values()) {
+                collectPlaceholders(value, referenced);
+            }
+        }
+        collectPlaceholders(bodyTemplate, referenced);
+
+        for (String key : referenced) {
+            if (!allowedVars.contains(key)) {
+                String prefix = stepKey == null ? "请求模板" : "工作流步骤 " + stepKey + " ";
+                throw new AiBusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "AI_400_102",
+                    prefix + "引用了未定义的槽位或上游输出变量: {{" + key + "}}"
+                );
+            }
+        }
+    }
+
     /**
      * 结合目标服务白名单基址与用户槽位参数，生成真实 HTTP 请求与脱敏预览。
      */
@@ -127,6 +236,33 @@ public class SafeTemplateRenderer {
         String bodyTemplate,
         List<SlotSpec> slots,
         Map<String, Object> rawSlotValues
+    ) {
+        return renderWithExtraVariables(
+            method,
+            targetBaseUrl,
+            pathTemplate,
+            queryTemplate,
+            headersTemplate,
+            bodyTemplate,
+            slots,
+            rawSlotValues,
+            Collections.emptyMap()
+        );
+    }
+
+    /**
+     * 结合目标服务白名单基址、用户槽位参数与前序工作流步骤产出的上下文变量，生成真实 HTTP 请求与脱敏预览。
+     */
+    public RenderedHttpRequest renderWithExtraVariables(
+        HttpMethodType method,
+        String targetBaseUrl,
+        String pathTemplate,
+        Map<String, String> queryTemplate,
+        Map<String, String> headersTemplate,
+        String bodyTemplate,
+        List<SlotSpec> slots,
+        Map<String, Object> rawSlotValues,
+        Map<String, Object> extraVariables
     ) {
         Map<String, Object> input = rawSlotValues == null ? Collections.emptyMap() : rawSlotValues;
         Map<String, Object> resolvedValues = new LinkedHashMap<>();
@@ -151,6 +287,15 @@ public class SafeTemplateRenderer {
             } else {
                 resolvedValues.put(slot.slotKey(), coerced.value());
                 maskedValues.put(slot.slotKey(), slot.sensitive() ? MASKED_VALUE : coerced.value());
+            }
+        }
+
+        if (extraVariables != null && !extraVariables.isEmpty()) {
+            for (Map.Entry<String, Object> entry : extraVariables.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    resolvedValues.putIfAbsent(entry.getKey(), entry.getValue());
+                    maskedValues.putIfAbsent(entry.getKey(), entry.getValue());
+                }
             }
         }
 

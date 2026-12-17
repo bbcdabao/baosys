@@ -3,7 +3,8 @@ import type {
   ChatTurnPayload,
   ChatTurnResponse,
   ConversationDetail,
-  ConversationSummary
+  ConversationSummary,
+  SubmitWidgetInputPayload
 } from '@/types/chat'
 import { get, post, remove } from '@/utils/request'
 
@@ -28,6 +29,24 @@ export const submitSecureSlot = (
     `${AI_API_PREFIX}/chat/turns/${encodeURIComponent(sessionUuid)}/secure-slot`,
     { slotKey, value },
     { timeout: 60_000 }
+  )
+
+export const submitWidgetInput = (
+  sessionUuid: string,
+  payload: SubmitWidgetInputPayload
+): Promise<ChatTurnResponse> =>
+  post(`${AI_API_PREFIX}/chat/turns/${encodeURIComponent(sessionUuid)}/widget-input`, payload, {
+    timeout: 60_000
+  })
+
+export const reopenSlotForEdit = (
+  sessionUuid: string,
+  slotKey: string
+): Promise<ChatTurnResponse> =>
+  post(
+    `${AI_API_PREFIX}/chat/turns/${encodeURIComponent(sessionUuid)}/edit-slot/${encodeURIComponent(slotKey)}`,
+    {},
+    { timeout: 15_000 }
   )
 
 export const confirmWorkflowExecution = (sessionUuid: string): Promise<ChatTurnResponse> =>

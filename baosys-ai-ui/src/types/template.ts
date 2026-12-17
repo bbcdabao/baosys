@@ -1,3 +1,8 @@
+import type {
+  AiSlotWidgetType,
+  AiWidgetOptionItem,
+  AiWorkflowStepExecution
+} from '@baosys/common-ui/ai'
 import type { TargetAuthMode } from '@/types/targetService'
 
 export type HttpMethodType = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
@@ -13,6 +18,51 @@ export type SlotValueType =
   | 'STRING_ARRAY'
   | 'PASSWORD'
 
+export type SlotWidgetType = AiSlotWidgetType
+export type WidgetOptionItem = AiWidgetOptionItem
+export type WorkflowStepExecution = AiWorkflowStepExecution
+
+export interface WidgetRemoteSourceConfig {
+  targetServiceId?: number | null
+  path: string
+  httpMethod?: HttpMethodType
+  itemsPath?: string
+  valueField: string
+  labelField?: string
+  descriptionField?: string
+  childrenPath?: string
+  childValueField?: string
+  childLabelField?: string
+  includeParentValue?: boolean
+}
+
+export interface SlotWidgetConfig {
+  widgetType?: SlotWidgetType
+  placeholder?: string
+  helpText?: string
+  options?: WidgetOptionItem[]
+  remoteSource?: WidgetRemoteSourceConfig | null
+  allowCustomInput?: boolean | null
+  groupInMiniForm?: boolean | null
+}
+
+export interface WorkflowStepItem {
+  stepKey: string
+  name: string
+  targetServiceId?: number | null
+  httpMethod: HttpMethodType
+  pathTemplate: string
+  queryTemplate: Record<string, string>
+  headersTemplate: Record<string, string>
+  bodyTemplate?: string
+  authMode?: TargetAuthMode | null
+  responseExtractPath?: string
+  outputMappings: Record<string, string>
+  conditionSlotKey?: string
+  conditionEquals?: string
+  continueOnError: boolean
+}
+
 export interface TemplateSlotItem {
   id?: number
   slotKey: string
@@ -26,6 +76,7 @@ export interface TemplateSlotItem {
   defaultValue: unknown
   sensitive: boolean
   lookupConfig: Record<string, unknown> | null
+  widgetConfig?: SlotWidgetConfig | null
 }
 
 export interface ErrorRecoveryRuleItem {
@@ -52,6 +103,7 @@ export interface ApiTemplateSummary {
   confirmRequired: boolean
   replyMode: ReplyMode
   slotCount: number
+  stepCount: number
   version: number
   enabled: boolean
   createdBy: number
@@ -94,6 +146,7 @@ export interface ApiTemplateDetail {
   createdAt: string
   updatedAt: string
   slots: TemplateSlotItem[]
+  workflowSteps: WorkflowStepItem[]
 }
 
 export interface SaveApiTemplatePayload {
@@ -123,6 +176,7 @@ export interface SaveApiTemplatePayload {
   ttsModelId?: number | null
   enabled: boolean
   slots: TemplateSlotItem[]
+  workflowSteps?: WorkflowStepItem[]
 }
 
 export interface DryRunTemplatePayload {
@@ -148,6 +202,7 @@ export interface DryRunTemplateResult {
   errorMessage: string | null
   latencyMs: number
   auditId: number | null
+  stepResults?: WorkflowStepExecution[]
 }
 
 export interface InvocationAudit {

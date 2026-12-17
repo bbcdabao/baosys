@@ -64,6 +64,18 @@
               {{ labels.cancel }}
             </AButton>
           </div>
+          <div
+            v-if="workflow.stepNames && workflow.stepNames.length > 1"
+            class="bao-ai-steps-bar"
+          >
+            <span
+              v-for="(stepName, idx) in workflow.stepNames"
+              :key="idx"
+              class="bao-ai-step-pill"
+            >
+              {{ idx + 1 }}. {{ stepName }}
+            </span>
+          </div>
           <div class="bao-ai-slots">
             <ATag
               v-for="slot in workflow.slots"
@@ -102,6 +114,10 @@
           >
             <div class="bao-ai-bubble">
               <div>{{ msg.content }}</div>
+              <WorkflowStepTimeline
+                v-if="msg.stepResults && msg.stepResults.length > 0"
+                :steps="msg.stepResults"
+              />
               <div
                 v-if="msg.role === 'ASSISTANT'"
                 class="bao-ai-bubble-actions"
@@ -136,8 +152,17 @@
             </ASpace>
           </div>
 
+          <WorkflowWidgetCard
+            v-if="workflow && workflow.status === 'SLOT_COLLECTING' && workflow.activeWidget"
+            :widget="workflow.activeWidget"
+            :busy="busy"
+            compact
+            class="bao-ai-widget-wrap"
+            @submit="handleWidgetSubmit"
+          />
+
           <div
-            v-if="workflow && workflow.currentSlotSensitive && workflow.currentSlotKey"
+            v-else-if="workflow && workflow.currentSlotSensitive && workflow.currentSlotKey"
             class="bao-ai-card is-warn"
           >
             <div class="bao-ai-card-title">{{ labels.secureTitle }}</div>
@@ -159,35 +184,16 @@
             </div>
           </div>
 
-          <div
+          <WorkflowConfirmCard
             v-if="workflow && workflow.status === 'WAITING_CONFIRM' && workflow.pendingConfirmation"
-            class="bao-ai-card is-danger"
-          >
-            <div class="bao-ai-card-title">
-              {{ labels.confirmTitle }} · {{ workflow.pendingConfirmation.templateName }}
-            </div>
-            <pre class="bao-ai-params">{{
-              JSON.stringify(workflow.pendingConfirmation.maskedParams, null, 2)
-            }}</pre>
-            <ASpace>
-              <AButton
-                type="primary"
-                status="warning"
-                size="small"
-                :loading="busy"
-                @click="handleConfirm"
-              >
-                {{ labels.confirmExec }}
-              </AButton>
-              <AButton
-                size="small"
-                :disabled="busy"
-                @click="handleCancelWorkflow"
-              >
-                {{ labels.cancel }}
-              </AButton>
-            </ASpace>
-          </div>
+            :confirmation="workflow.pendingConfirmation"
+            :busy="busy"
+            compact
+            class="bao-ai-widget-wrap"
+            @confirm="handleConfirm"
+            @cancel="handleCancelWorkflow"
+            @edit-slot="handleEditSlot"
+          />
         </div>
 
         <div class="bao-ai-composer">
@@ -252,6 +258,15 @@ import '@arco-design/web-vue/es/tag/style/css.js'
 import { refreshLogin } from '@baosys/common-ui/authCoordinator'
 import { useLocale } from '@baosys/common-ui/i18n'
 import { createRequests, RequestError, type CsrfMode } from '@baosys/common-ui/request'
+import WorkflowConfirmCard from './WorkflowConfirmCard.vue'
+import WorkflowStepTimeline from './WorkflowStepTimeline.vue'
+import WorkflowWidgetCard from './WorkflowWidgetCard.vue'
+import type {
+  AiPendingConfirmation,
+  AiSubmitWidgetInputPayload,
+  AiWorkflowActiveWidget,
+  AiWorkflowStepExecution
+} from './types'
 import { createVoicePlayer, createVoiceRecorder, type VoiceTtsPayload } from './voice'
 
 interface AssistantSlotState {
@@ -274,16 +289,16 @@ interface AssistantWorkflow {
   currentSlotSensitive: boolean
   slots: AssistantSlotState[]
   lookupCandidates: AssistantCandidate[]
-  pendingConfirmation: {
-    templateName: string
-    maskedParams: Record<string, unknown>
-  } | null
+  pendingConfirmation: AiPendingConfirmation | null
+  activeWidget?: AiWorkflowActiveWidget | null
+  stepNames?: string[]
 }
 
 interface AssistantTurnResponse {
   sessionUuid: string
   replyText: string
   workflow: AssistantWorkflow
+  stepResults?: AiWorkflowStepExecution[]
 }
 
 interface AssistantVoiceCaps {
@@ -295,6 +310,7 @@ interface AssistantMessage {
   id: number
   role: 'USER' | 'ASSISTANT'
   content: string
+  stepResults?: AiWorkflowStepExecution[]
 }
 
 const props = withDefaults(
@@ -468,7 +484,12 @@ const reportError = (err: unknown): void => {
 const applyResponse = async (res: AssistantTurnResponse): Promise<void> => {
   sessionUuid.value = res.sessionUuid
   workflow.value = res.workflow
-  messages.value.push({ id: seq++, role: 'ASSISTANT', content: res.replyText })
+  messages.value.push({
+    id: seq++,
+    role: 'ASSISTANT',
+    content: res.replyText,
+    stepResults: res.stepResults
+  })
   await scrollBottom()
   if (autoSpeak.value && res.replyText) void speakText(res.replyText)
 }
@@ -525,6 +546,60 @@ const handleSecureSubmit = async (): Promise<void> => {
       `${props.aiApiPrefix}/chat/turns/${encodeURIComponent(sessionUuid.value)}/secure-slot`,
       { slotKey: workflow.value.currentSlotKey, value: val },
       { timeout: 60_000 }
+    )
+    await applyResponse(res)
+  } catch (err) {
+    reportError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+const formatWidgetSubmitPreview = (payload: AiSubmitWidgetInputPayload): string => {
+  const parts: string[] = []
+  for (const [k, v] of Object.entries(payload.values || {})) {
+    const label = workflow.value?.slots.find((s) => s.slotKey === k)?.label || k
+    if (Array.isArray(v)) {
+      parts.push(`${label}=${v.length <= 3 ? v.join(', ') : `${v.length}项`}`)
+    } else {
+      parts.push(`${label}=${String(v)}`)
+    }
+  }
+  for (const k of Object.keys(payload.sensitiveValues || {})) {
+    const label = workflow.value?.slots.find((s) => s.slotKey === k)?.label || k
+    parts.push(`${label}=******`)
+  }
+  return parts.length > 0 ? parts.join('，') : '******'
+}
+
+const handleWidgetSubmit = async (payload: AiSubmitWidgetInputPayload): Promise<void> => {
+  if (!sessionUuid.value || busy.value) return
+  stopSpeaking()
+  messages.value.push({ id: seq++, role: 'USER', content: formatWidgetSubmitPreview(payload) })
+  await scrollBottom()
+  busy.value = true
+  try {
+    const res = await aiRequests.post<AssistantTurnResponse, AiSubmitWidgetInputPayload>(
+      `${props.aiApiPrefix}/chat/turns/${encodeURIComponent(sessionUuid.value)}/widget-input`,
+      payload,
+      { timeout: 60_000 }
+    )
+    await applyResponse(res)
+  } catch (err) {
+    reportError(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+const handleEditSlot = async (slotKey: string): Promise<void> => {
+  if (!sessionUuid.value || busy.value) return
+  busy.value = true
+  try {
+    const res = await aiRequests.post<AssistantTurnResponse, Record<string, never>>(
+      `${props.aiApiPrefix}/chat/turns/${encodeURIComponent(sessionUuid.value)}/edit-slot/${encodeURIComponent(slotKey)}`,
+      {},
+      { timeout: 15_000 }
     )
     await applyResponse(res)
   } catch (err) {
@@ -657,6 +732,26 @@ const toggleVoice = async (): Promise<void> => {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+.bao-ai-steps-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.bao-ai-step-pill {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border-2);
+  color: var(--color-text-2);
+}
+
+.bao-ai-widget-wrap {
+  margin: 10px 0;
 }
 
 .bao-ai-messages {

@@ -6,12 +6,13 @@ import baosys.ai.api.module.payloads.HttpMethodType;
 import baosys.ai.api.module.payloads.ReplyMode;
 import baosys.ai.api.module.payloads.RiskLevel;
 import baosys.ai.api.module.payloads.TargetAuthMode;
+import baosys.ai.api.module.payloads.WorkflowStepPayload;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 接口模板完整详情响应（包含有序槽位列表与错误恢复规则）。
+ * 接口模板完整详情响应（包含有序槽位列表、多步工作流步骤与错误恢复规则）。
  */
 public record ApiTemplateDetailResponse(
     long id,
@@ -47,5 +48,6 @@ public record ApiTemplateDetailResponse(
     long createdBy,
     OffsetDateTime createdAt,
     OffsetDateTime updatedAt,
-    List<TemplateSlotResponse> slots
+    List<TemplateSlotResponse> slots,
+    List<WorkflowStepPayload> workflowSteps
 ) {}

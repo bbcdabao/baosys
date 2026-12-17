@@ -243,6 +243,214 @@
               :auto-size="{ minRows: 2, maxRows: 4 }"
             />
           </a-form-item>
+
+          <a-divider />
+
+          <div class="slot-toolbar">
+            <div>
+              <strong>{{ t('template.workflowStepsTitle') }}</strong>
+              <div class="step-hint">{{ t('template.workflowStepsHint') }}</div>
+            </div>
+            <a-button
+              type="primary"
+              size="small"
+              @click="addWorkflowStep"
+            >
+              {{ t('template.addStep') }}
+            </a-button>
+          </div>
+
+          <div
+            v-if="workflowSteps.length > 0"
+            class="step-flow-bar"
+          >
+            <template
+              v-for="(step, sIdx) in workflowSteps"
+              :key="`flow-${sIdx}`"
+            >
+              <a-tag color="purple">
+                #{{ sIdx + 1 }} {{ step.name || step.stepKey || 'step' }} · {{ step.httpMethod }}
+                {{ step.pathTemplate }}
+              </a-tag>
+              <span
+                v-if="sIdx < workflowSteps.length - 1"
+                class="step-flow-arrow"
+              >
+                →
+              </span>
+            </template>
+          </div>
+
+          <div
+            v-for="(step, sIdx) in workflowSteps"
+            :key="sIdx"
+            class="slot-card"
+          >
+            <div class="slot-card-header">
+              <a-space>
+                <a-tag color="purple">Step #{{ sIdx + 1 }}</a-tag>
+                <strong>{{ step.name || step.stepKey || 'new_step' }}</strong>
+                <a-tag size="small">{{ step.httpMethod }}</a-tag>
+              </a-space>
+              <a-space size="mini">
+                <a-button
+                  size="mini"
+                  :disabled="sIdx === 0"
+                  @click="moveWorkflowStep(sIdx, -1)"
+                >
+                  {{ t('template.moveUp') }}
+                </a-button>
+                <a-button
+                  size="mini"
+                  :disabled="sIdx === workflowSteps.length - 1"
+                  @click="moveWorkflowStep(sIdx, 1)"
+                >
+                  {{ t('template.moveDown') }}
+                </a-button>
+                <a-button
+                  size="mini"
+                  status="danger"
+                  @click="removeWorkflowStep(sIdx)"
+                >
+                  {{ t('common.delete') }}
+                </a-button>
+              </a-space>
+            </div>
+
+            <a-row :gutter="12">
+              <a-col :span="8">
+                <div class="mini-label">{{ t('template.stepKey') }}</div>
+                <a-input
+                  v-model="step.stepKey"
+                  size="small"
+                  placeholder="create_user"
+                />
+              </a-col>
+              <a-col :span="8">
+                <div class="mini-label">{{ t('template.stepName') }}</div>
+                <a-input
+                  v-model="step.name"
+                  size="small"
+                  placeholder="创建账户"
+                />
+              </a-col>
+              <a-col :span="8">
+                <div class="mini-label">{{ t('template.stepTargetService') }}</div>
+                <a-select
+                  v-model="step.targetServiceId"
+                  size="small"
+                  allow-clear
+                  :placeholder="t('template.targetServicePlaceholder')"
+                >
+                  <a-option
+                    v-for="svc in targetServices"
+                    :key="svc.id"
+                    :value="svc.id"
+                  >
+                    {{ svc.serviceCode }} · {{ svc.name }}
+                  </a-option>
+                </a-select>
+              </a-col>
+            </a-row>
+
+            <a-row
+              :gutter="12"
+              style="margin-top: 8px"
+            >
+              <a-col :span="6">
+                <div class="mini-label">{{ t('template.httpMethod') }}</div>
+                <a-select
+                  v-model="step.httpMethod"
+                  size="small"
+                >
+                  <a-option value="GET">GET</a-option>
+                  <a-option value="POST">POST</a-option>
+                  <a-option value="PUT">PUT</a-option>
+                  <a-option value="DELETE">DELETE</a-option>
+                  <a-option value="PATCH">PATCH</a-option>
+                </a-select>
+              </a-col>
+              <a-col :span="12">
+                <div class="mini-label">{{ t('template.stepPathTemplate') }}</div>
+                <a-input
+                  v-model="step.pathTemplate"
+                  size="small"
+                  placeholder="/api/baosys-manager/v1/users/{{createdUserId}}"
+                />
+              </a-col>
+              <a-col :span="6">
+                <div class="mini-label">{{ t('template.responseExtractPath') }}</div>
+                <a-input
+                  v-model="step.responseExtractPath"
+                  size="small"
+                  placeholder="$.data"
+                />
+              </a-col>
+            </a-row>
+
+            <a-row
+              :gutter="12"
+              style="margin-top: 8px"
+            >
+              <a-col :span="12">
+                <div class="mini-label">{{ t('template.queryParams') }}</div>
+                <a-textarea
+                  v-model="step.queryTemplateJson"
+                  :auto-size="{ minRows: 2, maxRows: 4 }"
+                  placeholder="{}"
+                />
+              </a-col>
+              <a-col :span="12">
+                <div class="mini-label">{{ t('template.stepOutputMappings') }}</div>
+                <a-textarea
+                  v-model="step.outputMappingsJson"
+                  :auto-size="{ minRows: 2, maxRows: 4 }"
+                  placeholder='{"createdUserId": "$.id"}'
+                />
+              </a-col>
+            </a-row>
+
+            <div
+              class="mini-label"
+              style="margin-top: 8px"
+            >
+              {{ t('template.bodyTemplate') }}
+            </div>
+            <a-textarea
+              v-model="step.bodyTemplate"
+              :auto-size="{ minRows: 2, maxRows: 5 }"
+            />
+
+            <a-row
+              :gutter="12"
+              style="margin-top: 8px"
+            >
+              <a-col :span="8">
+                <div class="mini-label">{{ t('template.stepConditionSlot') }}</div>
+                <a-input
+                  v-model="step.conditionSlotKey"
+                  size="small"
+                  placeholder="enabled"
+                />
+              </a-col>
+              <a-col :span="8">
+                <div class="mini-label">{{ t('template.stepConditionEquals') }}</div>
+                <a-input
+                  v-model="step.conditionEquals"
+                  size="small"
+                  placeholder="true"
+                />
+              </a-col>
+              <a-col
+                :span="8"
+                style="padding-top: 20px"
+              >
+                <a-checkbox v-model="step.continueOnError">
+                  {{ t('template.stepContinueOnError') }}
+                </a-checkbox>
+              </a-col>
+            </a-row>
+          </div>
         </a-form>
       </a-tab-pane>
 
@@ -461,7 +669,147 @@
             >
               {{ t('template.slotSensitive') }}
             </a-checkbox>
+            <a-checkbox v-model="slot.widgetGroupInMiniForm">
+              {{ t('template.widgetGroupMiniForm') }}
+            </a-checkbox>
           </a-space>
+
+          <div class="widget-config-box">
+            <div class="widget-config-title">{{ t('template.widgetSectionTitle') }}</div>
+            <a-row :gutter="12">
+              <a-col :span="10">
+                <div class="mini-label">{{ t('template.widgetType') }}</div>
+                <a-select
+                  v-model="slot.widgetType"
+                  size="small"
+                  :disabled="slot.valueType === 'PASSWORD' || slot.sensitive"
+                >
+                  <a-option value="AUTO">{{ t('template.widgetAuto') }}</a-option>
+                  <a-option value="TEXT">{{ t('template.widgetText') }}</a-option>
+                  <a-option value="PASSWORD">{{ t('template.widgetPassword') }}</a-option>
+                  <a-option value="NUMBER">{{ t('template.widgetNumber') }}</a-option>
+                  <a-option value="SWITCH">{{ t('template.widgetSwitch') }}</a-option>
+                  <a-option value="RADIO">{{ t('template.widgetRadio') }}</a-option>
+                  <a-option value="SELECT">{{ t('template.widgetSelect') }}</a-option>
+                  <a-option value="MULTI_SELECT">{{ t('template.widgetMultiSelect') }}</a-option>
+                  <a-option value="CHECKBOX_GROUP">
+                    {{ t('template.widgetCheckboxGroup') }}
+                  </a-option>
+                  <a-option value="TREE_SELECT">{{ t('template.widgetTreeSelect') }}</a-option>
+                  <a-option value="DATE">{{ t('template.widgetDate') }}</a-option>
+                  <a-option value="DATE_TIME">{{ t('template.widgetDateTime') }}</a-option>
+                </a-select>
+              </a-col>
+              <a-col :span="14">
+                <div class="mini-label">{{ t('template.widgetPlaceholder') }}</div>
+                <a-input
+                  v-model="slot.widgetPlaceholder"
+                  size="small"
+                />
+              </a-col>
+            </a-row>
+
+            <div
+              class="mini-label"
+              style="margin-top: 8px"
+            >
+              {{ t('template.widgetStaticOptions') }}
+            </div>
+            <a-textarea
+              v-model="slot.widgetStaticOptionsText"
+              :auto-size="{ minRows: 2, maxRows: 4 }"
+              placeholder="MGR=后台管理系统&#10;AI=AI 智能中台"
+            />
+
+            <div style="margin-top: 8px">
+              <a-checkbox v-model="slot.widgetRemoteEnabled">
+                {{ t('template.widgetEnableRemote') }}
+              </a-checkbox>
+            </div>
+
+            <template v-if="slot.widgetRemoteEnabled">
+              <a-row
+                :gutter="12"
+                style="margin-top: 8px"
+              >
+                <a-col :span="14">
+                  <div class="mini-label">{{ t('template.widgetRemotePath') }}</div>
+                  <a-input
+                    v-model="slot.widgetRemotePath"
+                    size="small"
+                    placeholder="/api/baosys-manager/v1/systems"
+                  />
+                </a-col>
+                <a-col :span="10">
+                  <div class="mini-label">{{ t('template.widgetRemoteItemsPath') }}</div>
+                  <a-input
+                    v-model="slot.widgetRemoteItemsPath"
+                    size="small"
+                    placeholder="$.data"
+                  />
+                </a-col>
+              </a-row>
+              <a-row
+                :gutter="12"
+                style="margin-top: 8px"
+              >
+                <a-col :span="8">
+                  <div class="mini-label">{{ t('template.widgetRemoteValueField') }}</div>
+                  <a-input
+                    v-model="slot.widgetRemoteValueField"
+                    size="small"
+                    placeholder="systemType"
+                  />
+                </a-col>
+                <a-col :span="8">
+                  <div class="mini-label">{{ t('template.widgetRemoteLabelField') }}</div>
+                  <a-input
+                    v-model="slot.widgetRemoteLabelField"
+                    size="small"
+                    placeholder="name.zh-CN"
+                  />
+                </a-col>
+                <a-col :span="8">
+                  <div class="mini-label">{{ t('template.widgetRemoteChildrenPath') }}</div>
+                  <a-input
+                    v-model="slot.widgetRemoteChildrenPath"
+                    size="small"
+                    placeholder="permissions"
+                  />
+                </a-col>
+              </a-row>
+              <a-row
+                v-if="slot.widgetRemoteChildrenPath.trim()"
+                :gutter="12"
+                style="margin-top: 8px"
+              >
+                <a-col :span="8">
+                  <div class="mini-label">{{ t('template.widgetRemoteChildValueField') }}</div>
+                  <a-input
+                    v-model="slot.widgetRemoteChildValueField"
+                    size="small"
+                    placeholder="code"
+                  />
+                </a-col>
+                <a-col :span="8">
+                  <div class="mini-label">{{ t('template.widgetRemoteChildLabelField') }}</div>
+                  <a-input
+                    v-model="slot.widgetRemoteChildLabelField"
+                    size="small"
+                    placeholder="name.zh-CN"
+                  />
+                </a-col>
+                <a-col
+                  :span="8"
+                  style="padding-top: 20px"
+                >
+                  <a-checkbox v-model="slot.widgetIncludeParentValue">
+                    {{ t('template.widgetIncludeParentValue') }}
+                  </a-checkbox>
+                </a-col>
+              </a-row>
+            </template>
+          </div>
         </div>
       </a-tab-pane>
 
@@ -579,7 +927,11 @@ import type {
   RiskLevel,
   SaveApiTemplatePayload,
   SlotValueType,
-  TemplateSlotItem
+  SlotWidgetConfig,
+  SlotWidgetType,
+  TemplateSlotItem,
+  WidgetOptionItem,
+  WorkflowStepItem
 } from '@/types/template'
 import { RequestError } from '@/utils/request'
 
@@ -601,6 +953,37 @@ interface EditableSlot {
   lookupQueryParamKey: string
   lookupValuePath: string
   lookupLabelPath: string
+  widgetType: SlotWidgetType
+  widgetPlaceholder: string
+  widgetHelpText: string
+  widgetStaticOptionsText: string
+  widgetPreservedTreeOptions: WidgetOptionItem[] | null
+  widgetGroupInMiniForm: boolean
+  widgetRemoteEnabled: boolean
+  widgetRemoteTargetServiceId?: number
+  widgetRemotePath: string
+  widgetRemoteItemsPath: string
+  widgetRemoteValueField: string
+  widgetRemoteLabelField: string
+  widgetRemoteChildrenPath: string
+  widgetRemoteChildValueField: string
+  widgetRemoteChildLabelField: string
+  widgetIncludeParentValue: boolean
+}
+
+interface EditableStep {
+  stepKey: string
+  name: string
+  targetServiceId?: number
+  httpMethod: HttpMethodType
+  pathTemplate: string
+  queryTemplateJson: string
+  bodyTemplate: string
+  responseExtractPath: string
+  outputMappingsJson: string
+  conditionSlotKey: string
+  conditionEquals: string
+  continueOnError: boolean
 }
 
 interface EditableRule {
@@ -629,6 +1012,7 @@ const editingId = ref<number | null>(null)
 const sampleUtterancesText = ref('')
 const queryTemplateJson = ref('{}')
 const slots = ref<EditableSlot[]>([])
+const workflowSteps = ref<EditableStep[]>([])
 const recoveryRules = ref<EditableRule[]>([])
 
 const form = reactive({
@@ -653,10 +1037,53 @@ const form = reactive({
   enabled: true
 })
 
+const toEditableSteps = (items: WorkflowStepItem[] | undefined): EditableStep[] =>
+  (items ?? []).map((step) => ({
+    stepKey: step.stepKey,
+    name: step.name,
+    targetServiceId: step.targetServiceId ?? undefined,
+    httpMethod: step.httpMethod,
+    pathTemplate: step.pathTemplate,
+    queryTemplateJson: JSON.stringify(step.queryTemplate ?? {}, null, 2),
+    bodyTemplate: step.bodyTemplate ?? '',
+    responseExtractPath: step.responseExtractPath ?? '$.data',
+    outputMappingsJson: JSON.stringify(step.outputMappings ?? {}, null, 2),
+    conditionSlotKey: step.conditionSlotKey ?? '',
+    conditionEquals: step.conditionEquals ?? '',
+    continueOnError: Boolean(step.continueOnError)
+  }))
+
+const formatStaticOptions = (options: WidgetOptionItem[] | undefined): string => {
+  if (!options || options.length === 0) return ''
+  const hasTree = options.some((o) => o.children && o.children.length > 0)
+  if (hasTree) return ''
+  return options
+    .map((o) => (o.label && o.label !== o.value ? `${o.value}=${o.label}` : o.value))
+    .join('\n')
+}
+
+const parseStaticOptions = (text: string): WidgetOptionItem[] =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const idx = line.indexOf('=')
+      if (idx > 0) {
+        const val = line.slice(0, idx).trim()
+        const lbl = line.slice(idx + 1).trim()
+        return { value: val, label: lbl || val }
+      }
+      return { value: line, label: line }
+    })
+
 const toEditableSlots = (items: TemplateSlotItem[]): EditableSlot[] =>
   items.map((item) => {
     const val = item.validation ?? {}
     const lookup = item.lookupConfig ?? {}
+    const widget = item.widgetConfig ?? null
+    const remote = widget?.remoteSource ?? null
+    const hasTreeOpts = Boolean(widget?.options?.some((o) => o.children && o.children.length > 0))
     const enumOpts = Array.isArray(val.enumOptions)
       ? val.enumOptions.map((x) => String(x)).join(', ')
       : ''
@@ -683,7 +1110,23 @@ const toEditableSlots = (items: TemplateSlotItem[]): EditableSlot[] =>
         typeof lookup.lookupTemplateCode === 'string' ? lookup.lookupTemplateCode : '',
       lookupQueryParamKey: typeof lookup.queryParamKey === 'string' ? lookup.queryParamKey : '',
       lookupValuePath: typeof lookup.valuePath === 'string' ? lookup.valuePath : '',
-      lookupLabelPath: typeof lookup.labelPath === 'string' ? lookup.labelPath : ''
+      lookupLabelPath: typeof lookup.labelPath === 'string' ? lookup.labelPath : '',
+      widgetType: widget?.widgetType ?? (item.valueType === 'PASSWORD' ? 'PASSWORD' : 'AUTO'),
+      widgetPlaceholder: widget?.placeholder ?? '',
+      widgetHelpText: widget?.helpText ?? '',
+      widgetStaticOptionsText: formatStaticOptions(widget?.options),
+      widgetPreservedTreeOptions: hasTreeOpts ? (widget?.options ?? null) : null,
+      widgetGroupInMiniForm: widget?.groupInMiniForm ?? true,
+      widgetRemoteEnabled: Boolean(remote && remote.path),
+      widgetRemoteTargetServiceId: remote?.targetServiceId ?? undefined,
+      widgetRemotePath: remote?.path ?? '',
+      widgetRemoteItemsPath: remote?.itemsPath ?? '$.data',
+      widgetRemoteValueField: remote?.valueField ?? '',
+      widgetRemoteLabelField: remote?.labelField ?? '',
+      widgetRemoteChildrenPath: remote?.childrenPath ?? '',
+      widgetRemoteChildValueField: remote?.childValueField ?? '',
+      widgetRemoteChildLabelField: remote?.childLabelField ?? '',
+      widgetIncludeParentValue: Boolean(remote?.includeParentValue)
     }
   })
 
@@ -711,6 +1154,7 @@ const applyPreset = (preset: ManagerTemplatePreset): void => {
   form.directReplyTemplate = preset.directReplyTemplate ?? ''
   form.enabled = preset.enabled
   slots.value = toEditableSlots(preset.slots)
+  workflowSteps.value = toEditableSteps(preset.workflowSteps)
   recoveryRules.value = preset.errorRecoveryRules.map((r) => ({
     httpStatus: r.httpStatus ?? undefined,
     bizCode: r.bizCode ?? '',
@@ -750,6 +1194,7 @@ watch(
       form.directReplyTemplate = d.directReplyTemplate ?? ''
       form.enabled = d.enabled
       slots.value = toEditableSlots(d.slots ?? [])
+      workflowSteps.value = toEditableSteps(d.workflowSteps)
       recoveryRules.value = (d.errorRecoveryRules ?? []).map((r) => ({
         httpStatus: r.httpStatus ?? undefined,
         bizCode: r.bizCode ?? '',
@@ -782,8 +1227,51 @@ const addSlot = (): void => {
     lookupTemplateCode: '',
     lookupQueryParamKey: '',
     lookupValuePath: '',
-    lookupLabelPath: ''
+    lookupLabelPath: '',
+    widgetType: 'AUTO',
+    widgetPlaceholder: '',
+    widgetHelpText: '',
+    widgetStaticOptionsText: '',
+    widgetPreservedTreeOptions: null,
+    widgetGroupInMiniForm: true,
+    widgetRemoteEnabled: false,
+    widgetRemotePath: '',
+    widgetRemoteItemsPath: '$.data',
+    widgetRemoteValueField: '',
+    widgetRemoteLabelField: '',
+    widgetRemoteChildrenPath: '',
+    widgetRemoteChildValueField: '',
+    widgetRemoteChildLabelField: '',
+    widgetIncludeParentValue: false
   })
+}
+
+const addWorkflowStep = (): void => {
+  const idx = workflowSteps.value.length + 1
+  workflowSteps.value.push({
+    stepKey: `step_${idx}`,
+    name: `步骤 ${idx}`,
+    httpMethod: 'GET',
+    pathTemplate: '/api/baosys-manager/v1/',
+    queryTemplateJson: '{}',
+    bodyTemplate: '',
+    responseExtractPath: '$.data',
+    outputMappingsJson: '{}',
+    conditionSlotKey: '',
+    conditionEquals: '',
+    continueOnError: false
+  })
+}
+
+const removeWorkflowStep = (index: number): void => {
+  workflowSteps.value.splice(index, 1)
+}
+
+const moveWorkflowStep = (index: number, delta: number): void => {
+  const next = index + delta
+  if (next < 0 || next >= workflowSteps.value.length) return
+  const [moved] = workflowSteps.value.splice(index, 1)
+  workflowSteps.value.splice(next, 0, moved)
 }
 
 const removeSlot = (index: number): void => {
@@ -800,6 +1288,7 @@ const moveSlot = (index: number, delta: number): void => {
 const onSlotTypeChange = (slot: EditableSlot): void => {
   if (slot.valueType === 'PASSWORD') {
     slot.sensitive = true
+    slot.widgetType = 'PASSWORD'
   }
 }
 
@@ -838,6 +1327,20 @@ const parseDefaultValue = (text: string, type: SlotValueType): unknown => {
       .filter(Boolean)
   }
   return trimmed
+}
+
+const parseStringRecord = (raw: string): Record<string, string> => {
+  const trimmed = raw.trim()
+  if (!trimmed) return {}
+  const obj = JSON.parse(trimmed) as unknown
+  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) {
+    throw new Error('not object')
+  }
+  const result: Record<string, string> = {}
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    result[k] = String(v ?? '')
+  }
+  return result
 }
 
 const handleSave = async (): Promise<boolean> => {
@@ -893,6 +1396,45 @@ const handleSave = async (): Promise<boolean> => {
         }
       : null
 
+    const staticOpts = s.widgetStaticOptionsText.trim()
+      ? parseStaticOptions(s.widgetStaticOptionsText)
+      : (s.widgetPreservedTreeOptions ?? [])
+
+    const remoteSource =
+      s.widgetRemoteEnabled && s.widgetRemotePath.trim() && s.widgetRemoteValueField.trim()
+        ? {
+            targetServiceId: s.widgetRemoteTargetServiceId ?? null,
+            path: s.widgetRemotePath.trim(),
+            httpMethod: 'GET' as HttpMethodType,
+            itemsPath: s.widgetRemoteItemsPath.trim() || '$.data',
+            valueField: s.widgetRemoteValueField.trim(),
+            labelField: s.widgetRemoteLabelField.trim() || undefined,
+            childrenPath: s.widgetRemoteChildrenPath.trim() || undefined,
+            childValueField: s.widgetRemoteChildValueField.trim() || undefined,
+            childLabelField: s.widgetRemoteChildLabelField.trim() || undefined,
+            includeParentValue: s.widgetIncludeParentValue
+          }
+        : null
+
+    const hasWidgetConfig =
+      s.widgetType !== 'AUTO' ||
+      Boolean(s.widgetPlaceholder.trim()) ||
+      Boolean(s.widgetHelpText.trim()) ||
+      staticOpts.length > 0 ||
+      remoteSource !== null ||
+      !s.widgetGroupInMiniForm
+
+    const widgetConfig: SlotWidgetConfig | null = hasWidgetConfig
+      ? {
+          widgetType: s.valueType === 'PASSWORD' || s.sensitive ? 'PASSWORD' : s.widgetType,
+          placeholder: s.widgetPlaceholder.trim() || undefined,
+          helpText: s.widgetHelpText.trim() || undefined,
+          options: staticOpts.length > 0 ? staticOpts : undefined,
+          remoteSource,
+          groupInMiniForm: s.widgetGroupInMiniForm
+        }
+      : null
+
     return {
       slotKey: s.slotKey.trim(),
       label: s.label.trim() || s.slotKey.trim(),
@@ -904,9 +1446,40 @@ const handleSave = async (): Promise<boolean> => {
       validation,
       defaultValue: parseDefaultValue(s.defaultValueText, s.valueType),
       sensitive: s.valueType === 'PASSWORD' || s.sensitive,
-      lookupConfig
+      lookupConfig,
+      widgetConfig
     }
   })
+
+  const stepPayloads: WorkflowStepItem[] = []
+  for (let idx = 0; idx < workflowSteps.value.length; idx++) {
+    const step = workflowSteps.value[idx]
+    let stepQuery: Record<string, string> = {}
+    let stepOutputs: Record<string, string> = {}
+    try {
+      stepQuery = parseStringRecord(step.queryTemplateJson)
+      stepOutputs = parseStringRecord(step.outputMappingsJson)
+    } catch {
+      Message.warning(t('template.invalidStepJson', { index: idx + 1 }))
+      activeTab.value = 'http'
+      return false
+    }
+    stepPayloads.push({
+      stepKey: step.stepKey.trim(),
+      name: step.name.trim() || step.stepKey.trim(),
+      targetServiceId: step.targetServiceId ?? null,
+      httpMethod: step.httpMethod,
+      pathTemplate: step.pathTemplate.trim(),
+      queryTemplate: stepQuery,
+      headersTemplate: {},
+      bodyTemplate: step.bodyTemplate.trim() || undefined,
+      responseExtractPath: step.responseExtractPath.trim() || undefined,
+      outputMappings: stepOutputs,
+      conditionSlotKey: step.conditionSlotKey.trim() || undefined,
+      conditionEquals: step.conditionEquals.trim() || undefined,
+      continueOnError: step.continueOnError
+    })
+  }
 
   const rulePayloads: ErrorRecoveryRuleItem[] = recoveryRules.value
     .filter((r) => r.targetSlotKey.trim() && r.retryPrompt.trim())
@@ -945,7 +1518,8 @@ const handleSave = async (): Promise<boolean> => {
     answerPrompt: form.answerPrompt.trim() || undefined,
     directReplyTemplate: form.directReplyTemplate.trim() || undefined,
     enabled: form.enabled,
-    slots: slotPayloads
+    slots: slotPayloads,
+    workflowSteps: stepPayloads
   }
 
   submitting.value = true
@@ -1013,5 +1587,42 @@ const handleSave = async (): Promise<boolean> => {
   margin-bottom: 4px;
   font-size: 12px;
   color: var(--color-text-2);
+}
+
+.step-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+
+.step-flow-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: var(--color-fill-2);
+}
+
+.step-flow-arrow {
+  color: var(--color-text-3);
+  font-weight: 600;
+}
+
+.widget-config-box {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px dashed var(--color-border-3);
+  background-color: var(--color-bg-2);
+}
+
+.widget-config-title {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(var(--primary-6));
 }
 </style>
