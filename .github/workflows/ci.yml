@@ -48,8 +48,8 @@ jobs:
       - name: Check runtime dependency isolation (core + examples)
         run: node scripts/check-dependency-isolation.cjs --examples
 
-      - name: Run build and startup script lifecycle tests
-        run: node --test scripts/tests/lifecycle.test.cjs
+      - name: Run build, startup lifecycle and subsystem scaffold tests
+        run: node --test scripts/tests/lifecycle.test.cjs scripts/tests/init-subsystem.test.cjs
 
   frontend-and-browser:
     name: Frontend Build & Mocked Browser Suite

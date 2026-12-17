@@ -19,6 +19,7 @@
 
   <properties>
     <ui.path>${project.parent.basedir}/baosys-manager-ui</ui.path>
+    <baosys.ui.copy.skip>false</baosys.ui.copy.skip>
     <baosys.test.argLine>"-javaagent:${net.bytebuddy:byte-buddy-agent:jar}"</baosys.test.argLine>
   </properties>
 
@@ -170,29 +171,6 @@
         <groupId>com.github.eirslett</groupId>
         <artifactId>frontend-maven-plugin</artifactId>
       </plugin>
-
-      <plugin>
-        <artifactId>maven-resources-plugin</artifactId>
-        <executions>
-          <execution>
-            <id>copy-ui-into-jar</id>
-            <phase>prepare-package</phase>
-            <goals>
-              <goal>copy-resources</goal>
-            </goals>
-            <configuration>
-              <outputDirectory>${project.build.outputDirectory}/static</outputDirectory>
-              <resources>
-                <resource>
-                  <directory>${ui.path}/dist</directory>
-                  <filtering>false</filtering>
-                </resource>
-              </resources>
-            </configuration>
-          </execution>
-        </executions>
-      </plugin>
-
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>

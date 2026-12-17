@@ -2,6 +2,7 @@ package baosys.common.resource.web;
 
 import baosys.common.api.ApiResponse;
 import baosys.common.web.ApiErrors;
+import baosys.common.web.BusinessException;
 import baosys.common.web.TraceIds;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -109,6 +110,21 @@ public abstract class AbstractServletApiExceptionHandler extends ResponseEntityE
             LOG.error("HTTP request failed, status={}", status.value(), ex);
         }
         return new ResponseEntity<>(ApiErrors.response(status.value(), traceId), headers, status);
+    }
+
+    @ExceptionHandler(BusinessException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBusiness(
+        BusinessException ex,
+        HttpServletRequest request,
+        HttpServletResponse response
+    ) {
+        if (response.isCommitted()) {
+            LOG.debug("Business error after response was committed, code={}", ex.getCode(), ex);
+            return null;
+        }
+        return ResponseEntity.status(ex.getStatusCode()).body(
+            ApiResponse.failure(ex.getCode(), ex.getMessage(), ServletTraceFilter.traceId(request))
+        );
     }
 
     @ExceptionHandler(ConstraintViolationException.class)

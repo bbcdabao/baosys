@@ -39,7 +39,7 @@ import { createRouteMenus } from './navigation'
 import { createBreadcrumbs } from './breadcrumbs'
 import { useLocale, localeOptions, isAppLocale } from '@baosys/common-ui/i18n'
 // Use the same exported entry as business pages so Vite shares preference state.
-import { useTheme } from '@baosys/common-ui/preferences'
+import { useSidebarCollapsed, useTheme } from '@baosys/common-ui/preferences'
 const props = withDefaults(
   defineProps<{
     appShortName?: string
@@ -57,8 +57,8 @@ const route = useRoute(),
 const { t } = useI18n()
 const { locale } = useLocale()
 const { isDark, toggleTheme } = useTheme()
-const collapsed = ref(false),
-  loggingOut = ref(false)
+const { collapsed } = useSidebarCollapsed()
+const loggingOut = ref(false)
 const items = computed(() =>
   props.can(props.systemPermission) ? createRouteMenus(router.getRoutes(), t, props.can) : []
 )

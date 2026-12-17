@@ -82,6 +82,15 @@ class AbstractServletApiExceptionHandlerTest {
             .andExpect(jsonPath("$.traceId").value("val-constraint"));
     }
 
+    @Test
+    void mapsSharedBusinessExceptionWithTraceId() throws Exception {
+        mvc.perform(get("/business").header("X-Trace-Id", "biz-409"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("DEMO_409_001"))
+            .andExpect(jsonPath("$.message").value("名称已存在"))
+            .andExpect(jsonPath("$.traceId").value("biz-409"));
+    }
+
     @RestControllerAdvice
     static class Errors extends AbstractServletApiExceptionHandler {}
 
@@ -135,6 +144,11 @@ class AbstractServletApiExceptionHandlerTest {
         @GetMapping("/busy")
         void busy() {
             throw new java.util.concurrent.RejectedExecutionException("full");
+        }
+
+        @GetMapping("/business")
+        void business() {
+            throw new baosys.common.web.BusinessException(409, "DEMO_409_001", "名称已存在");
         }
     }
 }

@@ -2,19 +2,16 @@ package baosys.manager.app.error;
 
 import org.springframework.http.HttpStatus;
 
-public class BusinessException extends RuntimeException {
+/**
+ * Manager 业务异常，沿用公共 {@link baosys.common.web.BusinessException} 并保留 {@link HttpStatus} 构造语义。
+ */
+public class BusinessException extends baosys.common.web.BusinessException {
 
-    private final String code;
     private final HttpStatus status;
 
     public BusinessException(String code, HttpStatus status, String message) {
-        super(message);
-        this.code = code;
+        super(status.value(), code, message);
         this.status = status;
-    }
-
-    public String getCode() {
-        return code;
     }
 
     public HttpStatus getStatus() {
