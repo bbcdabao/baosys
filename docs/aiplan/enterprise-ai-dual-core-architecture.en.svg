@@ -1,0 +1,210 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 840" width="1240" height="840">
+  <defs>
+    <style>
+      .font-sans { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .title { font-size: 22px; font-weight: 700; fill: #0F172A; }
+      .subtitle { font-size: 12.5px; font-weight: 400; fill: #475569; }
+      .section-title-blue { font-size: 15px; font-weight: 700; fill: #1E40AF; }
+      .section-title-purple { font-size: 15px; font-weight: 700; fill: #5B21B6; }
+      .card-title { font-size: 13.5px; font-weight: 700; fill: #1E293B; }
+      .card-subtitle { font-size: 11.5px; font-weight: 600; fill: #334155; }
+      .body-text { font-size: 11px; fill: #475569; }
+      .badge-text { font-size: 10.5px; font-weight: 600; fill: #FFFFFF; }
+      .arrow-label { font-size: 10.5px; font-weight: 600; fill: #334155; }
+      .danger-label { font-size: 10.5px; font-weight: 700; fill: #B91C1C; }
+      .node-text { font-size: 11px; font-weight: 600; fill: #1E3A8A; }
+    </style>
+
+    <filter id="shadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
+    </marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1240" height="840" fill="#F8FAFC" rx="12"/>
+
+  <!-- Header -->
+  <text x="40" y="44" class="font-sans title">Enterprise AI Assistant "Dual-Core Decoupled" Architecture Blueprint</text>
+  <text x="40" y="68" class="font-sans subtitle">Business Execution Layer (Global Assistant + AI Workflow Middleware + GenUI Widgets) × Enterprise Model Brain Layer (Unified AI Key: RAG + LLM)</text>
+  <line x1="40" y1="84" x2="1200" y2="84" stroke="#E2E8F0" stroke-width="1.5"/>
+
+  <!-- ===================================================================== -->
+  <!-- LEFT BLOCK: Business Execution Layer                                  -->
+  <!-- ===================================================================== -->
+  <rect x="36" y="104" width="690" height="700" rx="14" fill="#EFF6FF" stroke="#3B82F6" stroke-width="2"/>
+  <rect x="52" y="118" width="12" height="24" rx="4" fill="#2563EB"/>
+  <text x="74" y="136" class="font-sans section-title-blue">1. Business Execution Layer (Hands &amp; Feet): Workflow &amp; Microservice Orchestration</text>
+
+  <!-- 1.1 Global AI Assistant -->
+  <rect x="56" y="156" width="650" height="154" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="74" y="180" class="font-sans card-title">1. Global AI Assistant (Unified Entry &amp; Context Awareness)</text>
+  <rect x="530" y="164" width="158" height="22" rx="11" fill="#2563EB"/>
+  <text x="609" y="179" text-anchor="middle" class="font-sans badge-text">LUI + GUI Hybrid UX</text>
+
+  <!-- Sub-card: LUI -->
+  <rect x="74" y="196" width="295" height="98" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="88" y="216" class="font-sans card-subtitle">Language UI (LUI)</text>
+  <text x="88" y="236" class="font-sans body-text">• Voice (ASR) / text intent expression</text>
+  <text x="88" y="254" class="font-sans body-text">• Silent page context (module / entity ID)</text>
+  <text x="88" y="272" class="font-sans body-text">• Slash command shortcuts (/expense, @ticket)</text>
+
+  <!-- Sub-card: GUI Widgets -->
+  <rect x="385" y="196" width="303" height="98" rx="8" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.2"/>
+  <text x="399" y="216" class="font-sans card-subtitle" style="fill:#991B1B;">Inline Auxiliary Input Widgets (GenUI / GUI)</text>
+  <text x="399" y="236" class="font-sans body-text" style="fill:#7F1D1D;">• Sensitive input: Password / OTP / Secret vault</text>
+  <text x="399" y="254" class="font-sans body-text" style="fill:#7F1D1D;">• Precision select: Org tree / Permissions / Dates</text>
+  <text x="399" y="272" class="font-sans body-text" style="fill:#7F1D1D;">• Voice rough-fill + widget edit / Confirm card</text>
+
+  <!-- 1.2 AI Workflow Middleware -->
+  <rect x="56" y="354" width="650" height="204" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="74" y="378" class="font-sans card-title">2. AI Workflow Middleware (Deterministic Orchestration Engine)</text>
+  <rect x="492" y="362" width="196" height="22" rx="11" fill="#0284C7"/>
+  <text x="590" y="377" text-anchor="middle" class="font-sans badge-text">Replaces Long-Tail CRUD Forms</text>
+
+  <!-- Governance bar -->
+  <rect x="74" y="394" width="614" height="32" rx="6" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="381" y="414" text-anchor="middle" class="font-sans body-text" style="font-weight:600; fill:#334155;">Intent Routing Gateway  |  JWT Identity Passthrough (OBO)  |  Human-in-the-Loop (HITL)</text>
+
+  <!-- Workflow visual nodes -->
+  <rect x="74" y="444" width="122" height="54" rx="8" fill="#DBEAFE" stroke="#60A5FA" stroke-width="1.2"/>
+  <text x="135" y="467" text-anchor="middle" class="font-sans node-text">1. Intent Match</text>
+  <text x="135" y="484" text-anchor="middle" class="font-sans body-text">Route to workflow</text>
+
+  <line x1="196" y1="471" x2="226" y2="471" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+
+  <rect x="230" y="444" width="132" height="54" rx="8" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="1.2"/>
+  <text x="296" y="467" text-anchor="middle" class="font-sans node-text" style="fill:#5B21B6;">2. Call Brain</text>
+  <text x="296" y="484" text-anchor="middle" class="font-sans body-text">Policies / Slot extract</text>
+
+  <line x1="362" y1="471" x2="392" y2="471" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+
+  <rect x="396" y="444" width="132" height="54" rx="8" fill="#FEF3C7" stroke="#F59E0B" stroke-width="1.2"/>
+  <text x="462" y="467" text-anchor="middle" class="font-sans node-text" style="fill:#92400E;">3. Pause &amp; Collect</text>
+  <text x="462" y="484" text-anchor="middle" class="font-sans body-text">Widgets / Confirm</text>
+
+  <line x1="528" y1="471" x2="558" y2="471" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+
+  <rect x="562" y="444" width="126" height="54" rx="8" fill="#DCFCE7" stroke="#22C55E" stroke-width="1.2"/>
+  <text x="625" y="467" text-anchor="middle" class="font-sans node-text" style="fill:#166534;">4. Orchestrate</text>
+  <text x="625" y="484" text-anchor="middle" class="font-sans body-text">Chain REST APIs</text>
+
+  <text x="74" y="534" class="font-sans body-text">• Visual workflow composition chains multiple microservices reliably, eliminating agent drift and slot-filling loops.</text>
+
+  <!-- 1.3 Atomic Capability Gateway & Backend Systems -->
+  <rect x="56" y="602" width="650" height="182" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="74" y="626" class="font-sans card-title">3. Atomic Capability Gateway &amp; Core Enterprise Systems</text>
+
+  <!-- Semantic Gateway -->
+  <rect x="74" y="640" width="614" height="36" rx="6" fill="#ECFDF5" stroke="#10B981" stroke-width="1.2"/>
+  <text x="381" y="662" text-anchor="middle" class="font-sans card-subtitle" style="fill:#065F46;">Enterprise Capability Gateway (MCP / OpenAPI Semantic Wrapping &amp; Enum Descriptions)</text>
+
+  <!-- 3 Bottom Boxes -->
+  <rect x="74" y="690" width="194" height="76" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="171" y="714" text-anchor="middle" class="font-sans card-subtitle">Microservices (RESTful)</text>
+  <text x="171" y="734" text-anchor="middle" class="font-sans body-text">ERP / CRM / HR / OA</text>
+  <text x="171" y="752" text-anchor="middle" class="font-sans body-text">Core business CRUD APIs</text>
+
+  <rect x="284" y="690" width="194" height="76" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="381" y="714" text-anchor="middle" class="font-sans card-subtitle">Data Lake / Warehouse</text>
+  <text x="381" y="734" text-anchor="middle" class="font-sans body-text">Real-time business queries</text>
+  <text x="381" y="752" text-anchor="middle" class="font-sans body-text">Metrics &amp; analytics APIs</text>
+
+  <rect x="494" y="690" width="194" height="76" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="591" y="714" text-anchor="middle" class="font-sans card-subtitle">Auth &amp; Permission Center</text>
+  <text x="591" y="734" text-anchor="middle" class="font-sans body-text">SSO / RBAC / Vault auth</text>
+  <text x="591" y="752" text-anchor="middle" class="font-sans body-text">Row-level security baseline</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- RIGHT BLOCK: Enterprise Model Brain Layer                             -->
+  <!-- ===================================================================== -->
+  <rect x="814" y="104" width="390" height="700" rx="14" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="2"/>
+  <rect x="830" y="118" width="12" height="24" rx="4" fill="#7C3AED"/>
+  <text x="852" y="136" class="font-sans section-title-purple">2. Enterprise Model Brain Layer (Cognition)</text>
+
+  <!-- 2.1 Unified Enterprise LLM Gateway -->
+  <rect x="834" y="156" width="350" height="174" rx="10" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="852" y="180" class="font-sans card-title" style="fill:#4C1D95;">1. Unified Enterprise LLM Gateway (AI Key)</text>
+  <rect x="852" y="192" width="314" height="24" rx="6" fill="#7C3AED"/>
+  <text x="1009" y="208" text-anchor="middle" class="font-sans badge-text">Facade Pattern · OpenAI API Compatible</text>
+
+  <text x="852" y="238" class="font-sans body-text">• <tspan font-weight="600" fill="#1E293B">RAG Switch:</tspan> corp-brain-rag vs. corp-base-llm</text>
+  <text x="852" y="258" class="font-sans body-text">• <tspan font-weight="600" fill="#1E293B">Identity Header:</tspan> X-User-Id for ACL filtering</text>
+  <text x="852" y="278" class="font-sans body-text">• <tspan font-weight="600" fill="#1E293B">Structured JSON:</tspan> Enforced JSON Mode output</text>
+  <text x="852" y="298" class="font-sans body-text">• <tspan font-weight="600" fill="#1E293B">Observability:</tspan> Retrieval citations &amp; scores</text>
+
+  <!-- 2.2 RAG Engine -->
+  <rect x="834" y="374" width="350" height="184" rx="10" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="852" y="398" class="font-sans card-title" style="fill:#4C1D95;">2. RAG Retrieval Engine (Dynamic Knowledge)</text>
+
+  <rect x="852" y="414" width="314" height="44" rx="6" fill="#FAF5FF" stroke="#C4B5FD" stroke-width="1"/>
+  <text x="1009" y="433" text-anchor="middle" class="font-sans card-subtitle" style="fill:#5B21B6;">ACL Filtering + Metadata Filter</text>
+  <text x="1009" y="450" text-anchor="middle" class="font-sans body-text">Vector + Keyword Hybrid Search</text>
+
+  <rect x="852" y="472" width="314" height="68" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="866" y="492" class="font-sans card-subtitle">Enterprise Knowledge Base (Fresh &amp; ACL-Scoped)</text>
+  <text x="866" y="512" class="font-sans body-text">• Approval rules, compliance policies, SOPs, pricing</text>
+  <text x="866" y="529" class="font-sans body-text">• Instant updates with zero cross-role data leakage</text>
+
+  <!-- 2.3 LLM Foundation -->
+  <rect x="834" y="602" width="350" height="182" rx="10" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="852" y="626" class="font-sans card-title" style="fill:#4C1D95;">3. LLM Foundation Models (Reasoning)</text>
+
+  <rect x="852" y="644" width="314" height="54" rx="6" fill="#FAF5FF" stroke="#C4B5FD" stroke-width="1"/>
+  <text x="1009" y="667" text-anchor="middle" class="font-sans card-subtitle" style="fill:#5B21B6;">Base LLMs (Private Open-Weight / Cloud)</text>
+  <text x="1009" y="685" text-anchor="middle" class="font-sans body-text">Intent, policy reasoning, extraction &amp; summary</text>
+
+  <rect x="852" y="710" width="314" height="56" rx="6" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>
+  <text x="866" y="730" class="font-sans card-subtitle" style="fill:#92400E;">Fine-Tuning Boundary (LoRA / SFT)</text>
+  <text x="866" y="749" class="font-sans body-text" style="fill:#78350F;">Domain jargon &amp; JSON format only—no volatile facts</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- ARROWS & CONNECTIONS                                                  -->
+  <!-- ===================================================================== -->
+
+  <!-- Vertical arrows inside Left Block -->
+  <line x1="220" y1="310" x2="220" y2="350" stroke="#2563EB" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <line x1="240" y1="354" x2="240" y2="314" stroke="#64748B" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrow-slate)"/>
+  <text x="92" y="336" class="font-sans arrow-label">Chat Intent &amp; Context</text>
+
+  <line x1="381" y1="558" x2="381" y2="598" stroke="#2563EB" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <text x="394" y="582" class="font-sans arrow-label">Invoke APIs with User JWT Passthrough</text>
+
+  <!-- SECURITY BYPASS ARROW: GUI Widget -> AI Middleware (Bypassing LLM) -->
+  <path d="M 536 294 L 536 350" stroke="#DC2626" stroke-width="2.5" stroke-dasharray="6,3" fill="none" marker-end="url(#arrow-red)"/>
+  <rect x="434" y="314" width="264" height="24" rx="12" fill="#FEE2E2" stroke="#EF4444" stroke-width="1"/>
+  <text x="566" y="330" text-anchor="middle" class="font-sans danger-label">Sensitive Data Bypass (Never Sent to LLM)</text>
+
+  <!-- Vertical arrows inside Right Block -->
+  <line x1="1009" y1="330" x2="1009" y2="370" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrow-purple)"/>
+  <text x="1020" y="355" class="font-sans arrow-label" style="fill:#5B21B6;">ACL-Filtered Search</text>
+
+  <line x1="1009" y1="558" x2="1009" y2="598" stroke="#7C3AED" stroke-width="2" marker-end="url(#arrow-purple)"/>
+  <text x="1020" y="582" class="font-sans arrow-label" style="fill:#5B21B6;">Context-Grounded Inference</text>
+
+  <!-- CROSS-BLOCK ARROWS: Business Middleware <-> Unified AI Key -->
+  <path d="M 706 430 L 760 430 L 760 225 L 830 225" stroke="#7C3AED" stroke-width="2.5" fill="none" marker-end="url(#arrow-purple)"/>
+  <rect x="706" y="294" width="108" height="44" rx="8" fill="#7C3AED"/>
+  <text x="760" y="313" text-anchor="middle" class="font-sans badge-text">Unified AI Key</text>
+  <text x="760" y="329" text-anchor="middle" class="font-sans badge-text">Query Brain</text>
+
+  <path d="M 834 255 L 778 255 L 778 465 L 710 465" stroke="#2563EB" stroke-width="2" stroke-dasharray="5,4" fill="none" marker-end="url(#arrow-blue)"/>
+  <rect x="712" y="370" width="112" height="40" rx="8" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.2"/>
+  <text x="768" y="387" text-anchor="middle" class="font-sans arrow-label" style="fill:#1E40AF;">Structured JSON</text>
+  <text x="768" y="403" text-anchor="middle" class="font-sans arrow-label" style="fill:#1E40AF;">+ Citations</text>
+
+</svg>

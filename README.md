@@ -280,7 +280,8 @@ flowchart TB
 
 | 分类 | 文档 | 说明 |
 | :--- | :--- | :--- |
-| **🤖 AI 智能中台** | **[BaoSys AI 智能中台（`baosys-ai`）介绍](docs/modules/ai/README.md)** | 语音交互、任意模型热插拔、零代码接口模板工作流、安全隔离机制与 3 分钟体验指南 |
+| **🤖 AI 智能中台** | **[BaoSys AI 智能中台（`baosys-ai`）介绍](docs/modules/ai/README.md)** | 语音交互、任意模型热插拔、多步 RESTful 工作流与对话小组件、安全隔离与 3 分钟体验指南 |
+| | **[企业级 AI 助手“双核解耦”架构规划](docs/aiplan/enterprise-ai-architecture.md)** | “业务执行层（手脚）× 企业模型大脑层（认知）”双核解耦蓝图、LUI+GUI 混合交互与演进路线 |
 | **🚀 部署与上手** | **[单机 CI/CD 一键部署](cicd/README.md)** | 一台 Linux 服务器搭建 Jenkins + 本机运行环境、推送/轮询配置与秒级回滚 |
 | | [启动与部署](docs/development.md) | 本地开发启动、签名密钥准备、Nginx 公网 HTTPS 与端到端回归测试 |
 | | [环境变量配置说明](docs/environment-variables.md) | 后端、系统目录、前端构建与测试的全部环境变量速查 |

@@ -234,6 +234,8 @@ flowchart TB
 
 | Category | Document | Description |
 | :--- | :--- | :--- |
+| **🤖 AI Hub & Plan** | **[Enterprise AI Assistant Dual-Core Architecture](docs/aiplan/enterprise-ai-architecture.en.md)** | "Business Execution Layer × Enterprise Model Brain Layer" blueprint, LUI + GUI widgets & phased rollout |
+| | [BaoSys AI Hub (`baosys-ai`) Guide](docs/modules/ai/README.md) | Voice interaction, pluggable LLMs, multi-step RESTful workflows, inline widgets & 3-minute quickstart (Chinese) |
 | **🚀 Setup & Ops** | **[Single-Server CI/CD Kit](cicd/README.md)** | One-server Jenkins + runtime installer, Webhook/polling triggers & fast rollback (Chinese) |
 | | [Setup and deployment](docs/development.en.md) | Local startup, signing keys, public Nginx TLS & reproducible E2E smoke tests |
 | | [Environment variables](docs/environment-variables.en.md) | Reference for backend, catalog, frontend build, and test variables |
