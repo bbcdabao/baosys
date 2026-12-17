@@ -12,6 +12,7 @@ export const useFullscreen = (onError: () => void) => {
     if (!leaving) writePreference(FULLSCREEN_STORAGE_KEY, String(fullscreen.value))
   }
   const toggleFullscreen = async () => {
+    leaving = false
     restorePending = false
     const next = !document.fullscreenElement
     // Keep intent even when the browser denies fullscreen; never fake actual state.
@@ -37,7 +38,7 @@ export const useFullscreen = (onError: () => void) => {
     restorePending = readPreference(FULLSCREEN_STORAGE_KEY) === 'true'
     if (!restorePending && document.fullscreenElement) void document.exitFullscreen().catch(onError)
   }
-  const pagehide = () => {
+  const markLeaving = () => {
     leaving = true
   }
   const pageshow = () => {
@@ -51,14 +52,16 @@ export const useFullscreen = (onError: () => void) => {
     document.addEventListener('fullscreenchange', update)
     document.addEventListener('click', restore)
     window.addEventListener('storage', storage)
-    window.addEventListener('pagehide', pagehide)
+    window.addEventListener('beforeunload', markLeaving)
+    window.addEventListener('pagehide', markLeaving)
     window.addEventListener('pageshow', pageshow)
   })
   onUnmounted(() => {
     document.removeEventListener('fullscreenchange', update)
     document.removeEventListener('click', restore)
     window.removeEventListener('storage', storage)
-    window.removeEventListener('pagehide', pagehide)
+    window.removeEventListener('beforeunload', markLeaving)
+    window.removeEventListener('pagehide', markLeaving)
     window.removeEventListener('pageshow', pageshow)
   })
   return { fullscreen, toggleFullscreen }

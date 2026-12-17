@@ -68,6 +68,8 @@ const commonMessages = {
 type Messages = Record<string, unknown> & {
   common?: Record<string, unknown>
 }
+let detachLocaleStorageSync: (() => void) | null = null
+
 export function createAppI18n(
   messages: Record<AppLocale, Messages>,
   legacyLocale?: () => AppLocale | undefined
@@ -77,7 +79,7 @@ export function createAppI18n(
     ? saved
     : (legacyLocale?.() ?? (navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'))
   document.documentElement.lang = locale
-  return createI18n({
+  const i18n = createI18n({
     legacy: false,
     locale,
     fallbackLocale: 'zh-CN',
@@ -92,6 +94,21 @@ export function createAppI18n(
       }
     }
   })
+
+  if (typeof window !== 'undefined') {
+    detachLocaleStorageSync?.()
+    const syncFromStorage = (event: StorageEvent) => {
+      if (event.key !== LOCALE_STORAGE_KEY && event.key !== null) return
+      const next = readPreference(LOCALE_STORAGE_KEY)
+      if (!isAppLocale(next) || i18n.global.locale.value === next) return
+      i18n.global.locale.value = next
+      document.documentElement.lang = next
+    }
+    window.addEventListener('storage', syncFromStorage)
+    detachLocaleStorageSync = () => window.removeEventListener('storage', syncFromStorage)
+  }
+
+  return i18n
 }
 /** Call in setup, using the application's installed i18n instance. */
 export function useLocale() {
