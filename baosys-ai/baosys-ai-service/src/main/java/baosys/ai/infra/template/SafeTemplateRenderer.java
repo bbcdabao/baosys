@@ -4,7 +4,7 @@ import baosys.ai.api.module.payloads.ErrorRecoveryRule;
 import baosys.ai.api.module.payloads.HttpMethodType;
 import baosys.ai.api.module.payloads.SlotValueType;
 import baosys.ai.api.module.payloads.TemplateSlotPayload;
-import baosys.ai.app.AiBusinessException;
+import baosys.ai.app.error.AiBusinessException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;

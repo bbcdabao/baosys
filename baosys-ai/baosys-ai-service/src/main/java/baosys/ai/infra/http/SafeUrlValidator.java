@@ -1,7 +1,7 @@
 package baosys.ai.infra.http;
 
 import baosys.ai.api.module.payloads.ModelProtocol;
-import baosys.ai.app.AiBusinessException;
+import baosys.ai.app.error.AiBusinessException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import org.springframework.http.HttpStatus;

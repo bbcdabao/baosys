@@ -1,4 +1,4 @@
-package baosys.ai.app;
+package baosys.ai.app.services;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

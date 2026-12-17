@@ -291,7 +291,7 @@ init_files() {
         "${INSTALL_DIR}"/cache/{m2,npm} \
         "${INSTALL_DIR}"/deploy/nginx/{conf.d,subsystems} \
         "${INSTALL_DIR}"/data/{keys,postgres} \
-        "${INSTALL_DIR}"/logs/{baosys-manager,baosys-manager-web,nginx}
+        "${INSTALL_DIR}"/logs/{baosys-manager,baosys-manager-web,baosys-ai,baosys-ai-web,nginx}
 
     local dir
     for dir in jenkins deploy/nginx pipeline scripts; do
@@ -364,6 +364,7 @@ load_and_validate_env() {
     JENKINS_PORT="${JENKINS_PORT:-20000}"
     APP_HTTP_PORT="${APP_HTTP_PORT:-8080}"
     BUNDLED_POSTGRES="${BUNDLED_POSTGRES:-true}"
+    ENABLE_AI="${ENABLE_AI:-false}"
     USE_CN_MIRRORS="${USE_CN_MIRRORS:-true}"
     SUBNET_CIDR="${SUBNET_CIDR:-10.228.0.0/24}"
     NGINX_STATIC_IP="${NGINX_STATIC_IP:-10.228.0.10}"
@@ -372,6 +373,19 @@ load_and_validate_env() {
     ensure_secret "${env_file}" "JENKINS_ADMIN_PASSWORD" 20
     ensure_secret "${env_file}" "DB_PASSWORD" 24
     ensure_secret "${env_file}" "DEFAULT_ADMIN_PASSWORD" 16 "Bao" "!"
+
+    if [[ "${ENABLE_AI}" == "true" ]]; then
+        if [[ -z "${AI_CRYPTO_MASTER_KEY:-}" ]]; then
+            AI_CRYPTO_MASTER_KEY="$(openssl rand -base64 32 2>/dev/null || head -c 32 /dev/urandom | base64 | tr -d '\n')"
+            set_env_value "${env_file}" "AI_CRYPTO_MASTER_KEY" "${AI_CRYPTO_MASTER_KEY}"
+            log "已自动生成 AI 模型密钥加密主密钥 AI_CRYPTO_MASTER_KEY"
+        fi
+        ${SUDO} cp -f \
+            "${INSTALL_DIR}/deploy/nginx/subsystems/20-baosys-ai.conf.disabled" \
+            "${INSTALL_DIR}/deploy/nginx/subsystems/20-baosys-ai.conf"
+    else
+        ${SUDO} rm -f "${INSTALL_DIR}/deploy/nginx/subsystems/20-baosys-ai.conf"
+    fi
 
     if [[ "${BUNDLED_POSTGRES}" == "true" ]]; then
         if [[ -z "${DB_HOST:-}" || "${DB_HOST}" == "127.0.0.1" || "${DB_HOST}" == "localhost" ]]; then

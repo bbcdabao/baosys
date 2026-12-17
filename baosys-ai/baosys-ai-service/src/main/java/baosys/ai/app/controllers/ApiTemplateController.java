@@ -1,5 +1,6 @@
-package baosys.ai.app;
+package baosys.ai.app.controllers;
 
+import baosys.ai.app.services.ApiTemplateAppService;
 import baosys.ai.api.module.contract.ApiTemplateApi;
 import baosys.ai.api.module.payloads.CreateApiTemplateRequest;
 import baosys.ai.api.module.payloads.DryRunTemplateRequest;

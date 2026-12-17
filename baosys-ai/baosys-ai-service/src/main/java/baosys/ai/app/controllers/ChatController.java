@@ -1,5 +1,7 @@
-package baosys.ai.app;
+package baosys.ai.app.controllers;
 
+import baosys.ai.app.error.AiBusinessException;
+import baosys.ai.app.services.ChatWorkflowAppService;
 import baosys.ai.api.module.contract.ChatApi;
 import baosys.ai.api.module.payloads.ChatTurnRequest;
 import baosys.ai.api.module.payloads.SubmitSecureSlotRequest;
@@ -7,6 +9,7 @@ import baosys.ai.api.module.responses.ChatTurnResponse;
 import baosys.ai.api.module.responses.ConversationDetailResponse;
 import baosys.ai.api.module.responses.ConversationSummaryResponse;
 import baosys.common.api.ApiResponse;
+import baosys.common.concurrent.MdcTaskDecorator;
 import baosys.common.web.TraceIds;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -32,6 +35,7 @@ public class ChatController implements ChatApi {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChatController.class);
     private static final long SSE_TIMEOUT_MS = 120_000L;
+    private static final MdcTaskDecorator MDC_DECORATOR = new MdcTaskDecorator();
 
     private final ChatWorkflowAppService workflowService;
 
@@ -123,7 +127,7 @@ public class ChatController implements ChatApi {
         String traceId = TraceIds.current();
 
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
-        Thread.ofVirtual().name("ai-chat-sse").start(() -> {
+        Thread.ofVirtual().name("ai-chat-sse").start(MDC_DECORATOR.decorate(() -> {
             try {
                 emitter.send(SseEmitter.event().name("status").data(Map.of("stage", "thinking")));
                 ChatTurnResponse response = workflowService.handleTurn(
@@ -146,7 +150,7 @@ public class ChatController implements ChatApi {
                 LOG.warn("SSE chat stream failed, traceId={}", traceId, ex);
                 sendErrorAndComplete(emitter, "AI_500_001", "对话处理失败，请重试", traceId);
             }
-        });
+        }));
         return emitter;
     }
 

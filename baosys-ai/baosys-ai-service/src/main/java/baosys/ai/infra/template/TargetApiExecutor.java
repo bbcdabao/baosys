@@ -10,6 +10,8 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -26,23 +28,37 @@ import tools.jackson.databind.ObjectMapper;
  * 并自动记录脱敏审计日志。
  */
 @Component
-public class TargetApiExecutor {
+public class TargetApiExecutor implements DisposableBean {
 
     private static final int MAX_RAW_PREVIEW_LEN = 2000;
     private static final int MAX_ERROR_LEN = 500;
+    private static final int MAX_CACHED_CLIENTS = 32;
+    private static final Duration SHARED_CONNECT_TIMEOUT = Duration.ofSeconds(10);
 
     private final InvocationAuditRepository auditRepository;
     private final ObjectMapper objectMapper;
+    private final HttpClient sharedHttpClient;
+    private final Map<Integer, RestClient> clientCache = new ConcurrentHashMap<>();
 
     public TargetApiExecutor(InvocationAuditRepository auditRepository, ObjectMapper objectMapper) {
         this.auditRepository = auditRepository;
         this.objectMapper = objectMapper;
+        this.sharedHttpClient = HttpClient.newBuilder()
+            .connectTimeout(SHARED_CONNECT_TIMEOUT)
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+    }
+
+    @Override
+    public void destroy() {
+        clientCache.clear();
+        sharedHttpClient.close();
     }
 
     public TargetExecutionResult execute(ExecutionCommand command) {
         long startedAt = System.nanoTime();
         String traceId = TraceIds.current();
-        RestClient client = buildClient(command.timeoutMs());
+        RestClient client = resolveClient(command.timeoutMs());
 
         Integer httpStatus = null;
         boolean success = false;
@@ -176,14 +192,23 @@ public class TargetApiExecutor {
         }
     }
 
-    private static RestClient buildClient(int timeoutMs) {
+    RestClient resolveClient(int timeoutMs) {
         int safeTimeout = Math.max(1000, Math.min(timeoutMs, 120_000));
-        HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofMillis(Math.min(safeTimeout, 10_000)))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
-        factory.setReadTimeout(Duration.ofMillis(safeTimeout));
+        RestClient cached = clientCache.get(safeTimeout);
+        if (cached != null) {
+            return cached;
+        }
+        RestClient created = createClient(safeTimeout);
+        if (clientCache.size() < MAX_CACHED_CLIENTS) {
+            RestClient existing = clientCache.putIfAbsent(safeTimeout, created);
+            return existing != null ? existing : created;
+        }
+        return created;
+    }
+
+    private RestClient createClient(int safeTimeoutMs) {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(sharedHttpClient);
+        factory.setReadTimeout(Duration.ofMillis(safeTimeoutMs));
         return RestClient.builder().requestFactory(factory).build();
     }
 

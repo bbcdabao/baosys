@@ -76,6 +76,9 @@ class TargetApiExecutorTest {
 
     @AfterEach
     void tearDown() {
+        if (executor != null) {
+            executor.destroy();
+        }
         if (server != null) {
             server.stop(0);
         }
@@ -146,5 +149,13 @@ class TargetApiExecutorTest {
         assertThat(denied.httpStatus()).isEqualTo(403);
         assertThat(denied.errorMessage()).contains("权限不足");
         assertThat(recordedAudits).hasSize(2);
+    }
+
+    @Test
+    void reusesCachedRestClientForSameClampedTimeout() {
+        assertThat(executor.resolveClient(5000)).isSameAs(executor.resolveClient(5000));
+        assertThat(executor.resolveClient(100)).isSameAs(executor.resolveClient(1000));
+        assertThat(executor.resolveClient(999_999)).isSameAs(executor.resolveClient(120_000));
+        assertThat(executor.resolveClient(5000)).isNotSameAs(executor.resolveClient(8000));
     }
 }

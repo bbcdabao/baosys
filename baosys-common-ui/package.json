@@ -13,6 +13,8 @@
     "./main.css": "./src/styles/main.css",
     "./i18n": "./src/i18n/index.ts",
     "./components": "./src/components/index.ts",
+    "./composables": "./src/composables.ts",
+    "./navigation": "./src/navigation.ts",
     "./ai": "./src/ai/index.ts"
   },
   "files": [

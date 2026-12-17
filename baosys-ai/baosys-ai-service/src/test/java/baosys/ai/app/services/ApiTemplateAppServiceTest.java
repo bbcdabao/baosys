@@ -1,5 +1,6 @@
-package baosys.ai.app;
+package baosys.ai.app.services;
 
+import baosys.ai.app.error.AiBusinessException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 

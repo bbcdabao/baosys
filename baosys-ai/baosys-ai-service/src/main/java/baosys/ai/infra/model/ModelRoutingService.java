@@ -1,7 +1,7 @@
 package baosys.ai.infra.model;
 
 import baosys.ai.api.module.payloads.ModelType;
-import baosys.ai.app.AiBusinessException;
+import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.infra.crypto.AesGcmCryptoService;
 import baosys.ai.infra.persistence.ModelProviderEntity;
 import baosys.ai.infra.persistence.ModelProviderRepository;

@@ -230,7 +230,7 @@
 
 <script setup lang="ts">
 import { AxiosError } from 'axios'
-import { computed, nextTick, onUnmounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import {
   Button as AButton,
   Checkbox as ACheckbox,
@@ -249,9 +249,10 @@ import '@arco-design/web-vue/es/input/style/css.js'
 import '@arco-design/web-vue/es/message/style/css.js'
 import '@arco-design/web-vue/es/space/style/css.js'
 import '@arco-design/web-vue/es/tag/style/css.js'
-import { refreshLogin } from '../authCoordinator'
-import { useLocale } from '../i18n'
-import { createRequests, RequestError, type CsrfMode } from '../request'
+import { refreshLogin } from '@baosys/common-ui/authCoordinator'
+import { useLocale } from '@baosys/common-ui/i18n'
+import { createRequests, RequestError, type CsrfMode } from '@baosys/common-ui/request'
+import { createVoicePlayer, createVoiceRecorder, type VoiceTtsPayload } from './voice'
 
 interface AssistantSlotState {
   slotKey: string
@@ -288,13 +289,6 @@ interface AssistantTurnResponse {
 interface AssistantVoiceCaps {
   asrMode: 'SERVER' | 'BROWSER'
   ttsMode: 'SERVER' | 'BROWSER'
-}
-
-interface AssistantTtsResponse {
-  useBrowserFallback: boolean
-  spokenText: string
-  audioBase64: string | null
-  mimeType: string | null
 }
 
 interface AssistantMessage {
@@ -394,20 +388,30 @@ const secureValue = ref('')
 const listRef = ref<HTMLElement | null>(null)
 const voiceCaps = ref<AssistantVoiceCaps>({ asrMode: 'BROWSER', ttsMode: 'BROWSER' })
 
-const recording = ref(false)
-const transcribing = ref(false)
-const recordSec = ref(0)
-const speaking = ref(false)
-
 let seq = 1
-let mediaStream: MediaStream | null = null
-let mediaRecorder: MediaRecorder | null = null
-let chunks: Blob[] = []
-let timer: number | null = null
-let audioEl: HTMLAudioElement | null = null
-let audioUrl: string | null = null
-let speakEpoch = 0
 let capsLoaded = false
+
+const voicePlayer = createVoicePlayer((text) =>
+  aiRequests.post<VoiceTtsPayload, { text: string }>(
+    `${props.aiApiPrefix}/voice/tts`,
+    { text },
+    { timeout: 35_000 }
+  )
+)
+const voiceRecorder = createVoiceRecorder(async (wav) => {
+  const fd = new FormData()
+  fd.append('file', wav, 'voice.wav')
+  fd.append('format', 'wav')
+  const res = await aiRequests.post<{ text: string }, FormData>(
+    `${props.aiApiPrefix}/voice/asr`,
+    fd,
+    { timeout: 45_000, headers: { 'Content-Type': undefined } }
+  )
+  return res.text
+})
+
+const { recording, transcribing, durationSec: recordSec } = voiceRecorder
+const { speaking } = voicePlayer
 
 const scrollBottom = async (): Promise<void> => {
   await nextTick()
@@ -415,73 +419,14 @@ const scrollBottom = async (): Promise<void> => {
 }
 
 const stopSpeaking = (): void => {
-  speakEpoch++
-  if (audioEl) {
-    audioEl.pause()
-    audioEl.src = ''
-    audioEl = null
-  }
-  if (audioUrl) {
-    URL.revokeObjectURL(audioUrl)
-    audioUrl = null
-  }
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel()
-  speaking.value = false
+  voicePlayer.stop()
 }
 
-const speakWithBrowser = (text: string, epoch: number): Promise<void> =>
-  new Promise((resolve) => {
-    if (epoch !== speakEpoch || !('speechSynthesis' in window)) {
-      resolve()
-      return
-    }
-    const u = new SpeechSynthesisUtterance(text)
-    u.lang = locale.value === 'en-US' ? 'en-US' : 'zh-CN'
-    u.onend = () => resolve()
-    u.onerror = () => resolve()
-    window.speechSynthesis.speak(u)
-  })
-
 const speakText = async (text: string): Promise<void> => {
-  stopSpeaking()
-  const cleaned = text.replace(/```[\s\S]*?```/g, '').trim()
-  if (!cleaned) return
-  const epoch = speakEpoch
-  speaking.value = true
-  try {
-    if (voiceCaps.value.ttsMode === 'BROWSER') {
-      await speakWithBrowser(cleaned, epoch)
-      return
-    }
-    const res = await aiRequests.post<AssistantTtsResponse, { text: string }>(
-      `${props.aiApiPrefix}/voice/tts`,
-      { text: cleaned },
-      { timeout: 35_000 }
-    )
-    if (epoch !== speakEpoch) return
-    if (res.useBrowserFallback || !res.audioBase64) {
-      await speakWithBrowser(res.spokenText || cleaned, epoch)
-      return
-    }
-    const bin = window.atob(res.audioBase64)
-    const bytes = new Uint8Array(bin.length)
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-    audioUrl = URL.createObjectURL(new Blob([bytes], { type: res.mimeType || 'audio/wav' }))
-    await new Promise<void>((resolve) => {
-      if (epoch !== speakEpoch || !audioUrl) {
-        resolve()
-        return
-      }
-      audioEl = new Audio(audioUrl)
-      audioEl.onended = () => resolve()
-      audioEl.onerror = () => resolve()
-      void audioEl.play().catch(() => resolve())
-    })
-  } catch {
-    if (epoch === speakEpoch) await speakWithBrowser(cleaned, epoch)
-  } finally {
-    if (epoch === speakEpoch) speaking.value = false
-  }
+  await voicePlayer.speak(text, {
+    mode: voiceCaps.value.ttsMode,
+    lang: locale.value === 'en-US' ? 'en-US' : 'zh-CN'
+  })
 }
 
 const openDrawer = async (): Promise<void> => {
@@ -623,143 +568,31 @@ const handleCancelWorkflow = async (): Promise<void> => {
   }
 }
 
-const encodeWav16k = async (blob: Blob): Promise<Blob> => {
-  const ctx = new AudioContext()
-  try {
-    const decoded = await ctx.decodeAudioData((await blob.arrayBuffer()).slice(0))
-    const ch = decoded.getChannelData(0)
-    const rate = 16000
-    const len = Math.max(1, Math.round((ch.length * rate) / decoded.sampleRate))
-    const buf = new ArrayBuffer(44 + len * 2)
-    const v = new DataView(buf)
-    const ascii = (o: number, s: string) => {
-      for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i))
-    }
-    ascii(0, 'RIFF')
-    v.setUint32(4, 36 + len * 2, true)
-    ascii(8, 'WAVE')
-    ascii(12, 'fmt ')
-    v.setUint32(16, 16, true)
-    v.setUint16(20, 1, true)
-    v.setUint16(22, 1, true)
-    v.setUint32(24, rate, true)
-    v.setUint32(28, rate * 2, true)
-    v.setUint16(32, 2, true)
-    v.setUint16(34, 16, true)
-    ascii(36, 'data')
-    v.setUint32(40, len * 2, true)
-    const ratio = ch.length / len
-    for (let i = 0; i < len; i++) {
-      const sample = Math.max(-1, Math.min(1, ch[Math.min(ch.length - 1, Math.floor(i * ratio))]))
-      v.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
-    }
-    return new Blob([buf], { type: 'audio/wav' })
-  } finally {
-    await ctx.close()
-  }
-}
-
-const cleanupRecorder = (): void => {
-  if (timer !== null) {
-    window.clearInterval(timer)
-    timer = null
-  }
-  if (mediaStream) {
-    mediaStream.getTracks().forEach((track) => track.stop())
-    mediaStream = null
-  }
-  mediaRecorder = null
-  chunks = []
-}
-
 const toggleVoice = async (): Promise<void> => {
   if (recording.value) {
-    const rec = mediaRecorder
-    if (!rec) {
-      recording.value = false
-      cleanupRecorder()
-      return
-    }
-    const raw = await new Promise<Blob>((resolve) => {
-      rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType || 'audio/webm' }))
-      rec.stop()
-    })
-    recording.value = false
-    cleanupRecorder()
-    if (raw.size === 0) return
-    transcribing.value = true
     try {
-      const wav = await encodeWav16k(raw)
-      const fd = new FormData()
-      fd.append('file', wav, 'voice.wav')
-      fd.append('format', 'wav')
-      const res = await aiRequests.post<{ text: string }, FormData>(
-        `${props.aiApiPrefix}/voice/asr`,
-        fd,
-        { timeout: 45_000, headers: { 'Content-Type': undefined } }
-      )
-      if (!res.text.trim()) {
+      const text = await voiceRecorder.stopRecording()
+      if (!text.trim()) {
         Message.info(labels.value.emptyVoice)
         return
       }
-      await sendMessage(res.text, 'VOICE')
+      await sendMessage(text, 'VOICE')
     } catch (err) {
       reportError(err)
-    } finally {
-      transcribing.value = false
     }
     return
   }
 
   stopSpeaking()
-  if (voiceCaps.value.asrMode === 'BROWSER') {
-    const w = window as unknown as Record<string, unknown>
-    const Ctor = (w.SpeechRecognition ?? w.webkitSpeechRecognition) as
-      | (new () => {
-          lang: string
-          onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
-          onerror: ((e: { error: string }) => void) | null
-          start: () => void
-        })
-      | undefined
-    if (!Ctor) {
-      Message.warning('请配置云端 ASR 模型或使用支持语音识别的浏览器')
-      return
-    }
-    const rec = new Ctor()
-    rec.lang = locale.value === 'en-US' ? 'en-US' : 'zh-CN'
-    rec.onresult = (e) => {
-      const text = e.results[0]?.[0]?.transcript ?? ''
-      if (text.trim()) void sendMessage(text, 'VOICE')
-    }
-    rec.onerror = (e) => Message.error(`Speech recognition error: ${e.error}`)
-    rec.start()
-    return
-  }
-
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    chunks = []
-    mediaRecorder = new MediaRecorder(mediaStream)
-    mediaRecorder.ondataavailable = (e) => {
-      if (e.data.size > 0) chunks.push(e.data)
-    }
-    mediaRecorder.start()
-    recording.value = true
-    recordSec.value = 0
-    timer = window.setInterval(() => {
-      recordSec.value++
-    }, 1000)
+    await voiceRecorder.startRecording(
+      voiceCaps.value.asrMode,
+      locale.value === 'en-US' ? 'en-US' : 'zh-CN'
+    )
   } catch (err) {
     reportError(err)
-    cleanupRecorder()
   }
 }
-
-onUnmounted(() => {
-  stopSpeaking()
-  cleanupRecorder()
-})
 </script>
 
 <style scoped>

@@ -1,7 +1,7 @@
 package baosys.ai.infra.voice;
 
 import baosys.ai.api.module.payloads.ModelProtocol;
-import baosys.ai.app.AiBusinessException;
+import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.infra.model.ResolvedModel;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpHeaders;

@@ -1,5 +1,6 @@
-package baosys.ai.app;
+package baosys.ai.app.services;
 
+import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.api.module.responses.InvocationAuditResponse;
 import baosys.ai.infra.persistence.InvocationAuditEntity;
 import baosys.ai.infra.persistence.InvocationAuditRepository;

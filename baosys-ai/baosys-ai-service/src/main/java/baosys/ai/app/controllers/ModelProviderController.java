@@ -1,5 +1,6 @@
-package baosys.ai.app;
+package baosys.ai.app.controllers;
 
+import baosys.ai.app.services.ModelProviderAppService;
 import baosys.ai.api.module.contract.ModelProviderApi;
 import baosys.ai.api.module.payloads.CreateModelProviderRequest;
 import baosys.ai.api.module.payloads.ModelType;

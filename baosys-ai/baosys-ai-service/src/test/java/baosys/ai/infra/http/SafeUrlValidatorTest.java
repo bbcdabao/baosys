@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import baosys.ai.api.module.payloads.ModelProtocol;
-import baosys.ai.app.AiBusinessException;
+import baosys.ai.app.error.AiBusinessException;
 import org.junit.jupiter.api.Test;
 
 class SafeUrlValidatorTest {

@@ -15,31 +15,12 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * Manager 专有业务错误；通用 HTTP 错误由公共基类处理。
+ * Manager 专有业务错误；通用 HTTP 与 {@link baosys.common.web.BusinessException} 由公共基类处理。
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends AbstractServletApiExceptionHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
-
-    @ExceptionHandler(BusinessException.class)
-    public ResponseEntity<ApiResponse<Void>> handleBusiness(
-        BusinessException exception,
-        HttpServletRequest request,
-        HttpServletResponse response
-    ) {
-        if (response.isCommitted()) {
-            LOG.debug("Business error after response was committed, code={}", exception.getCode(), exception);
-            return null;
-        }
-        return ResponseEntity.status(exception.getStatus()).body(
-            ApiResponse.failure(
-                exception.getCode(),
-                exception.getMessage(),
-                ServletTraceFilter.traceId(request)
-            )
-        );
-    }
 
     @ExceptionHandler(DuplicateKeyException.class)
     public ResponseEntity<ApiResponse<Void>> handleDuplicate(

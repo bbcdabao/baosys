@@ -65,11 +65,63 @@ services:
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES}"
       CSRF_ENABLED: "${CSRF_ENABLED:-false}"
       MANAGER_SERVICE_URL: "http://baosys-manager:9090"
+      AI_SERVICE_URL: "http://baosys-ai:9092"
       JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
       JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
       LOGGING_FILE_PATH: "/logs"
     volumes:
       - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-manager-web:/logs
+    networks:
+      - baosys-net
+
+  # 可选子系统：AI 智能中台（仅当 ENABLE_AI=true 时通过 --profile ai 拉起）
+  baosys-ai:
+    image: ${IMAGE_PREFIX:-baosys-cicd}-ai:${APP_VERSION:-latest}
+    profiles:
+      - ai
+    restart: unless-stopped
+    depends_on:
+      - baosys-manager
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: "-Xms512m -Xmx1024m"
+      AI_PORT: "9092"
+      AI_CONTEXT_PATH: "/baosys-ai"
+      AI_FORWARD_HEADERS_STRATEGY: "framework"
+      DB_URL: "jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}"
+      DB_USERNAME: "${DB_USERNAME}"
+      DB_PASSWORD: "${DB_PASSWORD}"
+      AI_DB_SCHEMA: "${AI_DB_SCHEMA:-ai}"
+      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
+      JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
+      AI_CRYPTO_MASTER_KEY: "${AI_CRYPTO_MASTER_KEY:-}"
+      LOGGING_FILE_PATH: "/logs"
+    volumes:
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-ai:/logs
+    networks:
+      - baosys-net
+
+  baosys-ai-web:
+    image: ${IMAGE_PREFIX:-baosys-cicd}-ai-web:${APP_VERSION:-latest}
+    profiles:
+      - ai
+    restart: unless-stopped
+    depends_on:
+      - baosys-manager
+      - baosys-ai
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: "-Xms256m -Xmx512m"
+      AI_GATEWAY_PORT: "8082"
+      GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES}"
+      CSRF_ENABLED: "${CSRF_ENABLED:-false}"
+      MANAGER_SERVICE_URL: "http://baosys-manager:9090"
+      AI_SERVICE_URL: "http://baosys-ai:9092"
+      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
+      JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
+      LOGGING_FILE_PATH: "/logs"
+    volumes:
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-ai-web:/logs
     networks:
       - baosys-net
 

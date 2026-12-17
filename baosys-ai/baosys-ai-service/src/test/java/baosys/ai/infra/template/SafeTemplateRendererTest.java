@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import baosys.ai.api.module.payloads.HttpMethodType;
 import baosys.ai.api.module.payloads.SlotValueType;
 import baosys.ai.api.module.payloads.TemplateSlotPayload;
-import baosys.ai.app.AiBusinessException;
+import baosys.ai.app.error.AiBusinessException;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;

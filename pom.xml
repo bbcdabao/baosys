@@ -45,6 +45,7 @@
     <node.version>v22.4.0</node.version>
     <npm.version>10.8.1</npm.version>
     <skip.frontend>false</skip.frontend>
+    <baosys.ui.copy.skip>true</baosys.ui.copy.skip>
     <java.version>25</java.version>
     <maven-antrun-plugin.version>3.1.0</maven-antrun-plugin.version>
     <mybatis-plus.version>3.5.18</mybatis-plus.version>
@@ -179,6 +180,30 @@
             </goals>
             <configuration>
               <arguments>run build</arguments>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <!-- Web gateways opt in via <baosys.ui.copy.skip>false</baosys.ui.copy.skip> to bundle SPA dist into static/. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-resources-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>copy-ui-into-jar</id>
+            <phase>prepare-package</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <skip>${baosys.ui.copy.skip}</skip>
+              <outputDirectory>${project.build.outputDirectory}/static</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${ui.path}/dist</directory>
+                  <filtering>false</filtering>
+                </resource>
+              </resources>
             </configuration>
           </execution>
         </executions>

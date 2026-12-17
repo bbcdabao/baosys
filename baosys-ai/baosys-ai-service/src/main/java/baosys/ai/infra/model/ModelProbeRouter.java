@@ -1,7 +1,7 @@
 package baosys.ai.infra.model;
 
 import baosys.ai.api.module.responses.ModelTestResponse;
-import baosys.ai.app.AiBusinessException;
+import baosys.ai.app.error.AiBusinessException;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;

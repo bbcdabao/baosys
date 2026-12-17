@@ -1,5 +1,6 @@
-package baosys.ai.app;
+package baosys.ai.app.services;
 
+import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.api.module.payloads.CollectionStrategy;
 import baosys.ai.api.module.payloads.CreateApiTemplateRequest;
 import baosys.ai.api.module.payloads.DryRunTemplateRequest;

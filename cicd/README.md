@@ -169,7 +169,19 @@ ls -lh /opt/baosys-cicd/logs/
 
 ---
 
-## 5. 接入新业务子系统（例如 `baosys-notes`）
+## 5. 启用内置 AI 中台 & 接入新业务子系统
+
+### 5.1 一键启用 AI 智能中台（`baosys-ai`）
+
+为节省单机内存，默认 `ENABLE_AI=false`（仅部署 Manager 核心底座）。如需同步部署 `baosys-ai` 与 `baosys-ai-web`，只需在 `cicd.env` 中开启：
+
+```env
+ENABLE_AI=true
+```
+
+重新执行 `install-cicd.sh` 后，脚本会自动生成缺失的 `AI_CRYPTO_MASTER_KEY` 并启用 Nginx 路由 `20-baosys-ai.conf`，下次触发 `baosys-deploy` 流水线即可完成 AI 中台构建、探活与统一入口接入（`http://<SERVER_HOST>:8080/baosys-ai/`）。
+
+### 5.2 接入自定义业务子系统（例如 `baosys-notes`）
 
 按 [新子系统接入规范](../docs/subsystem-integration-guide.md) 完成子系统开发后，接入本单机流水线只需 3 步：
 

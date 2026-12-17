@@ -32,12 +32,10 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 | UI 路径前缀 | `/baosys-notes/` | 必须以 `/` 开头和结尾，且不得与任意已有子系统路径重叠 |
 | API 网关前缀 | `/api/baosys-notes` | 与 UI 前缀对应；网关按 `StripPrefix=1` 去掉 `/api` 后转发 |
 | Service Context Path | `/baosys-notes` | 必须与网关 `StripPrefix=1` 后的路径一致 |
-| 网关 CSRF 端点 | `/api/baosys-notes/csrf` | 必须属于本系统 API 前缀，网关本地处理并自动放行 |
-| 网关 CSRF Cookie 名 | `BAOSYS-NOTES-XSRF-TOKEN` | 必须全平台唯一，严禁与 `BAOSYS-MGR-XSRF-TOKEN` 或其他网关重名 |
 | PostgreSQL Schema | `notes` | 独立 schema，严禁复用 `manager` schema |
 | Flyway 历史表 | `flyway_schema_history_notes` | 独立历史表名，防止多服务共库冲突 |
 | 权限编码清单 | `DEMO:note:list`、`DEMO:note:create` | 必须以 `<SYS_CODE>:` 开头，冒号分段非空且匹配 `[A-Za-z0-9._-]+`（支持多段，禁逗号/空白） |
-| 本地默认端口 | Service `9091` / Web `8081` / Vite `5174` | 避免与 Manager（`9090` / `8080` / `5173`）及其他子系统冲突 |
+| 本地默认端口 | Service `9091` / Web `8081` / Vite `5174` | 避免与 Manager（`9090` / `8080` / `5173`）、AI（`9092` / `8082` / `5175`）及其他子系统冲突 |
 
 ---
 
@@ -47,12 +45,17 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 
 ### 3.1 新增子系统三目录布局（与 `baosys-manager` 同构）
 
-每个独立业务子系统在仓库根目录与 `baosys-manager`、`baosys-manager-web`、`baosys-manager-ui` 平级组织（可直接复制 `examples/notes/` 下的对应 3 个目录改名起步）：
+每个独立业务子系统在仓库根目录与 `baosys-manager`、`baosys-manager-web`、`baosys-manager-ui` 平级组织。推荐使用内置脚手架从 `examples/notes/` 一键生成三目录骨架与 `Dockerfile`（自动替换模块名、包名、端口、Schema 与相对路径，并打印待登记清单）：
+
+```bash
+node scripts/init-subsystem.cjs --code CRM --slug crm --name-zh 客户管理 --name-en CRM --service-port 9093 --web-port 8083 --ui-port 5176
+# 仅预览将生成的文件清单（不落盘）：追加 --dry-run
+```
 
 | 目录 / 模块 | 打包类型 | 职责 |
 | --- | --- | --- |
 | `baosys-<slug>/`（聚合 `baosys-<slug>-api` + `baosys-<slug>-service`） | pom / jar / Spring Boot jar | 后端聚合目录：`api` 放 HTTP 契约与 DTO，`service` 承载 MVC 资源服务、业务编排、事务与 Flyway |
-| `baosys-<slug>-web/`（可选） | Spring Boot jar | WebFlux 业务网关、入口权限校验、独立 CSRF、静态托管前端 `dist`；若生产由 Nginx 直接托管前端静态产物并由外部网关代理 API，可省略 |
+| `baosys-<slug>-web/`（可选） | Spring Boot jar | WebFlux 业务网关、入口权限校验、共享 CSRF 校验、静态托管前端 `dist`；若生产由 Nginx 直接托管前端静态产物并由外部网关代理 API，可省略 |
 | `baosys-<slug>-ui/` | npm SPA（不入 Maven Reactor） | Vue 3 + TypeScript 前端，复用 `@baosys/common-ui` |
 
 ### 3.2 修改平台基座文件（仅 4～5 处）
@@ -80,6 +83,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
      - `module/contract`：HTTP 接口契约（`@RequestMapping`、`@GetMapping` 等）
    - 统一返回 `ApiResponse<T>` 和 `PageResponse<T>`（分页从 0 开始，每页上限 200）。
    - 不混用 `dto` 包，不暴露数据库实体。
+   - **非纯 JSON 端点例外**：依赖 Servlet/Spring MVC 类型的端点（如 `SseEmitter` 流式推送、`MultipartFile` 文件上传）可直接声明在 `baosys-<slug>-service` 的 Controller 上，不强制放进 `-api` 模块，以保持 `-api` 不依赖 `spring-webmvc`。
 
 ---
 
@@ -105,11 +109,13 @@ BaoSys 支持两类接入形态，接入前先明确归属：
      **严禁**将 `jwt.getSubject()`（登录记录 ID）当作账户 ID，**严禁**信任前端参数传入的账户/用户 ID。
 3. **异常处理与日志**：
    - 日志由公共基线自动引入 `classpath:baosys/logging/logback-spring.xml`，**无需**在各服务重复创建 `logback-spring.xml`；若需自定义 logger，可优先使用 `logging.level.*`，或自行提供 `logback-spring.xml`（`<include resource="baosys/logging/logback-common.xml"/>`）并在 `---` 覆盖段覆写 `logging.config`。
-   - 通用错误（参数校验、401、403、500）由 `baosys-common-resource` 的 `AbstractServletApiExceptionHandler` 自动处理；业务专有错误（如重名冲突 `409`）通过独立 `@RestControllerAdvice` 返回稳定业务码（如 `<PREFIX>_409_001`）与 `TraceIds.current()`，不得暴露堆栈。
-4. **数据库与 Flyway**：
-   - 使用独立 PostgreSQL schema 与独立 Flyway 历史表（`V1__init_<slug>.sql`），时间列统一使用 `TIMESTAMPTZ`（UTC）。
-   - **严禁**查询、关联或外键引用 `manager` schema 下的任何表（如 `user_info`、`user_login`）。
-5. **`application.yml` 必需配置模板**（导入 `classpath:baosys/resource.yml` 会自动嵌套加载运维基线、日志基线、JWT 验签基线与 `/actuator/health/**`、`/actuator/info` 探针放行；如需追加 `permit-all-paths`，请在文件末尾 `---` 覆盖段中显式写全列表）：
+   - 通用错误（参数校验、401、403、500）与公共 `baosys.common.web.BusinessException`（及其子类）均由 `baosys-common-resource` 自动装配的 `AbstractServletApiExceptionHandler` 统一处理；新建子系统直接抛出 `BusinessException`（或继承子类）即可返回稳定业务码（如 `<PREFIX>_409_001`）与 `TraceIds.current()`，**无需重复编写 `@RestControllerAdvice`**（仅在需要处理 `DuplicateKeyException` 等专属异常时再继承扩展）。
+4. **包结构、持久层与容器化约定**：
+   - **包结构**：模块规模较小时（如 `examples/notes`）可在 `app/` 下平铺 Controller、Service 与异常处理；业务类增多后（建议超过 6～8 个类），优先参考 `baosys-manager` 按 `app/controllers`、`app/services`、`app/error` 分包保持清晰。
+   - **持久层选型**：底座不强绑定单一持久层框架——标准 CRUD 与复杂条件分页可选 MyBatis-Plus（参考 `baosys-manager`），轻量服务或重度 PostgreSQL 方言/JSONB 场景可直接使用 `JdbcTemplate`（参考 `baosys-ai`、`examples/notes`）。
+   - **数据库与 Flyway**：使用独立 PostgreSQL schema 与独立 Flyway 历史表（`V1__init_<slug>.sql`），时间列统一使用 `TIMESTAMPTZ`（UTC）；**严禁**查询、关联或外键引用 `manager` schema 下的任何表（如 `user_info`、`user_login`）。
+   - **容器化对称性**：纳入默认构建的子系统建议同步提供与 `baosys-manager-service` 同构的 `Dockerfile` 与 `.dockerignore`。
+5. **`application.yml` 必需配置模板**（导入 `classpath:baosys/resource.yml` 与 `classpath:baosys/postgres.yml` 会自动加载运维基线、日志基线、JWT 验签基线、默认数据源与 Flyway 公共项；如需追加 `permit-all-paths`，请在文件末尾 `---` 覆盖段中显式写全列表）：
    ```yaml
    server:
      forward-headers-strategy: ${<UPPER_SLUG>_FORWARD_HEADERS_STRATEGY:none}
@@ -120,19 +126,15 @@ BaoSys 支持两类接入形态，接入前先明确归属：
      application:
        name: baosys-<slug>
      config:
-       import: classpath:baosys/resource.yml
+       import:
+         - classpath:baosys/resource.yml
+         - classpath:baosys/postgres.yml
      datasource:
-       url: ${DB_URL:jdbc:postgresql://localhost:5432/app_db}
-       username: ${DB_USERNAME:postgres}
-       password: ${DB_PASSWORD:postgres123456}
        hikari:
          schema: ${<UPPER_SLUG>_DB_SCHEMA:<slug>}
      flyway:
-       enabled: true
-       create-schemas: true
        default-schema: ${<UPPER_SLUG>_DB_SCHEMA:<slug>}
        schemas: ${<UPPER_SLUG>_DB_SCHEMA:<slug>}
-       locations: classpath:db/migration
        table: flyway_schema_history_<slug>
    ```
 
@@ -143,45 +145,63 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 1. **Maven 依赖与前端打包**：
    - 引入 `baosys-common`、`baosys-common-gateway`、`spring-cloud-starter-gateway-server-webflux`、`spring-boot-starter-security-oauth2-resource-server`、`spring-boot-starter-actuator`（以及可选的 `spring-boot-starter-security-oauth2-client`、`spring-cloud-starter-loadbalancer`、`caffeine`）。
    - **严禁依赖** Servlet API、Spring MVC、Tomcat、`baosys-common-resource` 或任何 `baosys-manager-*` 模块。
-   - 在 `<properties>` 声明 `<ui.path>` 指向本子系统 UI 目录，`<finalName>baosys-<slug>-web</finalName>`；在 `<build><plugins>` 启用根 POM 管理的 `frontend-maven-plugin`、`maven-resources-plugin`（将 `${ui.path}/dist` 复制到 `${project.build.outputDirectory}/static`）、`spring-boot-maven-plugin` 与 `maven-antrun-plugin`。
-2. **启动类与日志**：
+   - 在 `<properties>` 声明 `<ui.path>` 指向本子系统 UI 目录、`<baosys.ui.copy.skip>false</baosys.ui.copy.skip>`（启用根 POM 统一管理的 `copy-ui-into-jar` 将 `${ui.path}/dist` 复制到 `static/`）及 `<finalName>baosys-<slug>-web</finalName>`；在 `<build><plugins>` 启用根 POM 管理的 `frontend-maven-plugin`、`spring-boot-maven-plugin` 与 `maven-antrun-plugin`。
+2. **启动类、日志与容器化**：
    - 启动类必须标注 `@EnableGatewaySecurity`。
    - 日志由公共基线自动引入 `classpath:baosys/logging/logback-spring.xml`，无需单独创建 `logback-spring.xml`。
-   - 网关只负责路由、JWT 认证、入口权限校验、CSRF 校验与 SPA 静态资源托管，**不承载业务 CRUD，不直连数据库**。
-3. **`application.yml` 必需配置模板**（导入 `classpath:baosys/gateway.yml` 会自动嵌套加载运维基线、日志基线、JWT 验签基线，并复用代理头、静态资源缓存、SPA 默认设置、CSRF 开关及 `/actuator/health/**`、`/actuator/info` 探针放行；如需追加 `permit-all-paths`，请在文件末尾 `---` 覆盖段中显式写全列表）：
-   ```yaml
-   server:
-     port: ${<UPPER_SLUG>_GATEWAY_PORT:8081}
+   - 网关只负责路由、JWT 认证、入口权限校验、共享 CSRF 校验与 SPA 静态资源托管，**不承载业务 CRUD，不直连数据库**。
+   - 纳入默认构建的网关建议同步提供与 `baosys-manager-web` 同构的 `Dockerfile` 与 `.dockerignore`。
+3. **`application.yml` 必需配置模板**（导入 `classpath:baosys/gateway.yml` 会自动嵌套加载运维基线、日志基线、JWT 验签基线，并复用代理头、静态资源缓存、SPA 默认设置、共享 CSRF 校验及 `/actuator/health/**`、`/actuator/info` 探针放行）：
+   - **方式 A（同仓主线子系统，推荐，参考 `baosys-ai-web`）**：在 `baosys-common-gateway` 的 `baosys/gateway.yml` 统一维护全站路由并集与 `access-rules`，各子系统网关的 `application.yml` 仅需约 12 行：
+     ```yaml
+     server:
+       port: ${<UPPER_SLUG>_GATEWAY_PORT:8082}
 
-   spring:
-     application:
-       name: baosys-<slug>-web
-     config:
-       import: classpath:baosys/gateway.yml
-     cloud:
-       gateway:
-         server:
-           webflux:
-             routes:
-               - id: baosys-<slug>
-                 uri: ${<UPPER_SLUG>_SERVICE_URL:http://localhost:9091}
-                 predicates:
-                   - Path=/api/baosys-<slug>/**
-                 filters:
-                   - StripPrefix=1
+     spring:
+       application:
+         name: baosys-<slug>-web
+       config:
+         import: classpath:baosys/gateway.yml
 
-   baosys:
-     security:
-       gateway:
-         csrf-path: /api/baosys-<slug>/csrf
-         csrf-cookie-name: BAOSYS-<SYS_CODE>-XSRF-TOKEN
-         access-rules:
-           - path: /api/baosys-<slug>/**
-             permission: <SYS_CODE>
+     baosys:
+       spa:
+         base-path: /baosys-<slug>
+     ```
+   - **方式 B（独立/示例子系统，不改公共 `gateway.yml`，参考 `examples/notes/baosys-notes-web`）**：在后续 `---` 文档中覆写本系统 `routes` 与 `access-rules`（生产经外层 Nginx 与 Manager 聚合）：
+     ```yaml
+     server:
+       port: ${<UPPER_SLUG>_GATEWAY_PORT:8081}
 
-     spa:
-       base-path: /baosys-<slug>
-   ```
+     spring:
+       application:
+         name: baosys-<slug>-web
+       config:
+         import: classpath:baosys/gateway.yml
+
+     baosys:
+       spa:
+         base-path: /baosys-<slug>
+     ---
+     spring:
+       cloud:
+         gateway:
+           server:
+             webflux:
+               routes:
+                 - id: baosys-<slug>
+                   uri: ${<UPPER_SLUG>_SERVICE_URL:http://localhost:9091}
+                   predicates:
+                     - Path=/api/baosys-<slug>/**
+                   filters:
+                     - StripPrefix=1
+
+     baosys:
+       security:
+         gateway:
+           access-rules:
+             - path: /api/baosys-<slug>/**
+               permission: <SYS_CODE>
+     ```
    > 代理头红线：`baosys/gateway.yml` 默认固化了 `server.forward-headers-strategy: none`、启用 `httpserver.customizer-enabled: true`、关闭 `forwarded` 并开启无前缀无追加的 `x-forwarded`（`prefix-enabled: false` 与 `*-append: false`），请勿在业务网关中破坏这些基线；公网入站代理通过 `GATEWAY_TRUSTED_PROXIES`（精确 Java 正则，默认空、严禁 `.*`）配置。
 
 ---
@@ -196,14 +216,12 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 2. **Vite 与路由**：
    - `vite.config.mts` 设置 `base: '/baosys-<slug>/'`；开发代理同时代理本系统 `/api/baosys-<slug>`（至本网关）与 `/api/baosys-manager`（至 Manager 网关，供 `/users/me`、`/systems`、`/browser-auth/refresh` 使用）。
    - 使用 Vue Router **Hash 模式**（`createWebHashHistory('/baosys-<slug>/')`）。
-3. **请求层与双网关 CSRF（关键防错点）**：
-   - 必须使用 `@baosys/common-ui/request` 的 `createRequests`，并**显式区分两个 CSRF 端点**：
+3. **请求层与共享 CSRF**：
+   - 必须使用 `@baosys/common-ui/request` 的 `createRequests`。全平台默认共享 Manager 签发的统一 CSRF 端点（`/api/baosys-manager/v1/browser-auth/csrf`）与共享 Cookie，子系统无需再配置独立 CSRF 路径：
      ```ts
      const authPrefix = '/api/baosys-manager/v1/browser-auth'
 
      const requests = createRequests({
-       csrfPath: '/api/baosys-<slug>/csrf',        // 保护本系统业务写请求
-       authCsrfPath: '/api/baosys-manager/csrf',   // 保护 Manager /browser-auth/refresh
        authPrefix,
        async recoverSession(sent, assertActive) {
          try {
@@ -253,12 +271,12 @@ BaoSys 支持两类接入形态，接入前先明确归属：
    - **禁止**子系统直接发送 `POST /api/baosys-manager/v1/browser-auth/logout`。
    - **禁止**只跳转 `/baosys-manager/#/login` 代替登出。
 2. **Manager 退出页执行契约**：
-   - `/baosys-manager/#/sign-out` 为公开路由，挂载后自动获取同源认证锁与 `GET /api/baosys-manager/csrf`，随后至多发送一次 `POST /api/baosys-manager/v1/browser-auth/logout`（`{}`），不需要用户二次确认。
+   - `/baosys-manager/#/sign-out` 为公开路由，挂载后自动获取同源认证锁与 `GET /api/baosys-manager/v1/browser-auth/csrf`，随后至多发送一次 `POST /api/baosys-manager/v1/browser-auth/logout`（`{}`），不需要用户二次确认。
    - 服务端撤销当前 Refresh Cookie 对应的内部授权，并通过 `Set-Cookie` 将 `BAOSYS_ACCESS_TOKEN`（`Path=/`）与 `BAOSYS_REFRESH_TOKEN`（`Path=/api/baosys-manager/v1/browser-auth`）的 `Max-Age` 置为 `0`；JavaScript 不读取或手删 HttpOnly Cookie。
    - 仅在登出接口成功后更新认证版本、广播同源标签页、清理前端快照并路由替换到 `/baosys-manager/#/login`；CSRF 获取失败或登出请求失败时停留退出页展示错误并提供手动重试，不自动循环重试，也不触发刷新。
 3. **安全与部署边界**：
    - 内部登出仅撤销当前浏览器的共享登录授权，不退出其他设备，也不撤销外部 OAuth 授权；已被复制且仅做离线 JWT 验签的 Access Token 仍可能有效至过期。
-   - **推荐同源按路径部署**：同一 Origin 下多标签页共享 `localStorage` 与 Web Locks，实现并发 401 刷新单飞、切号即时通知与登出同步，且各网关独立 CSRF Cookie 互不覆盖。
+   - **推荐同源按路径部署**：同一 Origin 下多标签页共享 `localStorage` 与 Web Locks，实现并发 401 刷新单飞、切号即时通知、共享 CSRF 校验与登出同步。
    - **本地多端口开发（有限支持）**：同一主机不同端口共享 Host-only Cookie，但**不共享** `localStorage`、`BroadcastChannel` 或 Web Locks；不承诺跨端口刷新锁，也不新增跨端口协调桥。
 
 ---
@@ -271,7 +289,7 @@ BaoSys 支持两类接入形态，接入前先明确归属：
 
 ```yaml
     - system-type: <SYS_CODE>
-      ui-base-url: "${baosys.ui-base-url-pre}${<UPPER_SLUG>_UI_URL_SUFFIX:8081/baosys-<slug>/}"
+      ui-base-url: "${<UPPER_SLUG>_UI_BASE_URL:${BASE_URL:http://localhost:8081}/baosys-<slug>/}"
       home-path: /
       name: { zh-CN: 业务中文名, en-US: Business English Name }
       permissions:
@@ -336,7 +354,7 @@ location ^~ /baosys-<slug>/ {
 3. **禁止混用 Servlet 与 WebFlux**：`service` 不得出现 WebFlux/Reactor/`context-propagation`；`web` 不得出现 Servlet/MVC/Tomcat。
 4. **禁止将 JWT `sub` 当账户 ID**：归属与审计必须使用 `JwtAccountId.require(jwt)`。
 5. **禁止复制登录/登出实现**：前端必须跳 Manager `#/login` 与 `#/sign-out`，不得在子系统内发送 `/browser-auth/login` 或 `/browser-auth/logout`。
-6. **禁止公用或遗漏 CSRF 配置**：每个业务网关必须拥有独立 `csrf-path` 与独立 `csrf-cookie-name`；前端 `createRequests` 必须正确配置 `csrfPath` 与 `authCsrfPath: '/api/baosys-manager/csrf'`。
+6. **禁止绕过公共 CSRF 契约**：所有写请求必须通过 `@baosys/common-ui/request` 的 `createRequests` 沿用全站统一共享 CSRF 机制，不得在网关或前端私自关闭或篡改公共校验逻辑。
 7. **禁止改动网关代理头策略**：网关保持 `server.forward-headers-strategy: none` 且 `GATEWAY_TRUSTED_PROXIES` 不得使用 `.*`。
 8. **禁止把 Token 写入前端存储或 URL**：Access/Refresh Token 仅保留在 HttpOnly Cookie。
 9. **禁止仅做前端按钮隐藏**：所有业务接口必须在后端 Controller 用 `@PreAuthorize` 校验权限。
@@ -349,5 +367,5 @@ location ^~ /baosys-<slug>/ {
 | 编译与单测/集成测试 | `mvn -B verify -Pintegration-tests "-Dskip.frontend=true"` 通过（包含新服务的依赖隔离单测与 Testcontainers PostgreSQL 集成测试，覆盖权限拒绝 403、`JwtAccountId.require(jwt)` 归属隔离、业务错误码 + `traceId`） |
 | 依赖边界检查 | `node scripts/check-dependency-isolation.cjs`（含新模块断言）全量 `PASS` |
 | 前端类型与生产构建 | 新 UI 目录 `npm ci` 与 `npm run build`（`vue-tsc --noEmit && vite build`）通过，确认 `node_modules/@baosys/common-ui` 与源码一致 |
-| 端到端业务闭环 | 在同源 Nginx 拓扑（双网关 `CSRF_ENABLED=true`）验证：未登录访问 → Manager 登录 → 回跳原页；仅拥有 `<SYS_CODE>` 无 `MGR` 权限可正常使用；缺少操作权限时界面与 403 一致；双网关 CSRF Cookie 共存不覆盖；并发 401 单飞刷新；统一跳 `/baosys-manager/#/sign-out` 退出后双侧接口均返回 401（可参照 [scripts/tests/dual-system.test.cjs](../scripts/tests/dual-system.test.cjs) 扩展或新增回归脚本） |
+| 端到端业务闭环 | 在同源 Nginx 拓扑（双网关 `CSRF_ENABLED=true`）验证：未登录访问 → Manager 登录 → 回跳原页；仅拥有 `<SYS_CODE>` 无 `MGR` 权限可正常使用；缺少操作权限时界面与 403 一致；共享 CSRF 校验正常；并发 401 单飞刷新；统一跳 `/baosys-manager/#/sign-out` 退出后双侧接口均返回 401（可参照 [scripts/tests/dual-system.test.cjs](../scripts/tests/dual-system.test.cjs) 扩展或新增回归脚本） |
 | 代码整洁检查 | `git diff --check` 无空白异常；文档相对链接与命令有效 |

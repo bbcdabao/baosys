@@ -1,5 +1,6 @@
-package baosys.ai.app;
+package baosys.ai.app.controllers;
 
+import baosys.ai.app.services.TargetServiceAppService;
 import baosys.ai.api.module.contract.TargetServiceApi;
 import baosys.ai.api.module.payloads.CreateTargetServiceRequest;
 import baosys.ai.api.module.payloads.UpdateTargetServiceRequest;

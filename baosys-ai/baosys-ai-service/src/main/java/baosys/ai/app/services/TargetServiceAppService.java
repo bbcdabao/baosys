@@ -1,5 +1,6 @@
-package baosys.ai.app;
+package baosys.ai.app.services;
 
+import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.api.module.payloads.CreateTargetServiceRequest;
 import baosys.ai.api.module.payloads.TargetAuthMode;
 import baosys.ai.api.module.payloads.UpdateTargetServiceRequest;

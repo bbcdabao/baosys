@@ -1,11 +1,14 @@
-package baosys.ai.app;
+package baosys.ai.app.controllers;
 
+import baosys.ai.app.error.AiBusinessException;
+import baosys.ai.app.services.VoiceAppService;
 import baosys.ai.api.module.contract.VoiceApi;
 import baosys.ai.api.module.payloads.TtsSynthesizeRequest;
 import baosys.ai.api.module.responses.AsrTranscribeResponse;
 import baosys.ai.api.module.responses.TtsSynthesizeResponse;
 import baosys.ai.api.module.responses.VoiceCapabilitiesResponse;
 import baosys.common.api.ApiResponse;
+import baosys.common.concurrent.MdcTaskDecorator;
 import baosys.common.web.TraceIds;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -32,6 +35,7 @@ public class VoiceController implements VoiceApi {
 
     private static final Logger LOG = LoggerFactory.getLogger(VoiceController.class);
     private static final long TTS_STREAM_TIMEOUT_MS = 120_000L;
+    private static final MdcTaskDecorator MDC_DECORATOR = new MdcTaskDecorator();
 
     private final VoiceAppService voiceAppService;
 
@@ -86,7 +90,7 @@ public class VoiceController implements VoiceApi {
         String traceId = TraceIds.current();
         SseEmitter emitter = new SseEmitter(TTS_STREAM_TIMEOUT_MS);
 
-        Thread.ofVirtual().name("ai-tts-sse").start(() -> {
+        Thread.ofVirtual().name("ai-tts-sse").start(MDC_DECORATOR.decorate(() -> {
             try {
                 voiceAppService.synthesizeStream(request, chunk -> {
                     try {
@@ -103,7 +107,7 @@ public class VoiceController implements VoiceApi {
                 LOG.debug("TTS stream ended with error, traceId={}", traceId, ex);
                 sendError(emitter, "AI_502_201", "流式语音合成中断", traceId);
             }
-        });
+        }));
         return emitter;
     }
 

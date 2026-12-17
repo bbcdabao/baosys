@@ -1,4 +1,4 @@
-package baosys.ai.app;
+package baosys.ai.app.controllers;
 
 import baosys.common.resource.security.JwtAccountId;
 import java.util.Set;

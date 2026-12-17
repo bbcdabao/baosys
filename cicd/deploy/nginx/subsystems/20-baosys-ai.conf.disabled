@@ -1,0 +1,19 @@
+# ==============================================================================
+# 子系统路由：BaoSys AI 智能中台（启用 ENABLE_AI=true 时由脚本自动启用为 20-baosys-ai.conf）
+# 访问入口：http://<SERVER_HOST>:8080/baosys-ai/
+# ==============================================================================
+
+# 1. 业务 API 保留外部路径转发给 AI Web 网关（关闭代理缓冲以兼容 SSE 流式响应）
+location ^~ /api/baosys-ai/ {
+    proxy_pass http://baosys-ai-web:8082;
+    proxy_buffering off;
+    proxy_read_timeout 180s;
+}
+
+# 2. 前端 SPA 静态资源与页面路由转发给 AI Web（自动补全尾斜杠并剥离前缀）
+location = /baosys-ai {
+    return 308 /baosys-ai/$is_args$args;
+}
+location ^~ /baosys-ai/ {
+    proxy_pass http://baosys-ai-web:8082/;
+}
