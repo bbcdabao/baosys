@@ -53,28 +53,20 @@ cicd/
 ```bash
 chmod +x cicd/install-cicd.sh
 
-# 1. 准备配置文件（直接在 cicd/ 目录下维护唯一一份 cicd.env，不再复制到其他安装目录）
+# 1. 准备配置文件（所有配置均统一在 cicd/cicd.env 中维护，脚本不接收命令行配置参数）
 cp cicd/cicd.env.example cicd/cicd.env
 vi cicd/cicd.env
 
-# 2. 原地一键安装并自动从当前工程目录零复制构建部署首个版本（默认 local 模式，不调用 git）
+# 2. 原地一键安装 / 更新（无参执行；后续修改 cicd/cicd.env 后再次执行同一命令即可生效）
 sudo bash cicd/install-cicd.sh
-
-# 可选：暴露内置 PostgreSQL 端口到宿主机（默认不暴露；--expose-pg 使用默认 5432，或 --expose-pg-port 15432 指定端口）
-sudo bash cicd/install-cicd.sh --expose-pg
-
-# 可选：触发首版构建后直接退出前台等待（Jenkins 继续在后台构建）
-sudo bash cicd/install-cicd.sh --no-wait
-
-# 可选：仅初始化环境与 Jenkins，不自动触发首个版本构建
-sudo bash cicd/install-cicd.sh --no-initial-build
-
-# 可选：指定其他位置的本地工程目录，或同时配置后续自动拉取的远程仓库与触发模式
-sudo bash cicd/install-cicd.sh --source-dir /srv/src/baosys --repo https://gitee.com/your-org/baosys.git --branch main --trigger both
-
-# 可选：纯远程 Git 模式（仅上传了 cicd/ 目录，不从本地源码构建）
-sudo bash cicd/install-cicd.sh --source-mode git --repo https://github.com/your-org/baosys.git --branch dev --trigger poll
 ```
+
+常用配置项（均直接在 `cicd/cicd.env` 中修改后重跑 `sudo bash cicd/install-cicd.sh`）：
+- **对外暴露内置 PostgreSQL 端口**：设 `EXPOSE_POSTGRES_PORT=true`（可按需修改 `POSTGRES_HOST_PORT`）
+- **仅初始化环境不自动触发首版构建**：设 `INITIAL_LOCAL_BUILD=false`
+- **触发首版构建后不前台等待（后台构建）**：设 `WAIT_INITIAL_BUILD=false`
+- **跳过数据库自动初始化**：设 `SKIP_DB_INIT=true`
+- **指定其他本地工程目录或纯远程 Git 模式**：修改 `LOCAL_SOURCE_DIR` / `DEFAULT_SOURCE_MODE=git` / `GIT_REPO_URL` / `WATCH_BRANCH` / `TRIGGER_MODE`
 
 **安装脚本自动化初始化流程：**
 1. **前置配置与端口检测**：检查同目录存在 `cicd.env`；前置检测 `JENKINS_PORT`、`APP_HTTP_PORT`（及可选 `POSTGRES_HOST_PORT`）占用情况，若被其他进程占用立即报错退出（当前实例自身占用则自动放行以支持平滑更新）；
@@ -87,7 +79,7 @@ sudo bash cicd/install-cicd.sh --source-mode git --repo https://github.com/your-
 5. 首次自动生成 RSA-3072 JWT 签名私钥 `cicd/runtime/data/keys/signing-jwks.json`（后续发版永久复用，不踢掉已登录会话）；
 6. 创建 Docker 隔离网络 `${NAMESPACE}-net`（子网冲突时自动顺延分配，并同步更新 `NGINX_STATIC_IP` 与 `GATEWAY_TRUSTED_PROXIES`）；
 7. 数据库准备：
-   - `BUNDLED_POSTGRES=true`（默认）：自动拉起隔离的内置 PostgreSQL 17 容器（数据存于 `cicd/runtime/data/postgres`，默认 `EXPOSE_POSTGRES_PORT=false` 不对外暴露 5432 端口；如需外部直连，在 `cicd.env` 设 `EXPOSE_POSTGRES_PORT=true` 或传 `--expose-pg` / `--expose-pg-port <端口>`）；
+   - `BUNDLED_POSTGRES=true`（默认）：自动拉起隔离的内置 PostgreSQL 17 容器（数据存于 `cicd/runtime/data/postgres`，默认 `EXPOSE_POSTGRES_PORT=false` 不对外暴露 5432 端口；如需外部直连，在 `cicd.env` 设 `EXPOSE_POSTGRES_PORT=true` 并调整 `POSTGRES_HOST_PORT` 后重跑脚本）；
    - `BUNDLED_POSTGRES=false`：连接 `DB_HOST` 指定的已有外部 PostgreSQL 并自动建库；
 8. 构建并启动单机 Jenkins 容器（默认端口 `20000`），将宿主机工程目录直接挂载至容器内 `/opt/baosys-cicd/source`（零复制）并通过 JCasC 自动创建：
    - `baosys-deploy`：主构建与部署流水线（默认 `SOURCE_MODE=local`，同时支持 `git` 模式与一键回滚）；
@@ -145,17 +137,13 @@ sudo bash cicd/install-cicd.sh --source-mode git --repo https://github.com/your-
 
 ### 4.1 切换监控仓库 / 分支（或更新 CI/CD 配置）
 
-直接修改当前目录的 `cicd/cicd.env`（或传入命令行覆盖参数）后重跑 `install-cicd.sh` 即可原地生效，已有密码、JWT 密钥、PostgreSQL 数据与 Jenkins 历史全部保留：
+直接修改当前目录的 `cicd/cicd.env`（如 `GIT_REPO_URL`、`WATCH_BRANCH`、`TRIGGER_MODE`、`EXPOSE_POSTGRES_PORT` 等；不想自动触发构建时将 `INITIAL_LOCAL_BUILD=false`），然后再次无参运行 `install-cicd.sh` 即可原地生效，已有密码、JWT 密钥、PostgreSQL 数据与 Jenkins 历史全部保留：
 
-> **提示**：`Jenkinsfile` 由 JCasC 在 Jenkins 启动时同步至流水线定义。如果手动修改了 `cicd/pipeline/Jenkinsfile` 或 `cicd/jenkins/casc.yaml`，请重跑 `sudo bash cicd/install-cicd.sh --no-initial-build`（或重启 Jenkins 容器）使新流水线定义生效；仅调整 `cicd/cicd.env` 中的应用运行参数（如 `CSRF_ENABLED`、`KEEP_IMAGE_VERSIONS`）在下次构建部署时即可自动读取生效。
+> **提示**：`Jenkinsfile` 由 JCasC 在 Jenkins 启动时同步至流水线定义。如果手动修改了 `cicd/pipeline/Jenkinsfile` 或 `cicd/jenkins/casc.yaml`，请重跑 `sudo bash cicd/install-cicd.sh`（或重启 Jenkins 容器）使新流水线定义生效；仅调整 `cicd/cicd.env` 中的应用运行参数（如 `CSRF_ENABLED`、`KEEP_IMAGE_VERSIONS`）在下次构建部署时即可自动读取生效。
 
 ```bash
-# 切换监控分支
-sudo bash cicd/install-cicd.sh --branch dev --no-initial-build
-
-# 同时切换代码仓库 URL、分支与触发模式（both / webhook / poll）
-sudo bash cicd/install-cicd.sh \
-  --repo https://gitee.com/your-org/baosys.git --branch release/1.0 --trigger poll --no-initial-build
+vi cicd/cicd.env
+sudo bash cicd/install-cicd.sh
 ```
 
 ### 4.2 手动构建或更新本地代码发版
