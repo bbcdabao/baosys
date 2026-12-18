@@ -20,5 +20,6 @@ logs/
 .codex-run/
 .run/
 cicd/cicd.env
+cicd/runtime/
 
 

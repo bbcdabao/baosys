@@ -13,7 +13,7 @@ services:
       POSTGRES_USER: "${DB_USERNAME:-baosys}"
       POSTGRES_PASSWORD: "${DB_PASSWORD}"
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/data/postgres:/var/lib/postgresql/data
+      - ${CICD_DIR:-..}/runtime/data/postgres:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-baosys} -d ${DB_NAME:-baosys_db}"]
       interval: 5s
@@ -35,12 +35,12 @@ services:
       DB_USERNAME: "${DB_USERNAME}"
       DB_PASSWORD: "${DB_PASSWORD}"
       MANAGER_DB_SCHEMA: "${MANAGER_DB_SCHEMA:-manager}"
-      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
       JWT_JWK_SET_LOCATION: "file:/keys/signing-jwks.json"
       JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
       OAUTH2_CLIENT_SECRET_HASH: "${OAUTH2_CLIENT_SECRET_HASH:-{noop}local-dev-client-secret}"
-      OAUTH2_REDIRECT_URI: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/login/oauth2/code/baosys"
-      MANAGER_PUBLIC_ORIGIN: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}"
+      OAUTH2_REDIRECT_URI: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/login/oauth2/code/baosys"
+      MANAGER_PUBLIC_ORIGIN: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}"
       # Nginx 单入口部署时置空，使子系统目录与登录重定向回退为相对路径（如 /baosys-manager/），自动跟随当前 Origin。
       BASE_URL: ""
       DEFAULT_ADMIN_ENABLED: "${DEFAULT_ADMIN_ENABLED:-true}"
@@ -48,8 +48,16 @@ services:
       DEFAULT_ADMIN_PASSWORD: "${DEFAULT_ADMIN_PASSWORD}"
       LOGGING_FILE_PATH: "/logs"
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/data/keys/signing-jwks.json:/keys/signing-jwks.json:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-manager:/logs
+      - ${CICD_DIR:-..}/runtime/data/keys/signing-jwks.json:/keys/signing-jwks.json:ro
+      - ${CICD_DIR:-..}/runtime/logs/baosys-manager:/logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9090 && printf 'GET /baosys-manager/actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
     networks:
       - baosys-net
 
@@ -65,11 +73,17 @@ services:
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES}"
       CSRF_ENABLED: "${CSRF_ENABLED:-false}"
       MANAGER_SERVICE_URL: "http://baosys-manager:9090"
-      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
       JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
       LOGGING_FILE_PATH: "/logs"
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-manager-web:/logs
+      - ${CICD_DIR:-..}/runtime/logs/baosys-manager-web:/logs
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 25s
     networks:
       - baosys-net
 
@@ -84,10 +98,10 @@ services:
     environment:
       TZ: Asia/Shanghai
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy/nginx/conf.d:/etc/nginx/conf.d:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy/nginx/subsystems:/etc/nginx/subsystems:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/nginx:/var/log/nginx
+      - ${CICD_DIR:-..}/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${CICD_DIR:-..}/deploy/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ${CICD_DIR:-..}/deploy/nginx/subsystems:/etc/nginx/subsystems:ro
+      - ${CICD_DIR:-..}/runtime/logs/nginx:/var/log/nginx
     networks:
       baosys-net:
         ipv4_address: ${NGINX_STATIC_IP:-10.228.0.10}

@@ -1,3 +1,67 @@
+String extractPomVersion() {
+    def pomVer = sh(
+        script: "awk -F'[<>]' '/<artifactId>baosys<\\/artifactId>/{f=1} f && /<version>/{print \$3; exit}' pom.xml",
+        returnStdout: true
+    ).trim()
+    return pomVer ?: '1.0.0'
+}
+
+String composeShellLib() {
+    return '''
+read_cicd_env() {
+    awk -F= -v k="$1" '
+        $0 ~ "^[[:space:]]*" k "=" {
+            v = substr($0, index($0, "=") + 1)
+            gsub(/\\r$/, "", v)
+            if ((v ~ /^".*"$/) || (v ~ /^\\047.*\\047$/)) {
+                v = substr(v, 2, length(v) - 2)
+            }
+            val = v
+        }
+        END { print val }
+    ' /opt/baosys-cicd/cicd.env 2>/dev/null || true
+}
+
+run_compose() {
+    (
+        # 清理容器启动时 env_file 注入的旧环境变量，确保实时读取磁盘上最新 cicd.env 与 release.env
+        for _k in $(awk -F= '/^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=/{sub(/^[[:space:]]*/, "", $1); print $1}' /opt/baosys-cicd/cicd.env 2>/dev/null); do
+            unset "${_k}" 2>/dev/null || true
+        done
+        unset APP_VERSION 2>/dev/null || true
+
+        _bundled_pg="$(read_cicd_env BUNDLED_POSTGRES)"
+        _expose_pg="$(read_cicd_env EXPOSE_POSTGRES_PORT)"
+        [ -n "${_bundled_pg}" ] || _bundled_pg="true"
+        [ -n "${_expose_pg}" ] || _expose_pg="false"
+
+        if [ "${_bundled_pg}" = "true" ]; then
+            if [ "${_expose_pg}" = "true" ] && [ -f /opt/baosys-cicd/deploy/docker-compose.pg-port.yml ]; then
+                docker compose --profile bundled-db \
+                    --env-file /opt/baosys-cicd/cicd.env \
+                    --env-file /opt/baosys-cicd/state/release.env \
+                    -f /opt/baosys-cicd/deploy/docker-compose.app.yml \
+                    -f /opt/baosys-cicd/deploy/docker-compose.pg-port.yml \
+                    "$@"
+            else
+                docker compose --profile bundled-db \
+                    --env-file /opt/baosys-cicd/cicd.env \
+                    --env-file /opt/baosys-cicd/state/release.env \
+                    -f /opt/baosys-cicd/deploy/docker-compose.app.yml \
+                    "$@"
+            fi
+        else
+            docker compose \
+                --env-file /opt/baosys-cicd/cicd.env \
+                --env-file /opt/baosys-cicd/state/release.env \
+                -f /opt/baosys-cicd/deploy/docker-compose.app.yml \
+                "$@"
+        fi
+    )
+}
+'''
+}
+
 pipeline {
     agent any
 
@@ -13,6 +77,7 @@ pipeline {
         MAVEN_HOME = '/opt/maven'
         PATH = "/opt/jdk-25/bin:/opt/maven/bin:/usr/local/bin:${env.PATH}"
         NPM_CONFIG_CACHE = '/opt/baosys-cicd/cache/npm'
+        NODE_INSTALL_CACHE = '/opt/baosys-cicd/cache/node'
     }
 
     stages {
@@ -39,12 +104,31 @@ pipeline {
                     }
                     env.TRIGGER_SOURCE = triggerSource
 
+                    // Webhook 推送与定时轮询代表远端 Git 仓库有新提交，自动切换为 git 模式拉取；
+                    // 手动触发与安装脚本首版自动触发默认走 local 模式（直接原地构建，零复制、不调用 git 命令）
+                    def sourceMode = (params.SOURCE_MODE ?: env.DEFAULT_SOURCE_MODE ?: 'local').trim().toLowerCase()
+                    if (triggerSource == 'webhook' || triggerSource == 'poll') {
+                        sourceMode = 'git'
+                    }
+                    if (!(sourceMode in ['local', 'git'])) {
+                        error("不支持的 SOURCE_MODE: ${sourceMode}（仅支持 local 或 git）")
+                    }
+                    env.EFFECTIVE_SOURCE_MODE = sourceMode
+                    env.BUILD_DIR = (sourceMode == 'local')
+                        ? (env.LOCAL_SOURCE_MOUNT ?: '/opt/baosys-cicd/source').trim()
+                        : env.WORKSPACE
+
                     echo "============================================================"
                     echo "命名空间    : ${env.EFFECTIVE_NAMESPACE} (镜像前缀: ${env.EFFECTIVE_IMAGE_PREFIX})"
                     echo "触发来源    : ${env.TRIGGER_SOURCE} (TRIGGER_MODE=${env.TRIGGER_MODE ?: 'both'})"
+                    echo "源码模式    : ${env.EFFECTIVE_SOURCE_MODE} (默认: ${env.DEFAULT_SOURCE_MODE ?: 'local'})"
                     echo "执行模式    : ${env.DEPLOY_ACTION}"
-                    echo "目标分支    : ${env.BUILD_BRANCH}"
-                    echo "代码仓库    : ${env.GIT_REPO_URL}"
+                    if (env.EFFECTIVE_SOURCE_MODE == 'local') {
+                        echo "本地构建目录: ${env.BUILD_DIR}（原地构建，零复制）"
+                    } else {
+                        echo "目标分支    : ${env.BUILD_BRANCH}"
+                        echo "代码仓库    : ${env.GIT_REPO_URL ?: '(未配置)'}"
+                    }
                     echo "跳过单测    : ${params.SKIP_TESTS}"
                     echo "强制重建    : ${params.FORCE_REBUILD}"
                     echo "============================================================"
@@ -52,13 +136,93 @@ pipeline {
             }
         }
 
-        stage('2. 拉取源码与变更去重检查') {
+        stage('2. 准备源码与变更去重检查') {
             when {
                 expression { env.DEPLOY_ACTION == 'build-and-deploy' }
             }
             steps {
                 script {
-                    def remoteConfig = [url: "${env.GIT_REPO_URL}"]
+                    if (env.EFFECTIVE_SOURCE_MODE == 'local') {
+                        dir(env.BUILD_DIR) {
+                            def hasPom = sh(script: 'test -f pom.xml', returnStatus: true) == 0
+                            if (!hasPom) {
+                                error("未检测到本地源码工程（缺少 ${env.BUILD_DIR}/pom.xml）。请确认在完整工程目录下运行 install-cicd.sh（或通过 --source-dir 指定目录），或手动将 SOURCE_MODE 切换为 git。")
+                            }
+
+                            // 纯文本读取 .git/HEAD 与 refs（全程不调用 git 命令），用于生成版本标识与后续轮询去重
+                            def metaText = sh(
+                                script: '''
+                                    branch=""
+                                    full_sha=""
+                                    if [ -f .git/HEAD ]; then
+                                        head_line=$(tr -d '\\r\\n' < .git/HEAD 2>/dev/null || true)
+                                        case "${head_line}" in
+                                            "ref: "*)
+                                                ref_path="${head_line#ref: }"
+                                                case "${ref_path}" in
+                                                    refs/heads/*) branch="${ref_path#refs/heads/}" ;;
+                                                esac
+                                                if [ -f ".git/${ref_path}" ]; then
+                                                    full_sha=$(tr -d '\\r\\n' < ".git/${ref_path}" 2>/dev/null || true)
+                                                elif [ -f .git/packed-refs ]; then
+                                                    full_sha=$(awk -v ref="${ref_path}" '$2 == ref {print $1; exit}' .git/packed-refs 2>/dev/null | tr -d '\\r\\n' || true)
+                                                fi
+                                                ;;
+                                            *)
+                                                if printf '%s' "${head_line}" | grep -Eq '^[0-9a-fA-F]{40}$'; then
+                                                    full_sha="${head_line}"
+                                                fi
+                                                ;;
+                                        esac
+                                    fi
+                                    if ! printf '%s' "${full_sha}" | grep -Eq '^[0-9a-fA-F]{40}$'; then
+                                        full_sha=""
+                                    fi
+                                    short_sha=""
+                                    if [ -n "${full_sha}" ]; then
+                                        short_sha=$(printf '%s' "${full_sha}" | cut -c1-7)
+                                    fi
+                                    printf 'BRANCH=%s\\nFULL_SHA=%s\\nSHORT_SHA=%s\\n' "${branch}" "${full_sha}" "${short_sha}"
+                                ''',
+                                returnStdout: true
+                            )
+                            def meta = [:]
+                            metaText.split('\n').each { line ->
+                                def trimmed = line.trim()
+                                if (trimmed && trimmed.contains('=')) {
+                                    def idx = trimmed.indexOf('=')
+                                    meta[trimmed.substring(0, idx).trim()] = trimmed.substring(idx + 1).trim()
+                                }
+                            }
+
+                            def metaBranch = (meta['BRANCH'] ?: '').trim()
+                            def metaFullSha = (meta['FULL_SHA'] ?: '').trim()
+                            def metaShortSha = (meta['SHORT_SHA'] ?: '').trim()
+                            def buildTime = sh(script: "date '+%Y%m%d%H%M'", returnStdout: true).trim()
+
+                            if (metaBranch) {
+                                env.BUILD_BRANCH = metaBranch
+                                env.SAFE_BRANCH = metaBranch.replaceAll('[^a-zA-Z0-9._-]', '-')
+                            }
+                            env.GIT_FULL_SHA = metaFullSha
+                            env.GIT_SHORT_SHA = metaShortSha ?: buildTime
+                            env.GIT_COMMIT_MSG = "local in-place build (${buildTime})"
+
+                            env.POM_VERSION = extractPomVersion()
+                            env.APP_VERSION = "${env.POM_VERSION}-local-b${env.BUILD_NUMBER}-${env.GIT_SHORT_SHA}"
+                            currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.APP_VERSION}"
+                            currentBuild.description = "来源: local 原地 (${env.TRIGGER_SOURCE}) | 分支: ${env.BUILD_BRANCH} | 标识: ${env.GIT_SHORT_SHA}"
+                            echo "本地源码就绪（原地构建，零复制），生成发布版本号: ${env.APP_VERSION}"
+                        }
+                        return
+                    }
+
+                    def repoUrl = (env.GIT_REPO_URL ?: '').trim()
+                    if (!repoUrl || repoUrl.contains('your-org') || repoUrl.contains('CHANGE_ME')) {
+                        error('当前选择 SOURCE_MODE=git，但 cicd.env 未配置有效的 GIT_REPO_URL！请补充仓库地址后重试，或使用 SOURCE_MODE=local 从本地源码构建。')
+                    }
+
+                    def remoteConfig = [url: "${repoUrl}"]
                     if (env.GIT_USERNAME?.trim()) {
                         remoteConfig.credentialsId = 'baosys-git-cred'
                     }
@@ -78,10 +242,10 @@ pipeline {
                     env.GIT_SHORT_SHA = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
                     env.GIT_COMMIT_MSG = sh(script: 'git log -1 --pretty=%s', returnStdout: true).trim()
 
-                    // both 模式下，若 Webhook 与 Poll 先后触发了同一个分支的同一个 Commit，自动跳过重复构建
+                    // both 模式下，若 Webhook 与 Poll 先后触发（或本地首版已部署该提交），自动跳过重复构建
                     def stateKey = "${env.BUILD_BRANCH}:${env.GIT_FULL_SHA}"
                     def lastState = sh(
-                        script: 'cat /opt/baosys-cicd/deploy/last-deployed.state 2>/dev/null || true',
+                        script: 'cat /opt/baosys-cicd/state/last-deployed.state 2>/dev/null || true',
                         returnStdout: true
                     ).trim()
                     if (env.TRIGGER_SOURCE != 'manual' && !params.FORCE_REBUILD && lastState == stateKey) {
@@ -92,14 +256,10 @@ pipeline {
                         return
                     }
 
-                    def pomVer = sh(
-                        script: "awk -F'[<>]' '/<artifactId>baosys<\\/artifactId>/{f=1} f && /<version>/{print \$3; exit}' pom.xml",
-                        returnStdout: true
-                    ).trim()
-                    env.POM_VERSION = pomVer ?: '1.0.0'
+                    env.POM_VERSION = extractPomVersion()
                     env.APP_VERSION = "${env.POM_VERSION}-${env.SAFE_BRANCH}-b${env.BUILD_NUMBER}-${env.GIT_SHORT_SHA}"
                     currentBuild.displayName = "#${env.BUILD_NUMBER} ${env.APP_VERSION}"
-                    currentBuild.description = "来源: ${env.TRIGGER_SOURCE} | 分支: ${env.BUILD_BRANCH} | 提交: ${env.GIT_SHORT_SHA} (${env.GIT_COMMIT_MSG})"
+                    currentBuild.description = "来源: git (${env.TRIGGER_SOURCE}) | 分支: ${env.BUILD_BRANCH} | 提交: ${env.GIT_SHORT_SHA} (${env.GIT_COMMIT_MSG})"
                     echo "生成发布版本号: ${env.APP_VERSION}"
                 }
             }
@@ -114,7 +274,9 @@ pipeline {
                     set -e
                     java -version
                     mvn -version
-                    git --version
+                    if [ "${EFFECTIVE_SOURCE_MODE}" = "git" ]; then
+                        git --version
+                    fi
                     docker version --format 'Docker Client: {{.Client.Version}} / Server: {{.Server.Version}}'
                     docker compose version
                 '''
@@ -134,12 +296,19 @@ pipeline {
                         mirrorFlags = '-DnodeDownloadRoot=https://npmmirror.com/mirrors/node/ -DnpmDownloadRoot=https://registry.npmmirror.com/npm/-/'
                         npmEnvPrefix = 'NPM_CONFIG_REGISTRY=https://registry.npmmirror.com'
                     }
-                    sh """
-                        set -e
-                        ${npmEnvPrefix} mvn -B -s /opt/maven/conf/settings.xml clean verify ${skipTestsFlag} ${mirrorFlags}
-                        ls -lh baosys-manager/baosys-manager-service/target/baosys-manager.jar
-                        ls -lh baosys-manager-web/target/baosys-manager-web.jar
-                    """
+                    dir(env.BUILD_DIR) {
+                        sh """
+                            set -e
+                            mkdir -p "\${NODE_INSTALL_CACHE}"
+                            ${npmEnvPrefix} mvn -B -s /opt/maven/conf/settings.xml clean verify \
+                                ${skipTestsFlag} \
+                                -Dmaven.source.skip=true \
+                                -Dnode.install.dir="\${NODE_INSTALL_CACHE}" \
+                                ${mirrorFlags}
+                            ls -lh baosys-manager/baosys-manager-service/target/baosys-manager.jar
+                            ls -lh baosys-manager-web/target/baosys-manager-web.jar
+                        """
+                    }
                 }
             }
         }
@@ -149,26 +318,28 @@ pipeline {
                 expression { env.DEPLOY_ACTION == 'build-and-deploy' && env.SKIP_DUPLICATE != 'true' }
             }
             steps {
-                sh '''
-                    set -e
-                    build_image() {
-                        local name="${EFFECTIVE_IMAGE_PREFIX}-$1"
-                        local ctx="$2"
-                        echo ">>> 构建镜像 ${name}:${APP_VERSION}"
-                        docker build \
-                            --build-arg BASE_IMAGE=eclipse-temurin:25-jre \
-                            --label "org.opencontainers.image.version=${APP_VERSION}" \
-                            --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
-                            --label "baosys.namespace=${EFFECTIVE_NAMESPACE}" \
-                            --label "baosys.branch=${BUILD_BRANCH}" \
-                            -t "${name}:${APP_VERSION}" \
-                            -t "${name}:latest" \
-                            "${ctx}"
-                    }
+                dir(env.BUILD_DIR) {
+                    sh '''
+                        set -e
+                        build_image() {
+                            local name="${EFFECTIVE_IMAGE_PREFIX}-$1"
+                            local ctx="$2"
+                            echo ">>> 构建镜像 ${name}:${APP_VERSION}"
+                            docker build \
+                                --build-arg BASE_IMAGE=eclipse-temurin:25-jre \
+                                --label "org.opencontainers.image.version=${APP_VERSION}" \
+                                --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
+                                --label "baosys.namespace=${EFFECTIVE_NAMESPACE}" \
+                                --label "baosys.branch=${BUILD_BRANCH}" \
+                                -t "${name}:${APP_VERSION}" \
+                                -t "${name}:latest" \
+                                "${ctx}"
+                        }
 
-                    build_image "manager" "baosys-manager/baosys-manager-service"
-                    build_image "manager-web" "baosys-manager-web"
-                '''
+                        build_image "manager" "baosys-manager/baosys-manager-service"
+                        build_image "manager-web" "baosys-manager-web"
+                    '''
+                }
             }
         }
 
@@ -200,32 +371,48 @@ pipeline {
                 expression { env.SKIP_DUPLICATE != 'true' }
             }
             steps {
-                sh '''
+                sh composeShellLib() + '''
                     set -e
-                    mkdir -p /opt/baosys-cicd/deploy
-                    cat > /opt/baosys-cicd/deploy/release.env <<EOF
-APP_VERSION=${APP_VERSION}
-EOF
-                    echo "$(date '+%Y-%m-%d %H:%M:%S') | build=#${BUILD_NUMBER} | ns=${EFFECTIVE_NAMESPACE} | source=${TRIGGER_SOURCE} | action=${DEPLOY_ACTION} | branch=${BUILD_BRANCH} | version=${APP_VERSION}" >> /opt/baosys-cicd/deploy/releases.log
+                    mkdir -p /opt/baosys-cicd/state
+                    printf 'APP_VERSION=%s\\n' "${APP_VERSION}" > /opt/baosys-cicd/state/release.env
+                    printf '%s | build=#%s | ns=%s | mode=%s | source=%s | action=%s | branch=%s | version=%s\\n' \
+                        "$(date '+%Y-%m-%d %H:%M:%S')" "${BUILD_NUMBER}" "${EFFECTIVE_NAMESPACE}" "${EFFECTIVE_SOURCE_MODE}" \
+                        "${TRIGGER_SOURCE}" "${DEPLOY_ACTION}" "${BUILD_BRANCH}" "${APP_VERSION}" \
+                        >> /opt/baosys-cicd/state/releases.log
 
-                    PROFILE_ARGS=""
-                    if [ "${BUNDLED_POSTGRES:-true}" = "true" ]; then
-                        PROFILE_ARGS="--profile bundled-db"
+                    bundled_pg="$(read_cicd_env BUNDLED_POSTGRES)"
+                    [ -n "${bundled_pg}" ] || bundled_pg="true"
+                    if [ "${bundled_pg}" = "true" ]; then
+                        echo ">>> 确保内置 PostgreSQL 容器正常运行并就绪（不重建数据容器）"
+                        run_compose up -d --wait baosys-postgres
                     fi
-                    COMPOSE_CMD="docker compose ${PROFILE_ARGS} --env-file /opt/baosys-cicd/cicd.env --env-file /opt/baosys-cicd/deploy/release.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml"
 
-                    if [ "${BUNDLED_POSTGRES:-true}" = "true" ]; then
-                        echo ">>> 确保内置 PostgreSQL 容器正常运行（不重建数据容器）"
-                        ${COMPOSE_CMD} up -d baosys-postgres
+                    nginx_was_running="false"
+                    if [ -n "$(run_compose ps -q --status running baosys-nginx 2>/dev/null || true)" ]; then
+                        nginx_was_running="true"
                     fi
 
                     echo ">>> 启动/更新应用服务 (命名空间: ${EFFECTIVE_NAMESPACE}-app)"
-                    ${COMPOSE_CMD} up -d --force-recreate --remove-orphans baosys-manager baosys-manager-web
+                    run_compose up -d --force-recreate --remove-orphans baosys-manager baosys-manager-web
 
-                    echo ">>> 启动并重载 Nginx 统一路由入口"
-                    ${COMPOSE_CMD} up -d baosys-nginx
-                    ${COMPOSE_CMD} exec -T baosys-nginx nginx -t
-                    ${COMPOSE_CMD} exec -T baosys-nginx nginx -s reload
+                    echo ">>> 启动并校验 Nginx 统一路由入口"
+                    run_compose up -d baosys-nginx
+
+                    # 等待 Nginx 主进程就绪，避免首次启动瞬间的 nginx.pid 竞态报错
+                    elapsed=0
+                    while [ ${elapsed} -lt 15 ]; do
+                        if run_compose exec -T baosys-nginx test -s /var/run/nginx.pid 2>/dev/null; then
+                            break
+                        fi
+                        sleep 1
+                        elapsed=$((elapsed + 1))
+                    done
+
+                    run_compose exec -T baosys-nginx nginx -t
+                    if [ "${nginx_was_running}" = "true" ]; then
+                        echo ">>> Nginx 已在运行，执行热重载以刷新上游容器 IP..."
+                        run_compose exec -T baosys-nginx nginx -s reload
+                    fi
                 '''
             }
         }
@@ -235,14 +422,8 @@ EOF
                 expression { env.SKIP_DUPLICATE != 'true' }
             }
             steps {
-                sh '''
+                sh composeShellLib() + '''
                     set -e
-                    PROFILE_ARGS=""
-                    if [ "${BUNDLED_POSTGRES:-true}" = "true" ]; then
-                        PROFILE_ARGS="--profile bundled-db"
-                    fi
-                    COMPOSE_CMD="docker compose ${PROFILE_ARGS} --env-file /opt/baosys-cicd/cicd.env --env-file /opt/baosys-cicd/deploy/release.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml"
-
                     wait_health() {
                         local service="$1"
                         local url="$2"
@@ -250,7 +431,8 @@ EOF
                         local elapsed=0
                         echo ">>> 等待 ${service} 就绪 (${url})..."
                         while [ ${elapsed} -lt ${max_wait} ]; do
-                            if ${COMPOSE_CMD} exec -T baosys-nginx wget -qO- -T 3 "${url}" 2>/dev/null | grep -q '"status":"UP"'; then
+                            body="$(run_compose exec -T baosys-nginx wget -qO- -T 3 "${url}" 2>/dev/null || true)"
+                            if printf '%s' "${body}" | grep -q '"status":"UP"'; then
                                 echo ">>> ${service} 已就绪 (${elapsed}s)"
                                 return 0
                             fi
@@ -258,26 +440,48 @@ EOF
                             elapsed=$((elapsed + 3))
                         done
                         echo "ERROR: ${service} 在 ${max_wait}s 内未就绪，输出最近日志："
-                        ${COMPOSE_CMD} logs --tail 80 "${service}" || true
+                        run_compose logs --tail 80 "${service}" || true
                         return 1
                     }
 
                     wait_health "baosys-manager" "http://baosys-manager:9090/baosys-manager/actuator/health/readiness"
                     wait_health "baosys-manager-web" "http://baosys-manager-web:8080/actuator/health/readiness"
 
-                    echo ">>> 验证 Nginx 统一入口路由..."
-                    ${COMPOSE_CMD} exec -T baosys-nginx wget -qS --spider http://127.0.0.1:8080/baosys-manager/ 2>&1 | head -n 5
+                    echo ">>> 验证 Nginx 自身健康端点..."
+                    nginx_health="$(run_compose exec -T baosys-nginx wget -qO- -T 5 http://127.0.0.1:8080/nginx-health)"
+                    printf '%s' "${nginx_health}" | grep -q 'ok'
+
+                    echo ">>> 验证 Nginx 统一入口路由 (/baosys-manager/)..."
+                    entry_headers="$(run_compose exec -T baosys-nginx wget -qS --spider -T 5 http://127.0.0.1:8080/baosys-manager/ 2>&1)"
+                    printf '%s\\n' "${entry_headers}" | head -n 5
+                    printf '%s\\n' "${entry_headers}" | grep -Eq 'HTTP/1[.][01] 200'
+
                     echo ">>> 验证 OIDC Discovery 路由..."
-                    ${COMPOSE_CMD} exec -T baosys-nginx wget -qO- http://127.0.0.1:8080/baosys-manager/.well-known/openid-configuration | head -c 200
+                    oidc_body="$(run_compose exec -T baosys-nginx wget -qO- -T 5 http://127.0.0.1:8080/baosys-manager/.well-known/openid-configuration)"
+                    printf '%s' "${oidc_body}" | grep -q '"issuer"'
+                    printf '%s\\n' "${oidc_body}" | head -c 200
                     echo ""
 
                     if [ "${DEPLOY_ACTION}" = "build-and-deploy" ] && [ -n "${GIT_FULL_SHA:-}" ]; then
-                        printf '%s:%s\n' "${BUILD_BRANCH}" "${GIT_FULL_SHA}" > /opt/baosys-cicd/deploy/last-deployed.state
+                        printf '%s:%s\\n' "${BUILD_BRANCH}" "${GIT_FULL_SHA}" > /opt/baosys-cicd/state/last-deployed.state
+                    fi
+
+                    public_origin="$(read_cicd_env APP_PUBLIC_ORIGIN)"
+                    if [ -z "${public_origin}" ]; then
+                        host_val="$(read_cicd_env SERVER_HOST)"
+                        port_val="$(read_cicd_env APP_HTTP_PORT)"
+                        [ -n "${host_val}" ] || host_val="${SERVER_HOST}"
+                        [ -n "${port_val}" ] || port_val="${APP_HTTP_PORT:-8080}"
+                        if [ "${port_val}" = "80" ]; then
+                            public_origin="http://${host_val}"
+                        else
+                            public_origin="http://${host_val}:${port_val}"
+                        fi
                     fi
 
                     echo "============================================================"
                     echo "部署成功！命名空间：${EFFECTIVE_NAMESPACE} | 版本：${APP_VERSION}"
-                    echo "访问入口：http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager/"
+                    echo "访问入口：${public_origin}/baosys-manager/"
                     echo "============================================================"
                 '''
             }
@@ -288,13 +492,29 @@ EOF
                 expression { env.DEPLOY_ACTION == 'build-and-deploy' && env.SKIP_DUPLICATE != 'true' }
             }
             steps {
-                sh '''
+                sh composeShellLib() + '''
                     set +e
-                    KEEP=${KEEP_IMAGE_VERSIONS:-5}
-                    docker image prune -f >/dev/null 2>&1
+                    keep_val="$(read_cicd_env KEEP_IMAGE_VERSIONS)"
+                    [ -n "${keep_val}" ] || keep_val="${KEEP_IMAGE_VERSIONS:-5}"
+                    case "${keep_val}" in
+                        ''|*[!0-9]*) keep_val=5 ;;
+                    esac
+                    if [ "${keep_val}" -lt 1 ]; then
+                        keep_val=1
+                    fi
+
+                    # 仅清理当前命名空间的悬空镜像，避免误伤宿主机其他项目
+                    docker image prune -f --filter "label=baosys.namespace=${EFFECTIVE_NAMESPACE}" >/dev/null 2>&1
+
+                    # 总计保留 keep_val 个版本（含当前版本），因此除当前版本外保留 keep_val - 1 个历史版本
+                    keep_others=$((keep_val - 1))
                     for suffix in manager manager-web; do
                         repo="${EFFECTIVE_IMAGE_PREFIX}-${suffix}"
-                        old_tags=$(docker images --format '{{.Tag}}' "${repo}" | grep -v '^latest$' | grep -v '^<none>$' | grep -v "^${APP_VERSION}$" | tail -n +$((KEEP + 1)))
+                        old_tags=$(docker images --format '{{.Tag}}' "${repo}" \
+                            | grep -Fxv 'latest' \
+                            | grep -Fxv '<none>' \
+                            | grep -Fxv "${APP_VERSION}" \
+                            | tail -n +$((keep_others + 1)))
                         for tag in ${old_tags}; do
                             echo "清理旧镜像: ${repo}:${tag}"
                             docker rmi "${repo}:${tag}" >/dev/null 2>&1 || true
@@ -306,6 +526,19 @@ EOF
     }
 
     post {
+        always {
+            script {
+                if (env.DEPLOY_ACTION == 'build-and-deploy' && env.SKIP_DUPLICATE != 'true' && !params.SKIP_TESTS && env.BUILD_DIR) {
+                    try {
+                        dir(env.BUILD_DIR) {
+                            junit allowEmptyResults: true, testResults: '**/target/surefire-reports/*.xml'
+                        }
+                    } catch (Throwable e) {
+                        echo "跳过 JUnit 测试报告归档（可能尚未安装 junit 插件）: ${e.message}"
+                    }
+                }
+            }
+        }
         failure {
             echo "流水线执行失败！请检查上方阶段日志。"
         }

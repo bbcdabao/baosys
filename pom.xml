@@ -42,6 +42,7 @@
     <checkstyle.version>10.26.1</checkstyle.version>
     <node.version>v22.4.0</node.version>
     <npm.version>10.8.1</npm.version>
+    <node.install.dir>${project.parent.basedir}/target/node</node.install.dir>
     <skip.frontend>false</skip.frontend>
     <baosys.ui.copy.skip>true</baosys.ui.copy.skip>
     <java.version>25</java.version>
@@ -142,7 +143,7 @@
         <version>${frontend-maven-plugin.version}</version>
         <configuration>
           <workingDirectory>${ui.path}</workingDirectory>
-          <installDirectory>${project.parent.basedir}/target/node</installDirectory>
+          <installDirectory>${node.install.dir}</installDirectory>
           <nodeVersion>${node.version}</nodeVersion>
           <npmVersion>${npm.version}</npmVersion>
           <skip>${skip.frontend}</skip>

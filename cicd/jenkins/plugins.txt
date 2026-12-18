@@ -7,4 +7,5 @@ job-dsl
 credentials-binding
 timestamper
 ansicolor
+junit
 localization-zh-cn
