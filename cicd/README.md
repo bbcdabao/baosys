@@ -3,7 +3,7 @@
 本目录是一个**原地运行、零复制的单机自动化部署包**，面向小团队在一台 Linux 服务器上同时搭建 **Jenkins CI/CD 流水线** 与 **BaoSys 应用运行环境**（内置可选 PostgreSQL 17 + Nginx 统一路径路由）。
 
 支持两种无缝衔接的交付方式：
-- **默认原地零复制本地首发（不调用 Git）**：将整个 `baosys` 工程目录放到目标服务器（如 `/opt/baosys/`），在 `cicd/` 目录准备好 `cicd.env` 后直接运行 `install-cicd.sh`。脚本直接在当前 `cicd/` 目录原地初始化运行时数据（`cicd/runtime/`），不复制任何脚本或源码；Jenkins 容器直接挂载工程目录原地执行首个本地版本构建并上线，全程零源码复制、无需联网拉取 Git 仓库。
+- **默认原地零复制本地首发（不调用 Git）**：将整个 `baosys` 工程目录放到目标服务器（如 `/opt/baosys/`），在 `cicd/` 目录准备好 `cicd.env` 后运行 `install-cicd.sh` 装好 Jenkins 与配套运行环境。随后打开 Jenkins 页面，在 `baosys-deploy` 中直接点击构建（默认 `SOURCE_MODE=local`），Jenkins 容器会在挂载的工程目录原地编译打包并上线，全程零源码复制、无需联网拉取 Git 仓库。
 - **后续 Git 自动化迭代**：若在 `cicd.env` 中配置了 `GIT_REPO_URL`，后续成员向指定分支提交代码时，Jenkins 会自动通过 **Webhook 推送** 或 **SCM 定时轮询** 发现变更并自动切换为 `git` 模式在 Jenkins 工作区拉取新代码、打包版本化镜像、滚动更新本机容器并探活（已部署过的同提交自动去重，不重复构建）。
 
 ---
@@ -17,7 +17,7 @@ cicd/
 ├── README.md                             # 本文档
 ├── runtime/                              # 【运行期自动生成，已被 .gitignore 忽略】全部持久化数据与状态
 │   ├── jenkins_home/                     # Jenkins 持久化数据
-│   ├── cache/{m2,npm,node}/              # Maven、npm 与 Node.js 持久化缓存（跨构建免重下）
+│   ├── cache/{m2,npm,node,frontend-dist}/ # Maven、npm、Node.js 与前端产物持久化缓存（前端无改动自动跳过重打）
 │   ├── data/{keys,postgres}/             # JWT RSA 签名私钥与内置 PostgreSQL 数据目录
 │   ├── logs/                             # 各应用服务与 Nginx 宿主机日志
 │   └── state/                            # release.env / releases.log / last-deployed.state
@@ -46,9 +46,9 @@ cicd/
 
 ---
 
-## 2. 一键安装部署（原地执行，默认本地零复制构建首版）
+## 2. 一键安装 CI/CD 环境与首版手动发布
 
-将整个 `baosys` 代码工程目录放置到目标 Linux 服务器（支持 Ubuntu / Debian / CentOS / Rocky / AlmaLinux），在 `cicd/` 目录下准备好 `cicd.env` 后直接执行安装：
+将整个 `baosys` 代码工程目录放置到目标 Linux 服务器（支持 Ubuntu / Debian / CentOS / Rocky / AlmaLinux），在 `cicd/` 目录下准备好 `cicd.env` 后执行安装：
 
 ```bash
 chmod +x cicd/install-cicd.sh
@@ -57,34 +57,30 @@ chmod +x cicd/install-cicd.sh
 cp cicd/cicd.env.example cicd/cicd.env
 vi cicd/cicd.env
 
-# 2. 原地一键安装 / 更新（无参执行；后续修改 cicd/cicd.env 后再次执行同一命令即可生效）
+# 2. 原地安装 / 更新 Jenkins 与配套运行环境（无参执行；后续修改 cicd/cicd.env 后重跑同一命令即可生效）
 sudo bash cicd/install-cicd.sh
 ```
 
+> **首次部署应用**：`install-cicd.sh` 仅负责安装好 Jenkins 流水线与配套环境（Docker、网络、JWT 密钥、PostgreSQL），**不会自动触发应用构建**。脚本完成后，打开终端输出的 Jenkins 地址 → 进入 **`baosys-deploy`** → 点击 **Build with Parameters**（默认 `SOURCE_MODE=local`）→ 点击 **Build** 即可完成首个版本编译上线。
+
 常用配置项（均直接在 `cicd/cicd.env` 中修改后重跑 `sudo bash cicd/install-cicd.sh`）：
 - **对外暴露内置 PostgreSQL 端口**：设 `EXPOSE_POSTGRES_PORT=true`（可按需修改 `POSTGRES_HOST_PORT`）
-- **仅初始化环境不自动触发首版构建**：设 `INITIAL_LOCAL_BUILD=false`
-- **触发首版构建后不前台等待（后台构建）**：设 `WAIT_INITIAL_BUILD=false`
 - **跳过数据库自动初始化**：设 `SKIP_DB_INIT=true`
 - **指定其他本地工程目录或纯远程 Git 模式**：修改 `LOCAL_SOURCE_DIR` / `DEFAULT_SOURCE_MODE=git` / `GIT_REPO_URL` / `WATCH_BRANCH` / `TRIGGER_MODE`
 
-**安装脚本自动化初始化流程：**
+**安装脚本自动化初始化流程（共 7 步）：**
 1. **前置配置与端口检测**：检查同目录存在 `cicd.env`；前置检测 `JENKINS_PORT`、`APP_HTTP_PORT`（及可选 `POSTGRES_HOST_PORT`）占用情况，若被其他进程占用立即报错退出（当前实例自身占用则自动放行以支持平滑更新）；
 2. **目录级命名空间隔离**：`NAMESPACE` 留空时默认取工程目录名（例如 `/opt/baosys-dev/cicd` → `baosys-dev`，Compose 项目 `baosys-dev-jenkins` / `baosys-dev-app`、网络 `baosys-dev-net`、本地镜像前缀 `baosys-dev-*`），同机放置多份工程目录并错开端口即可全隔离并存；
 3. 检测并自动安装 Docker CE 与 Docker Compose v2；
-4. **原地初始化运行时目录（零文件复制）**：在当前 `cicd/runtime/` 下创建持久化数据与状态目录，自动回写 `CICD_DIR` 与 `LOCAL_SOURCE_DIR` 至 `cicd/cicd.env`：
-   - `SERVER_HOST` 留空时自动探测本机局域网 IP；
-   - `WEBHOOK_TOKEN`、`JENKINS_ADMIN_PASSWORD`、`DB_PASSWORD`、`DEFAULT_ADMIN_PASSWORD` 留空时**自动生成随机强密码**并写回同一份 `cicd/cicd.env`（后续重跑自动保留，不再出现密码被覆盖问题）；
+4. **原地初始化运行时目录与配置持久化（零文件复制）**：在当前 `cicd/runtime/` 下创建持久化数据与状态目录，自动回写 `CICD_DIR`、`LOCAL_SOURCE_DIR` 与 `DOCKER_GID` 至 `cicd/cicd.env`：
+   - `SERVER_HOST` 留空时自动探测本机局域网 IP；修改 `SERVER_HOST` 或端口后重跑自动同步默认 `APP_PUBLIC_ORIGIN`（自定义域名保留不变）；
+   - `WEBHOOK_TOKEN`、`JENKINS_ADMIN_PASSWORD`、`DB_PASSWORD`、`DEFAULT_ADMIN_PASSWORD` 留空时**自动生成随机强密码**并写回同一份 `cicd/cicd.env`（后续重跑自动保留）；
    - 若未配置 `GIT_REPO_URL` 且检测到本地源码，自动切换为 `TRIGGER_MODE=manual` 纯本地模式，不报错退出；
 5. 首次自动生成 RSA-3072 JWT 签名私钥 `cicd/runtime/data/keys/signing-jwks.json`（后续发版永久复用，不踢掉已登录会话）；
-6. 创建 Docker 隔离网络 `${NAMESPACE}-net`（子网冲突时自动顺延分配，并同步更新 `NGINX_STATIC_IP` 与 `GATEWAY_TRUSTED_PROXIES`）；
-7. 数据库准备：
-   - `BUNDLED_POSTGRES=true`（默认）：自动拉起隔离的内置 PostgreSQL 17 容器（数据存于 `cicd/runtime/data/postgres`，默认 `EXPOSE_POSTGRES_PORT=false` 不对外暴露 5432 端口；如需外部直连，在 `cicd.env` 设 `EXPOSE_POSTGRES_PORT=true` 并调整 `POSTGRES_HOST_PORT` 后重跑脚本）；
-   - `BUNDLED_POSTGRES=false`：连接 `DB_HOST` 指定的已有外部 PostgreSQL 并自动建库；
-8. 构建并启动单机 Jenkins 容器（默认端口 `20000`），将宿主机工程目录直接挂载至容器内 `/opt/baosys-cicd/source`（零复制）并通过 JCasC 自动创建：
-   - `baosys-deploy`：主构建与部署流水线（默认 `SOURCE_MODE=local`，同时支持 `git` 模式与一键回滚）；
-   - `baosys-branch-poller`：SCM 分支定时轮询检测器（纯本地 `manual` 模式下自动停用）；
-9. **首个本地版本自动构建上线**：Jenkins 就绪后默认自动调用 API 触发 `baosys-deploy` 以 `SOURCE_MODE=local` 直接在挂载的本地目录原地编译打包并部署上线（可在前台等待完成，等待期间按 `Ctrl+C` 仅退出等待不影响后台构建）。
+6. 创建/校对 Docker 隔离网络 `${NAMESPACE}-net`（子网冲突时自动顺延分配，并始终确保 `NGINX_STATIC_IP` 与 `GATEWAY_TRUSTED_PROXIES` 同步一致）；
+7. 数据库与 Jenkins 准备：
+   - `BUNDLED_POSTGRES=true`（默认）：自动拉起隔离的内置 PostgreSQL 17 容器（数据存于 `cicd/runtime/data/postgres`，默认不对外暴露 5432 端口）；`BUNDLED_POSTGRES=false` 时连接外部 PostgreSQL 并自动建库（失败立即报错中止）；
+   - 按需构建并启动单机 Jenkins 容器（默认端口 `20000`；镜像与配置均未变更时重跑脚本不会重启现有 Jenkins 实例，避免打断正在运行的任务），挂载宿主机工程目录至 `/opt/baosys-cicd/source` 并通过 JCasC 自动创建 `baosys-deploy` 与 `baosys-branch-poller`。
 
 ---
 
@@ -94,8 +90,7 @@ sudo bash cicd/install-cicd.sh
 
 | 触发方式 | 实际使用的 `SOURCE_MODE` | 说明 |
 | --- | --- | --- |
-| **`install-cicd.sh` 首版自动触发** | `local`（默认） | 直接在挂载的本地工程目录原地编译打包，零复制且不调用 `git` 命令；部署成功后同步写入版本与防重状态 |
-| **Jenkins 页面手动点击 Build** | 默认 `local`（可下拉选 `git`） | 选 `local` 直接原地构建宿主机最新源码（改完代码无需重跑 `install-cicd.sh`）；选 `git` 从 `GIT_REPO_URL` 拉取 `TARGET_BRANCH` 到 Jenkins 工作区构建 |
+| **Jenkins 页面手动点击 Build（含首次部署）** | 默认 `local`（可下拉选 `git`） | 选 `local` 直接原地构建宿主机最新源码（改完代码无需重跑 `install-cicd.sh`），零复制且不调用 `git` 命令；选 `git` 从 `GIT_REPO_URL` 拉取 `TARGET_BRANCH` 到 Jenkins 工作区构建 |
 | **Webhook 推送 / 定时轮询触发** | 自动切换为 `git` | 代表远端仓库产生新提交，自动从 `GIT_REPO_URL` 拉取最新代码构建并部署（同提交自动去重） |
 
 ### 3.2 远程分支变更监控（`TRIGGER_MODE`）
@@ -137,9 +132,9 @@ sudo bash cicd/install-cicd.sh
 
 ### 4.1 切换监控仓库 / 分支（或更新 CI/CD 配置）
 
-直接修改当前目录的 `cicd/cicd.env`（如 `GIT_REPO_URL`、`WATCH_BRANCH`、`TRIGGER_MODE`、`EXPOSE_POSTGRES_PORT` 等；不想自动触发构建时将 `INITIAL_LOCAL_BUILD=false`），然后再次无参运行 `install-cicd.sh` 即可原地生效，已有密码、JWT 密钥、PostgreSQL 数据与 Jenkins 历史全部保留：
+直接修改当前目录的 `cicd/cicd.env`（如 `GIT_REPO_URL`、`WATCH_BRANCH`、`TRIGGER_MODE`、`EXPOSE_POSTGRES_PORT` 等），然后再次无参运行 `install-cicd.sh` 即可原地生效，已有密码、JWT 密钥、PostgreSQL 数据与 Jenkins 历史全部保留，且不会触发应用重新构建（Jenkins 镜像与配置无变化时也不会重启 Jenkins 容器）：
 
-> **提示**：`Jenkinsfile` 由 JCasC 在 Jenkins 启动时同步至流水线定义。如果手动修改了 `cicd/pipeline/Jenkinsfile` 或 `cicd/jenkins/casc.yaml`，请重跑 `sudo bash cicd/install-cicd.sh`（或重启 Jenkins 容器）使新流水线定义生效；仅调整 `cicd/cicd.env` 中的应用运行参数（如 `CSRF_ENABLED`、`KEEP_IMAGE_VERSIONS`）在下次构建部署时即可自动读取生效。
+> **提示**：`Jenkinsfile` 由 JCasC 在 Jenkins 启动时同步至流水线定义。如果手动修改了 `cicd/pipeline/Jenkinsfile` 或 `cicd/jenkins/casc.yaml`，请重跑 `sudo bash cicd/install-cicd.sh`（或重启 Jenkins 容器）使新流水线定义生效；仅调整 `cicd/cicd.env` 中的运行与发布参数（如 `CSRF_ENABLED`、`KEEP_IMAGE_VERSIONS`、`HEALTHCHECK_TIMEOUT`、`USE_CN_MIRRORS`）在下次构建部署时即可自动读取生效。
 
 ```bash
 vi cicd/cicd.env
@@ -162,7 +157,9 @@ cat cicd/runtime/state/releases.log
 docker images "<NAMESPACE>-*"
 ```
 
-回滚步骤：在 Jenkins `baosys-deploy` 点击 **Build with Parameters** → `ACTION` 选 `rollback-only` → `ROLLBACK_VERSION` 填入目标版本号 → 点击 **Build**（跳过编译打包，约 15 秒完成容器切换与探活，不依赖外网与 Git 连通性）。
+回滚步骤：
+- **自动回滚（默认开启 `AUTO_ROLLBACK=true`）**：当新版本在启动或健康检查阶段失败且存在上一稳定镜像版本时，流水线会自动将 `release.env` 与运行容器切回上一版本并验证恢复健康（失败版本不会写入 `releases.log`）。
+- **手动秒级回滚**：在 Jenkins `baosys-deploy` 点击 **Build with Parameters** → `ACTION` 选 `rollback-only` → `ROLLBACK_VERSION` 填入目标版本号 → 点击 **Build**（跳过编译打包，约 15 秒完成容器切换与探活，不依赖外网与 Git 连通性）。
 
 ### 4.4 常用排查命令
 
@@ -200,6 +197,15 @@ ls -lh cicd/runtime/logs/
 
 ## 6. 生产与安全建议
 
-- **网络与镜像加速**：中国大陆服务器保持 `USE_CN_MIRRORS=true`（阿里云 Docker/Maven + npmmirror + 清华 Jenkins 插件源）；海外服务器在安装前将 `USE_CN_MIRRORS=false` 即可直连官方源。
+- **网络与镜像加速**：中国大陆服务器保持 `USE_CN_MIRRORS=true`（阿里云 Docker/Maven + npmmirror + 清华 Jenkins 插件源）；如需改用稳定镜像站或企业私有 Harbor，可在 `cicd.env` 中配置 `DOCKER_REGISTRY_MIRRORS` 以及 `JENKINS_IMAGE` / `MAVEN_JDK_IMAGE` / `BASE_JRE_IMAGE` / `POSTGRES_IMAGE` / `NGINX_IMAGE` 等基础镜像覆写项。
+- **构建提速与磁盘治理**：
+  - 应用镜像已升级为 Spring Boot 4 分层 JAR 构建（配 `.dockerignore`）并在流水线并行打包；
+  - `baosys-common-ui` 与 `baosys-manager-ui` 未改动时，流水线自动复用 `cicd/runtime/cache/frontend-dist` 跳过 `npm ci` 与前端编译（勾选 `FORCE_REBUILD` 可强制全量刷新前端）；
+  - 每次发版后自动按 `KEEP_IMAGE_VERSIONS` 清理旧镜像、按 `DOCKER_BUILD_CACHE_LIMIT`（默认 `5GB`）裁剪 Build Cache，并将 `releases.log` 控制在最近 200 条内。
+- **Jenkins 插件版本固化（可选）**：首次搭建完成并确认流水线正常运行后，可从已验证的 Jenkins 容器导出精确版本快照覆盖 `cicd/jenkins/plugins.txt`，实现未来重装 100% 一致：
+  ```bash
+  docker compose --env-file cicd/cicd.env -f cicd/jenkins/docker-compose.jenkins.yml exec -T baosys-jenkins \
+    jenkins-plugin-cli --list --output txt > cicd/jenkins/plugins.txt
+  ```
 - **公网 HTTPS 部署**：默认 Nginx 宿主机端口监听 HTTP `8080`，适合小团队内网开发/测试机快速开箱体验；若使用 `APP_HTTP_PORT=80`，安装脚本会自动生成不带 `:80` 的 `APP_PUBLIC_ORIGIN` 以匹配 OAuth2/OIDC 校验。若直接暴露公网，建议在前端加装 TLS 证书（或宿主机反代终结 HTTPS），在 `cicd.env` 中配置 `APP_PUBLIC_ORIGIN=https://your-domain.example.com` 并开启 `CSRF_ENABLED=true`，将 `OAUTH2_CLIENT_SECRET_HASH` 替换为 `{bcrypt}...` 编码密钥，并在首次登录后关闭 `DEFAULT_ADMIN_ENABLED=false` 或修改初始管理员密码。
 - **数据备份**：本机持久化状态均集中在 `cicd/cicd.env` 与 `cicd/runtime/`（含 `data/keys/signing-jwks.json`、`data/postgres/`、`jenkins_home/`、`state/`），定期备份即可完整恢复。

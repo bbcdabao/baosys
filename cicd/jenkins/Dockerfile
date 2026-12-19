@@ -5,9 +5,13 @@
 # - 多阶段拷贝 Docker CLI + Docker Compose v2 插件（DooD 模式调用宿主机引擎）
 # - 构建期自动预装所有必需插件，并按 USE_CN_MIRRORS 切换国内加速或官方源
 # ==============================================================================
-FROM maven:3.9-eclipse-temurin-25 AS maven-jdk25
-FROM docker:27-cli AS docker-cli
-FROM jenkins/jenkins:lts-jdk21
+ARG MAVEN_JDK_IMAGE=maven:3.9-eclipse-temurin-25
+ARG DOCKER_CLI_IMAGE=docker:27-cli
+ARG JENKINS_IMAGE=jenkins/jenkins:lts-jdk21
+
+FROM ${MAVEN_JDK_IMAGE} AS maven-jdk25
+FROM ${DOCKER_CLI_IMAGE} AS docker-cli
+FROM ${JENKINS_IMAGE}
 
 ARG USE_CN_MIRRORS=true
 
@@ -47,10 +51,10 @@ RUN if [ "${USE_CN_MIRRORS}" = "true" ]; then \
       ( \
         JENKINS_UC=https://mirrors.tuna.tsinghua.edu.cn/jenkins/updates/current/update-center.json \
         JENKINS_UC_DOWNLOAD=https://mirrors.tuna.tsinghua.edu.cn/jenkins \
-        jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt \
-      ) || jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt; \
+        jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt \
+      ) || jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt; \
     else \
-      jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt; \
+      jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt; \
     fi
 
 USER jenkins

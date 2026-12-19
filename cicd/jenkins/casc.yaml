@@ -56,6 +56,8 @@ jenkins:
             value: "/opt/jdk-25"
           - key: "KEEP_IMAGE_VERSIONS"
             value: "${KEEP_IMAGE_VERSIONS:-5}"
+          - key: "HEALTHCHECK_TIMEOUT"
+            value: "${HEALTHCHECK_TIMEOUT:-90}"
 
 unclassified:
   location:
@@ -109,6 +111,7 @@ jobs:
           stringParam('ROLLBACK_VERSION', '', '仅当 ACTION=rollback-only 时必填，如 1.0.0-local-b1-152e921')
           booleanParam('SKIP_TESTS', true, '是否跳过 Maven 单元测试（默认跳过加快发版）')
           booleanParam('FORCE_REBUILD', false, '即使目标分支最新提交与上次已部署提交一致，也强制重新构建部署')
+          booleanParam('AUTO_ROLLBACK', true, '新版本启动或健康检查失败时，自动回滚至上一稳定镜像版本')
         }
         if (enableWebhook) {
           triggers {
@@ -129,21 +132,14 @@ jobs:
                   defaultValue('')
                 }
                 genericVariable {
-                  key('WEBHOOK_PUSHER_GITEA')
-                  value('$.pusher.username')
+                  key('WEBHOOK_SENDER')
+                  value('$.sender.login')
                   expressionType('JSONPath')
                   regexpFilter('')
                   defaultValue('')
                 }
                 genericVariable {
-                  key('WEBHOOK_PUSHER_GITEE')
-                  value('$.pusher.name')
-                  expressionType('JSONPath')
-                  regexpFilter('')
-                  defaultValue('')
-                }
-                genericVariable {
-                  key('WEBHOOK_PUSHER_GITLAB')
+                  key('WEBHOOK_USER_GITLAB')
                   value('$.user_username')
                   expressionType('JSONPath')
                   regexpFilter('')
@@ -156,7 +152,7 @@ jobs:
               silentResponse(false)
               regexpFilterText('$WEBHOOK_REF|$WEBHOOK_AFTER')
               regexpFilterExpression('^refs/heads/' + quotedBranch + '\\|(?!0000000000000000000000000000000000000000)[0-9a-fA-F]{40}$')
-              causeString('Webhook 推送触发: $WEBHOOK_REF (操作人: $WEBHOOK_PUSHER_GITEA$WEBHOOK_PUSHER_GITEE$WEBHOOK_PUSHER_GITLAB)')
+              causeString('Webhook 推送触发: $WEBHOOK_REF (操作人: $WEBHOOK_SENDER$WEBHOOK_USER_GITLAB)')
             }
           }
         }

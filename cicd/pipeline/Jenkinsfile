@@ -6,6 +6,29 @@ String extractPomVersion() {
     return pomVer ?: '1.0.0'
 }
 
+void buildAppImage(String suffix, String contextDir) {
+    dir(env.BUILD_DIR) {
+        withEnv(["IMG_SUFFIX=${suffix}", "IMG_CONTEXT=${contextDir}"]) {
+            sh composeShellLib() + '''
+                set -e
+                base_jre="$(read_cicd_env BASE_JRE_IMAGE)"
+                [ -n "${base_jre}" ] || base_jre="eclipse-temurin:25-jre"
+                name="${EFFECTIVE_IMAGE_PREFIX}-${IMG_SUFFIX}"
+                echo ">>> 构建分层镜像 ${name}:${APP_VERSION} (基础镜像: ${base_jre})"
+                docker build \
+                    --build-arg "BASE_IMAGE=${base_jre}" \
+                    --label "org.opencontainers.image.version=${APP_VERSION}" \
+                    --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
+                    --label "baosys.namespace=${EFFECTIVE_NAMESPACE}" \
+                    --label "baosys.branch=${BUILD_BRANCH}" \
+                    -t "${name}:${APP_VERSION}" \
+                    -t "${name}:latest" \
+                    "${IMG_CONTEXT}"
+            '''
+        }
+    }
+}
+
 String composeShellLib() {
     return '''
 read_cicd_env() {
@@ -59,6 +82,39 @@ run_compose() {
         fi
     )
 }
+
+get_healthcheck_timeout() {
+    _t="$(read_cicd_env HEALTHCHECK_TIMEOUT)"
+    [ -n "${_t}" ] || _t="${HEALTHCHECK_TIMEOUT:-90}"
+    case "${_t}" in
+        ''|*[!0-9]*) _t=90 ;;
+    esac
+    if [ "${_t}" -lt 15 ]; then
+        _t=15
+    fi
+    printf '%s' "${_t}"
+}
+
+wait_health() {
+    local service="$1"
+    local url="$2"
+    local max_wait
+    max_wait="$(get_healthcheck_timeout)"
+    local elapsed=0
+    echo ">>> 等待 ${service} 就绪 (${url}，超时: ${max_wait}s)..."
+    while [ ${elapsed} -lt ${max_wait} ]; do
+        body="$(run_compose exec -T baosys-nginx wget -qO- -T 3 "${url}" 2>/dev/null || true)"
+        if printf '%s' "${body}" | grep -q '"status":"UP"'; then
+            echo ">>> ${service} 已就绪 (${elapsed}s)"
+            return 0
+        fi
+        sleep 3
+        elapsed=$((elapsed + 3))
+    done
+    echo "ERROR: ${service} 在 ${max_wait}s 内未就绪，输出最近日志："
+    run_compose logs --tail 80 "${service}" || true
+    return 1
+}
 '''
 }
 
@@ -92,6 +148,8 @@ pipeline {
                     env.SAFE_BRANCH = branch.replaceAll('[^a-zA-Z0-9._-]', '-')
                     env.DEPLOY_ACTION = (params.ACTION ?: 'build-and-deploy').trim()
                     env.SKIP_DUPLICATE = 'false'
+                    env.DEPLOY_STARTED = 'false'
+                    env.PREV_VERSION = ''
                     env.EFFECTIVE_NAMESPACE = (env.NAMESPACE ?: 'baosys-cicd').trim()
                     env.EFFECTIVE_IMAGE_PREFIX = (env.IMAGE_PREFIX ?: env.EFFECTIVE_NAMESPACE).trim()
 
@@ -103,9 +161,10 @@ pipeline {
                         triggerSource = 'poll'
                     }
                     env.TRIGGER_SOURCE = triggerSource
+                    def webhookActor = (env.WEBHOOK_SENDER ?: env.WEBHOOK_USER_GITLAB ?: '').trim()
 
                     // Webhook 推送与定时轮询代表远端 Git 仓库有新提交，自动切换为 git 模式拉取；
-                    // 手动触发与安装脚本首版自动触发默认走 local 模式（直接原地构建，零复制、不调用 git 命令）
+                    // 手动触发默认走 local 模式（直接原地构建，零复制、不调用 git 命令）
                     def sourceMode = (params.SOURCE_MODE ?: env.DEFAULT_SOURCE_MODE ?: 'local').trim().toLowerCase()
                     if (triggerSource == 'webhook' || triggerSource == 'poll') {
                         sourceMode = 'git'
@@ -120,9 +179,9 @@ pipeline {
 
                     echo "============================================================"
                     echo "命名空间    : ${env.EFFECTIVE_NAMESPACE} (镜像前缀: ${env.EFFECTIVE_IMAGE_PREFIX})"
-                    echo "触发来源    : ${env.TRIGGER_SOURCE} (TRIGGER_MODE=${env.TRIGGER_MODE ?: 'both'})"
+                    echo "触发来源    : ${env.TRIGGER_SOURCE}${webhookActor ? " (推送人: ${webhookActor})" : ''} (TRIGGER_MODE=${env.TRIGGER_MODE ?: 'both'})"
                     echo "源码模式    : ${env.EFFECTIVE_SOURCE_MODE} (默认: ${env.DEFAULT_SOURCE_MODE ?: 'local'})"
-                    echo "执行模式    : ${env.DEPLOY_ACTION}"
+                    echo "执行模式    : ${env.DEPLOY_ACTION} (失败自动回滚: ${params.AUTO_ROLLBACK != false})"
                     if (env.EFFECTIVE_SOURCE_MODE == 'local') {
                         echo "本地构建目录: ${env.BUILD_DIR}（原地构建，零复制）"
                     } else {
@@ -146,7 +205,7 @@ pipeline {
                         dir(env.BUILD_DIR) {
                             def hasPom = sh(script: 'test -f pom.xml', returnStatus: true) == 0
                             if (!hasPom) {
-                                error("未检测到本地源码工程（缺少 ${env.BUILD_DIR}/pom.xml）。请确认在完整工程目录下运行 install-cicd.sh（或通过 --source-dir 指定目录），或手动将 SOURCE_MODE 切换为 git。")
+                                error("未检测到本地源码工程（缺少 ${env.BUILD_DIR}/pom.xml）。请确认在完整工程目录下运行 install-cicd.sh（或在 cicd.env 中配置 LOCAL_SOURCE_DIR），或手动将 SOURCE_MODE 切换为 git。")
                             }
 
                             // 纯文本读取 .git/HEAD 与 refs（全程不调用 git 命令），用于生成版本标识与后续轮询去重
@@ -233,7 +292,7 @@ pipeline {
                         poll: false,
                         extensions: [
                             [$class: 'CleanBeforeCheckout'],
-                            [$class: 'CloneOption', depth: 1, noTags: false, reference: '', shallow: true]
+                            [$class: 'CloneOption', depth: 1, noTags: true, reference: '', shallow: true]
                         ],
                         userRemoteConfigs: [remoteConfig]
                     ])
@@ -289,56 +348,101 @@ pipeline {
             }
             steps {
                 script {
-                    def skipTestsFlag = params.SKIP_TESTS ? '-DskipTests' : ''
-                    def mirrorFlags = ''
-                    def npmEnvPrefix = ''
-                    if ((env.USE_CN_MIRRORS ?: 'true').trim().toLowerCase() == 'true') {
-                        mirrorFlags = '-DnodeDownloadRoot=https://npmmirror.com/mirrors/node/ -DnpmDownloadRoot=https://registry.npmmirror.com/npm/-/'
-                        npmEnvPrefix = 'NPM_CONFIG_REGISTRY=https://registry.npmmirror.com'
-                    }
                     dir(env.BUILD_DIR) {
-                        sh """
-                            set -e
-                            mkdir -p "\${NODE_INSTALL_CACHE}"
-                            ${npmEnvPrefix} mvn -B -s /opt/maven/conf/settings.xml clean verify \
-                                ${skipTestsFlag} \
-                                -Dmaven.source.skip=true \
-                                -Dnode.install.dir="\${NODE_INSTALL_CACHE}" \
-                                ${mirrorFlags}
-                            ls -lh baosys-manager/baosys-manager-service/target/baosys-manager.jar
-                            ls -lh baosys-manager-web/target/baosys-manager-web.jar
-                        """
+                        withEnv([
+                            "SKIP_TESTS_FLAG=${params.SKIP_TESTS ? '-DskipTests' : ''}",
+                            "FORCE_REBUILD_FLAG=${params.FORCE_REBUILD ? 'true' : 'false'}"
+                        ]) {
+                            sh composeShellLib() + '''
+                                set -e
+                                use_cn="$(read_cicd_env USE_CN_MIRRORS)"
+                                [ -n "${use_cn}" ] || use_cn="${USE_CN_MIRRORS:-true}"
+                                mirror_flags=""
+                                if [ "${use_cn}" = "true" ]; then
+                                    mirror_flags="-DnodeDownloadRoot=https://npmmirror.com/mirrors/node/ -DnpmDownloadRoot=https://registry.npmmirror.com/npm/-/"
+                                    export NPM_CONFIG_REGISTRY="https://registry.npmmirror.com"
+                                fi
+
+                                mvn_threads="$(read_cicd_env MAVEN_THREADS)"
+                                [ -n "${mvn_threads}" ] || mvn_threads="1C"
+                                thread_flag=""
+                                if [ "${mvn_threads}" != "1" ]; then
+                                    thread_flag="-T ${mvn_threads}"
+                                fi
+
+                                # 前端源码哈希缓存：baosys-common-ui 与 baosys-manager-ui 未改动时直接复用缓存 dist/ 并跳过 npm ci/build
+                                ui_cache_dir="/opt/baosys-cicd/cache/frontend-dist"
+                                ui_hash=""
+                                skip_frontend_flag=""
+                                if [ -d baosys-common-ui ] && [ -d baosys-manager-ui ]; then
+                                    ui_hash="$(
+                                        find baosys-common-ui baosys-manager-ui \
+                                            \\( -name node_modules -o -name dist -o -name test-results -o -name playwright-report -o -name .git \\) -prune \
+                                            -o -type f -print \
+                                        | LC_ALL=C sort \
+                                        | while IFS= read -r f; do
+                                            printf '%s\\n' "${f}"
+                                            sha256sum "${f}"
+                                        done | sha256sum | awk '{print $1}'
+                                    )"
+                                    cached_hash="$(cat "${ui_cache_dir}/ui.hash" 2>/dev/null || true)"
+                                    if [ "${FORCE_REBUILD_FLAG}" != "true" ] && [ -n "${ui_hash}" ] && [ "${ui_hash}" = "${cached_hash}" ] && [ -f "${ui_cache_dir}/dist/index.html" ]; then
+                                        echo ">>> 前端源码未变更 (hash=${ui_hash})，命中持久化缓存，跳过 npm ci 与前端打包！"
+                                        rm -rf baosys-manager-ui/dist
+                                        mkdir -p baosys-manager-ui/dist
+                                        cp -a "${ui_cache_dir}/dist/." baosys-manager-ui/dist/
+                                        skip_frontend_flag="-Dskip.frontend=true"
+                                    else
+                                        echo ">>> 前端源码已变更或首次/强制构建，将执行完整前端打包..."
+                                    fi
+                                fi
+
+                                mkdir -p "${NODE_INSTALL_CACHE}"
+                                mvn -B ${thread_flag} -s /opt/maven/conf/settings.xml clean verify \
+                                    ${SKIP_TESTS_FLAG} \
+                                    ${skip_frontend_flag} \
+                                    -Dmaven.source.skip=true \
+                                    -Dnode.install.dir="${NODE_INSTALL_CACHE}" \
+                                    ${mirror_flags}
+
+                                # 仅在本次实际执行了前端打包时原子更新缓存
+                                if [ -z "${skip_frontend_flag}" ] && [ -n "${ui_hash}" ] && [ -f baosys-manager-ui/dist/index.html ]; then
+                                    rm -rf "${ui_cache_dir}/dist.tmp"
+                                    mkdir -p "${ui_cache_dir}/dist.tmp"
+                                    cp -a baosys-manager-ui/dist/. "${ui_cache_dir}/dist.tmp/"
+                                    rm -rf "${ui_cache_dir}/dist"
+                                    mv "${ui_cache_dir}/dist.tmp" "${ui_cache_dir}/dist"
+                                    printf '%s\\n' "${ui_hash}" > "${ui_cache_dir}/ui.hash"
+                                    echo ">>> 已更新前端构建缓存 (hash=${ui_hash})"
+                                fi
+
+                                ls -lh baosys-manager/baosys-manager-service/target/baosys-manager.jar
+                                ls -lh baosys-manager-web/target/baosys-manager-web.jar
+                            '''
+                        }
                     }
                 }
             }
         }
 
-        stage('5. 打包版本化 Docker 镜像') {
+        stage('5. 并行打包版本化 Docker 镜像') {
             when {
                 expression { env.DEPLOY_ACTION == 'build-and-deploy' && env.SKIP_DUPLICATE != 'true' }
             }
-            steps {
-                dir(env.BUILD_DIR) {
-                    sh '''
-                        set -e
-                        build_image() {
-                            local name="${EFFECTIVE_IMAGE_PREFIX}-$1"
-                            local ctx="$2"
-                            echo ">>> 构建镜像 ${name}:${APP_VERSION}"
-                            docker build \
-                                --build-arg BASE_IMAGE=eclipse-temurin:25-jre \
-                                --label "org.opencontainers.image.version=${APP_VERSION}" \
-                                --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
-                                --label "baosys.namespace=${EFFECTIVE_NAMESPACE}" \
-                                --label "baosys.branch=${BUILD_BRANCH}" \
-                                -t "${name}:${APP_VERSION}" \
-                                -t "${name}:latest" \
-                                "${ctx}"
+            parallel {
+                stage('打包 baosys-manager') {
+                    steps {
+                        script {
+                            buildAppImage('manager', 'baosys-manager/baosys-manager-service')
                         }
-
-                        build_image "manager" "baosys-manager/baosys-manager-service"
-                        build_image "manager-web" "baosys-manager-web"
-                    '''
+                    }
+                }
+                stage('打包 baosys-manager-web') {
+                    steps {
+                        script {
+                            buildAppImage('manager-web', 'baosys-manager-web')
+                        }
+                    }
                 }
             }
         }
@@ -371,14 +475,30 @@ pipeline {
                 expression { env.SKIP_DUPLICATE != 'true' }
             }
             steps {
+                script {
+                    if (env.DEPLOY_ACTION == 'build-and-deploy') {
+                        def prevVer = sh(
+                            script: '''
+                                cur="$(awk -F= '/^[[:space:]]*APP_VERSION=/{v=substr($0, index($0,"=")+1); gsub(/\\r$/,"",v); print v; exit}' /opt/baosys-cicd/state/release.env 2>/dev/null || true)"
+                                if [ -n "${cur}" ] && [ "${cur}" != "latest" ] && [ "${cur}" != "${APP_VERSION}" ] \
+                                    && docker image inspect "${EFFECTIVE_IMAGE_PREFIX}-manager:${cur}" >/dev/null 2>&1 \
+                                    && docker image inspect "${EFFECTIVE_IMAGE_PREFIX}-manager-web:${cur}" >/dev/null 2>&1; then
+                                    printf '%s' "${cur}"
+                                fi
+                            ''',
+                            returnStdout: true
+                        ).trim()
+                        if (prevVer) {
+                            env.PREV_VERSION = prevVer
+                            echo ">>> 已记录上一可回滚版本: ${prevVer}（本次部署或探活失败时自动回滚: ${params.AUTO_ROLLBACK != false}）"
+                        }
+                    }
+                    env.DEPLOY_STARTED = 'true'
+                }
                 sh composeShellLib() + '''
                     set -e
                     mkdir -p /opt/baosys-cicd/state
                     printf 'APP_VERSION=%s\\n' "${APP_VERSION}" > /opt/baosys-cicd/state/release.env
-                    printf '%s | build=#%s | ns=%s | mode=%s | source=%s | action=%s | branch=%s | version=%s\\n' \
-                        "$(date '+%Y-%m-%d %H:%M:%S')" "${BUILD_NUMBER}" "${EFFECTIVE_NAMESPACE}" "${EFFECTIVE_SOURCE_MODE}" \
-                        "${TRIGGER_SOURCE}" "${DEPLOY_ACTION}" "${BUILD_BRANCH}" "${APP_VERSION}" \
-                        >> /opt/baosys-cicd/state/releases.log
 
                     bundled_pg="$(read_cicd_env BUNDLED_POSTGRES)"
                     [ -n "${bundled_pg}" ] || bundled_pg="true"
@@ -392,8 +512,12 @@ pipeline {
                         nginx_was_running="true"
                     fi
 
-                    echo ">>> 启动/更新应用服务 (命名空间: ${EFFECTIVE_NAMESPACE}-app)"
-                    run_compose up -d --force-recreate --remove-orphans baosys-manager baosys-manager-web
+                    echo ">>> 启动/更新应用服务 (命名空间: ${EFFECTIVE_NAMESPACE}-app，版本: ${APP_VERSION})"
+                    if ! run_compose up -d --force-recreate --remove-orphans baosys-manager baosys-manager-web; then
+                        echo "ERROR: 应用容器启动或健康依赖失败，输出最近日志："
+                        run_compose logs --tail 80 baosys-manager baosys-manager-web || true
+                        exit 1
+                    fi
 
                     echo ">>> 启动并校验 Nginx 统一路由入口"
                     run_compose up -d baosys-nginx
@@ -410,7 +534,7 @@ pipeline {
 
                     run_compose exec -T baosys-nginx nginx -t
                     if [ "${nginx_was_running}" = "true" ]; then
-                        echo ">>> Nginx 已在运行，执行热重载以刷新上游容器 IP..."
+                        echo ">>> Nginx 已在运行，执行热重载以刷新配置..."
                         run_compose exec -T baosys-nginx nginx -s reload
                     fi
                 '''
@@ -424,26 +548,6 @@ pipeline {
             steps {
                 sh composeShellLib() + '''
                     set -e
-                    wait_health() {
-                        local service="$1"
-                        local url="$2"
-                        local max_wait=90
-                        local elapsed=0
-                        echo ">>> 等待 ${service} 就绪 (${url})..."
-                        while [ ${elapsed} -lt ${max_wait} ]; do
-                            body="$(run_compose exec -T baosys-nginx wget -qO- -T 3 "${url}" 2>/dev/null || true)"
-                            if printf '%s' "${body}" | grep -q '"status":"UP"'; then
-                                echo ">>> ${service} 已就绪 (${elapsed}s)"
-                                return 0
-                            fi
-                            sleep 3
-                            elapsed=$((elapsed + 3))
-                        done
-                        echo "ERROR: ${service} 在 ${max_wait}s 内未就绪，输出最近日志："
-                        run_compose logs --tail 80 "${service}" || true
-                        return 1
-                    }
-
                     wait_health "baosys-manager" "http://baosys-manager:9090/baosys-manager/actuator/health/readiness"
                     wait_health "baosys-manager-web" "http://baosys-manager-web:8080/actuator/health/readiness"
 
@@ -462,6 +566,11 @@ pipeline {
                     printf '%s\\n' "${oidc_body}" | head -c 200
                     echo ""
 
+                    # 全部健康检查通过后再写入发布历史与防重状态，避免失败版本污染状态文件
+                    printf '%s | build=#%s | ns=%s | mode=%s | source=%s | action=%s | branch=%s | version=%s\\n' \
+                        "$(date '+%Y-%m-%d %H:%M:%S')" "${BUILD_NUMBER}" "${EFFECTIVE_NAMESPACE}" "${EFFECTIVE_SOURCE_MODE}" \
+                        "${TRIGGER_SOURCE}" "${DEPLOY_ACTION}" "${BUILD_BRANCH}" "${APP_VERSION}" \
+                        >> /opt/baosys-cicd/state/releases.log
                     if [ "${DEPLOY_ACTION}" = "build-and-deploy" ] && [ -n "${GIT_FULL_SHA:-}" ]; then
                         printf '%s:%s\\n' "${BUILD_BRANCH}" "${GIT_FULL_SHA}" > /opt/baosys-cicd/state/last-deployed.state
                     fi
@@ -484,10 +593,13 @@ pipeline {
                     echo "访问入口：${public_origin}/baosys-manager/"
                     echo "============================================================"
                 '''
+                script {
+                    env.DEPLOY_STARTED = 'false'
+                }
             }
         }
 
-        stage('9. 清理历史多余镜像') {
+        stage('9. 清理历史镜像与构建缓存') {
             when {
                 expression { env.DEPLOY_ACTION == 'build-and-deploy' && env.SKIP_DUPLICATE != 'true' }
             }
@@ -503,10 +615,10 @@ pipeline {
                         keep_val=1
                     fi
 
-                    # 仅清理当前命名空间的悬空镜像，避免误伤宿主机其他项目
+                    # 1. 仅清理当前命名空间的悬空镜像，避免误伤宿主机其他项目
                     docker image prune -f --filter "label=baosys.namespace=${EFFECTIVE_NAMESPACE}" >/dev/null 2>&1
 
-                    # 总计保留 keep_val 个版本（含当前版本），因此除当前版本外保留 keep_val - 1 个历史版本
+                    # 2. 保留最近 keep_val 个版本（含当前版本），清理多余旧 tag
                     keep_others=$((keep_val - 1))
                     for suffix in manager manager-web; do
                         repo="${EFFECTIVE_IMAGE_PREFIX}-${suffix}"
@@ -520,6 +632,19 @@ pipeline {
                             docker rmi "${repo}:${tag}" >/dev/null 2>&1 || true
                         done
                     done
+
+                    # 3. 限制 Docker Build Cache 体积上限，防止长期运行写满磁盘
+                    cache_limit="$(read_cicd_env DOCKER_BUILD_CACHE_LIMIT)"
+                    [ -n "${cache_limit}" ] || cache_limit="5GB"
+                    echo ">>> 清理多余 Docker Build Cache（保留上限: ${cache_limit}）..."
+                    docker builder prune -f --keep-storage="${cache_limit}" >/dev/null 2>&1 \
+                        || docker builder prune -f --filter "until=168h" >/dev/null 2>&1 || true
+
+                    # 4. 限制 releases.log 最大保留 200 条记录，避免无限增长
+                    if [ -f /opt/baosys-cicd/state/releases.log ]; then
+                        tail -n 200 /opt/baosys-cicd/state/releases.log > /opt/baosys-cicd/state/releases.log.tmp \
+                            && mv /opt/baosys-cicd/state/releases.log.tmp /opt/baosys-cicd/state/releases.log
+                    fi
                 '''
             }
         }
@@ -531,7 +656,7 @@ pipeline {
                 if (env.DEPLOY_ACTION == 'build-and-deploy' && env.SKIP_DUPLICATE != 'true' && !params.SKIP_TESTS && env.BUILD_DIR) {
                     try {
                         dir(env.BUILD_DIR) {
-                            junit allowEmptyResults: true, testResults: '**/target/surefire-reports/*.xml'
+                            junit allowEmptyResults: true, testResults: 'baosys-*/target/surefire-reports/*.xml,baosys-*/*/target/surefire-reports/*.xml'
                         }
                     } catch (Throwable e) {
                         echo "跳过 JUnit 测试报告归档（可能尚未安装 junit 插件）: ${e.message}"
@@ -540,7 +665,34 @@ pipeline {
             }
         }
         failure {
-            echo "流水线执行失败！请检查上方阶段日志。"
+            script {
+                if (env.DEPLOY_ACTION == 'build-and-deploy' && env.DEPLOY_STARTED == 'true' && params.AUTO_ROLLBACK != false && env.PREV_VERSION?.trim()) {
+                    echo "============================================================"
+                    echo "检测到新版本 [${env.APP_VERSION}] 部署或探活失败，开始自动回滚至上一版本 [${env.PREV_VERSION}]..."
+                    echo "============================================================"
+                    try {
+                        sh composeShellLib() + '''
+                            set -e
+                            printf 'APP_VERSION=%s\\n' "${PREV_VERSION}" > /opt/baosys-cicd/state/release.env
+                            run_compose up -d --force-recreate --remove-orphans baosys-manager baosys-manager-web
+                            run_compose up -d baosys-nginx
+                            run_compose exec -T baosys-nginx nginx -s reload 2>/dev/null || true
+                            wait_health "baosys-manager" "http://baosys-manager:9090/baosys-manager/actuator/health/readiness"
+                            wait_health "baosys-manager-web" "http://baosys-manager-web:8080/actuator/health/readiness"
+                            printf '%s | build=#%s | ns=%s | mode=%s | source=%s | action=auto-rollback | branch=%s | version=%s (from=%s)\\n' \
+                                "$(date '+%Y-%m-%d %H:%M:%S')" "${BUILD_NUMBER}" "${EFFECTIVE_NAMESPACE}" "${EFFECTIVE_SOURCE_MODE}" \
+                                "${TRIGGER_SOURCE}" "${BUILD_BRANCH}" "${PREV_VERSION}" "${APP_VERSION}" \
+                                >> /opt/baosys-cicd/state/releases.log
+                        '''
+                        currentBuild.description = "${currentBuild.description ?: ''} | 失败已自动回滚至 ${env.PREV_VERSION}"
+                        echo ">>> 自动回滚成功！线上已恢复至稳定版本: ${env.PREV_VERSION}"
+                    } catch (Throwable rollbackErr) {
+                        echo "ERROR: 自动回滚至 [${env.PREV_VERSION}] 失败: ${rollbackErr.message}，请手动排查并执行 rollback-only！"
+                    }
+                } else {
+                    echo "流水线执行失败！请检查上方阶段日志。"
+                }
+            }
         }
     }
 }

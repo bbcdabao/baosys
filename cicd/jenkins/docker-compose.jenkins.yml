@@ -7,6 +7,9 @@ services:
       dockerfile: Dockerfile
       args:
         USE_CN_MIRRORS: "${USE_CN_MIRRORS:-true}"
+        MAVEN_JDK_IMAGE: "${MAVEN_JDK_IMAGE:-maven:3.9-eclipse-temurin-25}"
+        DOCKER_CLI_IMAGE: "${DOCKER_CLI_IMAGE:-docker:27-cli}"
+        JENKINS_IMAGE: "${JENKINS_IMAGE:-jenkins/jenkins:lts-jdk21}"
     image: ${IMAGE_PREFIX:-baosys-cicd}-jenkins:lts
     restart: unless-stopped
     ports:
