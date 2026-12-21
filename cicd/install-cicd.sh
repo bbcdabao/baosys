@@ -60,6 +60,16 @@ calc_hash() {
 read_state()  { [[ -f "$1" ]] && cat_files "$1" 2>/dev/null | tr -d '\r\n' || true; }
 write_state() { printf '%s\n' "$2" | ${SUDO} tee "$1" >/dev/null; ${SUDO} chown 1000:1000 "$1"; }
 
+read_env_value() {
+    local file="$1" key="$2" val=""
+    [[ -r "${file}" ]] || return 0
+    val="$(grep -E "^[[:space:]]*${key}=" "${file}" 2>/dev/null | tail -n 1 | cut -d'=' -f2- | tr -d '\r' || true)"
+    if [[ "${val}" =~ ^\"(.*)\"$ || "${val}" =~ ^\'(.*)\'$ ]]; then
+        val="${BASH_REMATCH[1]}"
+    fi
+    printf '%s' "${val}"
+}
+
 load_env_file() {
     local line key val
     while IFS= read -r line || [[ -n "${line}" ]]; do
@@ -489,6 +499,51 @@ load_and_check_config() {
 # ==============================================================================
 # Step 2: 检测并安装 Docker、Docker Compose v2 与 curl
 # ==============================================================================
+install_docker_cn() {
+    local pkgs=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
+    local os_id="" codename="" mirror base distro pm
+    os_id="$(read_env_value /etc/os-release ID | tr '[:upper:]' '[:lower:]')"
+    codename="$(read_env_value /etc/os-release VERSION_CODENAME)"
+    [[ -n "${codename}" ]] || codename="$(read_env_value /etc/os-release UBUNTU_CODENAME)"
+
+    if command -v apt-get >/dev/null 2>&1 && [[ "${os_id}" =~ ^(ubuntu|debian)$ && -n "${codename}" ]]; then
+        ${SUDO} apt-get update -y && ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg || return 1
+        ${SUDO} install -m 0755 -d /etc/apt/keyrings
+        local arch
+        arch="$(dpkg --print-architecture)"
+        for mirror in "https://mirrors.aliyun.com/docker-ce/linux" "https://mirrors.tuna.tsinghua.edu.cn/docker-ce/linux"; do
+            base="${mirror}/${os_id}"
+            log "使用国内源安装 Docker CE (${base})..."
+            if curl -fsSL --connect-timeout 15 --max-time 60 "${base}/gpg" | ${SUDO} gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg \
+                && ${SUDO} chmod a+r /etc/apt/keyrings/docker.gpg \
+                && printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.gpg] %s %s stable\n' "${arch}" "${base}" "${codename}" | ${SUDO} tee /etc/apt/sources.list.d/docker.list >/dev/null \
+                && ${SUDO} apt-get update -y \
+                && ${SUDO} env DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}"; then
+                return 0
+            fi
+            warn "国内源 ${base} 安装失败，尝试下一个源..."
+            ${SUDO} rm -f /etc/apt/sources.list.d/docker.list /etc/apt/keyrings/docker.gpg
+        done
+    elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
+        pm="$(command -v dnf >/dev/null 2>&1 && echo dnf || echo yum)"
+        distro="$([[ "${os_id}" == "fedora" ]] && echo fedora || echo centos)"
+        for mirror in "https://mirrors.aliyun.com/docker-ce/linux" "https://mirrors.tuna.tsinghua.edu.cn/docker-ce/linux"; do
+            base="${mirror}/${distro}"
+            log "使用国内源安装 Docker CE (${base})..."
+            if curl -fsSL --connect-timeout 15 --max-time 60 "${base}/docker-ce.repo" \
+                | sed "s|https://download.docker.com/linux/${distro}|${base}|g" \
+                | ${SUDO} tee /etc/yum.repos.d/docker-ce.repo >/dev/null \
+                && ${SUDO} "${pm}" install -y "${pkgs[@]}"; then
+                return 0
+            fi
+            warn "国内源 ${base} 安装失败，尝试下一个源..."
+            ${SUDO} rm -f /etc/yum.repos.d/docker-ce.repo
+            ${SUDO} "${pm}" clean metadata >/dev/null 2>&1 || true
+        done
+    fi
+    return 1
+}
+
 ensure_docker() {
     local docker_just_installed="false"
 
@@ -498,12 +553,15 @@ ensure_docker() {
     fi
 
     if ! command -v docker >/dev/null 2>&1; then
-        log "未检测到 Docker，使用官方脚本安装 Docker CE 与 Compose 插件..."
+        log "未检测到 Docker，开始自动安装 Docker CE 与 Compose 插件..."
         command -v curl >/dev/null 2>&1 || { err "缺少 curl 无法自动安装 Docker，请手动安装后重试。"; exit 1; }
         if [[ "${USE_CN_MIRRORS}" == "true" ]]; then
-            curl -fsSL --connect-timeout 15 https://get.docker.com | ${SUDO} sh -s -- --mirror Aliyun
+            install_docker_cn || {
+                warn "国内镜像直装失败，回退尝试 get.docker.com..."
+                curl -fsSL --connect-timeout 15 --max-time 60 https://get.docker.com | ${SUDO} sh -s -- --mirror Aliyun
+            }
         else
-            curl -fsSL --connect-timeout 15 https://get.docker.com | ${SUDO} sh
+            curl -fsSL --connect-timeout 15 --max-time 60 https://get.docker.com | ${SUDO} sh
         fi
         docker_service_ctl enable_start
         docker_just_installed="true"

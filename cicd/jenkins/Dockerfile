@@ -57,4 +57,9 @@ RUN if [ "${USE_CN_MIRRORS}" = "true" ]; then \
       jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt; \
     fi
 
+# 预先创建挂载父目录并授权给 jenkins，避免 Docker 自动以 root 创建导致
+# local 模式下 dir('/opt/baosys-cicd/source') 无法创建同级 source@tmp
+RUN mkdir -p /opt/baosys-cicd /opt/baosys-cicd/cache \
+    && chown -R jenkins:jenkins /opt/baosys-cicd
+
 USER jenkins
