@@ -152,7 +152,7 @@ node scripts/init-subsystem.cjs --code CRM --slug crm --name-zh 客户管理 --n
    - 网关只负责路由、JWT 认证、入口权限校验、共享 CSRF 校验与 SPA 静态资源托管，**不承载业务 CRUD，不直连数据库**。
    - 纳入默认构建的网关建议同步提供与 `baosys-manager-web` 同构的 `Dockerfile` 与 `.dockerignore`。
 3. **`application.yml` 必需配置模板**（导入 `classpath:baosys/gateway.yml` 会自动嵌套加载运维基线、日志基线、JWT 验签基线，并复用代理头、静态资源缓存、SPA 默认设置、共享 CSRF 校验及 `/actuator/health/**`、`/actuator/info` 探针放行）：
-   - **方式 A（同仓主线子系统，推荐，参考 `baosys-ai-web`）**：在 `baosys-common-gateway` 的 `baosys/gateway.yml` 统一维护全站路由并集与 `access-rules`，各子系统网关的 `application.yml` 仅需约 12 行：
+   - **方式 A（同仓主线子系统，推荐，参考 `baosys-manager-web`、`baosys-ai-web`）**：在 `baosys-common-gateway` 的 `baosys/gateway.yml` 统一维护全站路由并集与 `access-rules`，各子系统网关的 `application.yml` 仅需约 12 行：
      ```yaml
      server:
        port: ${<UPPER_SLUG>_GATEWAY_PORT:8082}

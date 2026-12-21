@@ -1,11 +1,15 @@
 # ==============================================================================
 # 子系统路由：BaoSys AI 智能中台（启用 ENABLE_AI=true 时由脚本自动启用为 20-baosys-ai.conf）
 # 访问入口：http://<SERVER_HOST>:8080/baosys-ai/
+# 说明：通过变量引用上游以配合 nginx.conf 的 resolver 127.0.0.11 实现动态 DNS 解析，
+#       避免容器重建换 IP 导致 502；API 路径关闭代理缓冲以支持真流式 SSE 推送。
 # ==============================================================================
+
+set $baosys_ai_web "http://baosys-ai-web:8082";
 
 # 1. 业务 API 保留外部路径转发给 AI Web 网关（关闭代理缓冲以兼容 SSE 流式响应）
 location ^~ /api/baosys-ai/ {
-    proxy_pass http://baosys-ai-web:8082;
+    proxy_pass $baosys_ai_web;
     proxy_buffering off;
     proxy_read_timeout 180s;
 }
@@ -15,5 +19,6 @@ location = /baosys-ai {
     return 308 /baosys-ai/$is_args$args;
 }
 location ^~ /baosys-ai/ {
-    proxy_pass http://baosys-ai-web:8082/;
+    rewrite ^/baosys-ai/(.*)$ /$1 break;
+    proxy_pass $baosys_ai_web;
 }

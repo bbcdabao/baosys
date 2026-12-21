@@ -3,15 +3,19 @@
 # 使用方式：
 #   1. 复制本文件为 20-baosys-<子系统名>.conf（例如 20-baosys-notes.conf）
 #   2. 替换 <slug> 与 <web_port>（与 docker-compose.app.yml 中服务名和端口保持一致）
-#   3. 执行 docker compose --env-file /opt/baosys-cicd/cicd.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml exec -T baosys-nginx nginx -t && reload
+#   3. 执行 docker compose --env-file cicd/cicd.env --env-file cicd/runtime/state/release.env -f cicd/deploy/docker-compose.app.yml exec -T baosys-nginx nginx -t && reload
+# 说明：通过变量引用上游以启用 resolver 动态 DNS 解析；带前缀剥离的 location 使用 rewrite ... break。
 # ==============================================================================
 
+# set $baosys_<slug>_web "http://baosys-<slug>-web:<web_port>";
+#
 # location ^~ /api/baosys-<slug>/ {
-#     proxy_pass http://baosys-<slug>-web:<web_port>;
+#     proxy_pass $baosys_<slug>_web;
 # }
 # location = /baosys-<slug> {
 #     return 308 /baosys-<slug>/$is_args$args;
 # }
 # location ^~ /baosys-<slug>/ {
-#     proxy_pass http://baosys-<slug>-web:<web_port>/;
+#     rewrite ^/baosys-<slug>/(.*)$ /$1 break;
+#     proxy_pass $baosys_<slug>_web;
 # }

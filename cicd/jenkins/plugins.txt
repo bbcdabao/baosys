@@ -1,3 +1,8 @@
+# BaoSys Jenkins 预装插件清单
+# 支持 plugin:version 精确版本锁定语法（例如 git:5.2.1）。
+# 首次构建就绪后，如需完全固化内网版本快照，可执行以下命令从已验证容器中导出精确版本列表覆盖本文件：
+#   docker compose --env-file cicd/cicd.env -f cicd/jenkins/docker-compose.jenkins.yml exec -T baosys-jenkins \
+#     jenkins-plugin-cli --list --output txt > cicd/jenkins/plugins.txt
 git
 workflow-aggregator
 pipeline-stage-view
@@ -7,4 +12,5 @@ job-dsl
 credentials-binding
 timestamper
 ansicolor
+junit
 localization-zh-cn

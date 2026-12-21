@@ -1,2 +1,6 @@
+# 仅发送运行时产物与 Dockerfile 至 Docker 构建上下文，减少上下文体积与传输耗时
 *
+!Dockerfile
+!target
+target/*
 !target/baosys-ai-web.jar

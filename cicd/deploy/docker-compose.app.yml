@@ -3,17 +3,18 @@ name: ${NAMESPACE:-baosys-cicd}-app
 services:
   # 可选内置 PostgreSQL 17 + pgvector（仅当 BUNDLED_POSTGRES=true 时启用 --profile bundled-db 拉起，不对外暴露 5432 端口）
   baosys-postgres:
-    image: pgvector/pgvector:pg17
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg17}
     profiles:
       - bundled-db
     restart: unless-stopped
+    shm_size: 256m
     environment:
       TZ: Asia/Shanghai
       POSTGRES_DB: "${DB_NAME:-baosys_db}"
       POSTGRES_USER: "${DB_USERNAME:-baosys}"
       POSTGRES_PASSWORD: "${DB_PASSWORD}"
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/data/postgres:/var/lib/postgresql/data
+      - ${CICD_DIR:-..}/runtime/data/postgres:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-baosys} -d ${DB_NAME:-baosys_db}"]
       interval: 5s
@@ -27,7 +28,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
-      JAVA_OPTS: "-Xms512m -Xmx1024m"
+      JAVA_OPTS: "-Xms512m -Xmx1024m -XX:+ExitOnOutOfMemoryError"
       MANAGER_PORT: "9090"
       MANAGER_CONTEXT_PATH: "/baosys-manager"
       MANAGER_FORWARD_HEADERS_STRATEGY: "framework"
@@ -35,21 +36,29 @@ services:
       DB_USERNAME: "${DB_USERNAME}"
       DB_PASSWORD: "${DB_PASSWORD}"
       MANAGER_DB_SCHEMA: "${MANAGER_DB_SCHEMA:-manager}"
-      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
       JWT_JWK_SET_LOCATION: "file:/keys/signing-jwks.json"
       JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
       OAUTH2_CLIENT_SECRET_HASH: "${OAUTH2_CLIENT_SECRET_HASH:-{noop}local-dev-client-secret}"
-      OAUTH2_REDIRECT_URI: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/login/oauth2/code/baosys"
-      MANAGER_PUBLIC_ORIGIN: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}"
-      # Nginx 单入口部署时置空，使子系统目录与登录重定向回退为相对路径（/baosys-manager/、/baosys-ai/），自动跟随当前 Origin。
+      OAUTH2_REDIRECT_URI: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/login/oauth2/code/baosys"
+      MANAGER_PUBLIC_ORIGIN: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}"
+      # Nginx 单入口部署时置空，使子系统目录与登录重定向回退为相对路径（如 /baosys-manager/、/baosys-ai/），自动跟随当前 Origin。
       BASE_URL: ""
       DEFAULT_ADMIN_ENABLED: "${DEFAULT_ADMIN_ENABLED:-true}"
       DEFAULT_ADMIN_USERNAME: "${DEFAULT_ADMIN_USERNAME:-admin}"
       DEFAULT_ADMIN_PASSWORD: "${DEFAULT_ADMIN_PASSWORD}"
       LOGGING_FILE_PATH: "/logs"
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/data/keys/signing-jwks.json:/keys/signing-jwks.json:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-manager:/logs
+      - ${CICD_DIR:-..}/runtime/data/keys/signing-jwks.json:/keys/signing-jwks.json:ro
+      - ${CICD_DIR:-..}/runtime/logs/baosys-manager:/logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9090 && printf 'GET /baosys-manager/actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
     networks:
       - baosys-net
 
@@ -57,20 +66,27 @@ services:
     image: ${IMAGE_PREFIX:-baosys-cicd}-manager-web:${APP_VERSION:-latest}
     restart: unless-stopped
     depends_on:
-      - baosys-manager
+      baosys-manager:
+        condition: service_healthy
     environment:
       TZ: Asia/Shanghai
-      JAVA_OPTS: "-Xms256m -Xmx512m"
+      JAVA_OPTS: "-Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError"
       GATEWAY_PORT: "8080"
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES}"
       CSRF_ENABLED: "${CSRF_ENABLED:-false}"
       MANAGER_SERVICE_URL: "http://baosys-manager:9090"
       AI_SERVICE_URL: "http://baosys-ai:9092"
-      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
       JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
       LOGGING_FILE_PATH: "/logs"
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-manager-web:/logs
+      - ${CICD_DIR:-..}/runtime/logs/baosys-manager-web:/logs
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
     networks:
       - baosys-net
 
@@ -97,6 +113,14 @@ services:
       AI_RUNTIME_NODE_TIMEOUT_SECONDS: "${AI_RUNTIME_NODE_TIMEOUT_SECONDS:-45}"
       AI_RUNTIME_ROUTER_SHORTLIST_THRESHOLD: "${AI_RUNTIME_ROUTER_SHORTLIST_THRESHOLD:-12}"
       AI_RUNTIME_ROUTER_SHORTLIST_TOP_K: "${AI_RUNTIME_ROUTER_SHORTLIST_TOP_K:-8}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9093/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
     networks:
       - baosys-net
 
@@ -106,11 +130,13 @@ services:
       - ai
     restart: unless-stopped
     depends_on:
-      - baosys-manager
-      - baosys-ai-runtime
+      baosys-manager:
+        condition: service_healthy
+      baosys-ai-runtime:
+        condition: service_healthy
     environment:
       TZ: Asia/Shanghai
-      JAVA_OPTS: "-Xms512m -Xmx1024m"
+      JAVA_OPTS: "-Xms512m -Xmx1024m -XX:+ExitOnOutOfMemoryError"
       AI_PORT: "9092"
       AI_CONTEXT_PATH: "/baosys-ai"
       AI_FORWARD_HEADERS_STRATEGY: "framework"
@@ -118,7 +144,7 @@ services:
       DB_USERNAME: "${DB_USERNAME}"
       DB_PASSWORD: "${DB_PASSWORD}"
       AI_DB_SCHEMA: "${AI_DB_SCHEMA:-ai}"
-      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
       JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
       AI_CRYPTO_MASTER_KEY: "${AI_CRYPTO_MASTER_KEY:-}"
       AI_RUNTIME_ENABLED: "${AI_RUNTIME_ENABLED:-true}"
@@ -127,8 +153,16 @@ services:
       AI_KB_STORAGE_DIR: "/data/kb-docs"
       LOGGING_FILE_PATH: "/logs"
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/data/ai-kb:/data/kb-docs
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-ai:/logs
+      - ${CICD_DIR:-..}/runtime/data/ai-kb:/data/kb-docs
+      - ${CICD_DIR:-..}/runtime/logs/baosys-ai:/logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9092 && printf 'GET /baosys-ai/actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
     networks:
       - baosys-net
 
@@ -138,26 +172,34 @@ services:
       - ai
     restart: unless-stopped
     depends_on:
-      - baosys-manager
-      - baosys-ai
+      baosys-manager:
+        condition: service_healthy
+      baosys-ai:
+        condition: service_healthy
     environment:
       TZ: Asia/Shanghai
-      JAVA_OPTS: "-Xms256m -Xmx512m"
+      JAVA_OPTS: "-Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError"
       AI_GATEWAY_PORT: "8082"
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES}"
       CSRF_ENABLED: "${CSRF_ENABLED:-false}"
       MANAGER_SERVICE_URL: "http://baosys-manager:9090"
       AI_SERVICE_URL: "http://baosys-ai:9092"
-      JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
       JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
       LOGGING_FILE_PATH: "/logs"
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-ai-web:/logs
+      - ${CICD_DIR:-..}/runtime/logs/baosys-ai-web:/logs
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8082 && printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
     networks:
       - baosys-net
 
   baosys-nginx:
-    image: nginx:1.28-alpine
+    image: ${NGINX_IMAGE:-nginx:1.28-alpine}
     restart: unless-stopped
     depends_on:
       - baosys-manager
@@ -167,10 +209,16 @@ services:
     environment:
       TZ: Asia/Shanghai
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy/nginx/conf.d:/etc/nginx/conf.d:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy/nginx/subsystems:/etc/nginx/subsystems:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/nginx:/var/log/nginx
+      - ${CICD_DIR:-..}/deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${CICD_DIR:-..}/deploy/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ${CICD_DIR:-..}/deploy/nginx/subsystems:/etc/nginx/subsystems:ro
+      - ${CICD_DIR:-..}/runtime/logs/nginx:/var/log/nginx
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- -T 3 http://127.0.0.1:8080/nginx-health | grep -q ok"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
     networks:
       baosys-net:
         ipv4_address: ${NGINX_STATIC_IP:-10.228.0.10}

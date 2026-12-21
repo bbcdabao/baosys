@@ -3,10 +3,13 @@ name: ${NAMESPACE:-baosys-cicd}-jenkins
 services:
   baosys-jenkins:
     build:
-      context: ${INSTALL_DIR:-/opt/baosys-cicd}/jenkins
+      context: ${CICD_DIR:-..}/jenkins
       dockerfile: Dockerfile
       args:
         USE_CN_MIRRORS: "${USE_CN_MIRRORS:-true}"
+        MAVEN_JDK_IMAGE: "${MAVEN_JDK_IMAGE:-maven:3.9-eclipse-temurin-25}"
+        DOCKER_CLI_IMAGE: "${DOCKER_CLI_IMAGE:-docker:27-cli}"
+        JENKINS_IMAGE: "${JENKINS_IMAGE:-jenkins/jenkins:lts-jdk21}"
     image: ${IMAGE_PREFIX:-baosys-cicd}-jenkins:lts
     restart: unless-stopped
     ports:
@@ -14,20 +17,26 @@ services:
     group_add:
       - "${DOCKER_GID:-999}"
     env_file:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/cicd.env
+      - ${CICD_DIR:-..}/cicd.env
     environment:
       TZ: Asia/Shanghai
       CASC_JENKINS_CONFIG: /var/jenkins_home/casc_configs/casc.yaml
       JAVA_OPTS: "-Djenkins.install.runSetupWizard=false -Dhudson.model.DirectoryBrowserSupport.CSP= -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Xms512m -Xmx2048m"
       NPM_CONFIG_CACHE: /opt/baosys-cicd/cache/npm
+      GIT_TERMINAL_PROMPT: "0"
+      GIT_SSH_COMMAND: "ssh -o BatchMode=yes"
     volumes:
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/jenkins_home:/var/jenkins_home
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/cache/m2:/opt/baosys-cicd/cache/m2
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/cache/npm:/opt/baosys-cicd/cache/npm
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/deploy:/opt/baosys-cicd/deploy
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/pipeline:/opt/baosys-cicd/pipeline:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/jenkins/casc.yaml:/var/jenkins_home/casc_configs/casc.yaml:ro
-      - ${INSTALL_DIR:-/opt/baosys-cicd}/cicd.env:/opt/baosys-cicd/cicd.env:ro
+      - ${CICD_DIR:-..}/runtime/jenkins_home:/var/jenkins_home
+      - ${CICD_DIR:-..}/runtime/data/ssh:/var/jenkins_home/.ssh:ro
+      - ${CICD_DIR:-..}/runtime/cache/m2:/opt/baosys-cicd/cache/m2
+      - ${CICD_DIR:-..}/runtime/cache/npm:/opt/baosys-cicd/cache/npm
+      - ${CICD_DIR:-..}/runtime/cache/node:/opt/baosys-cicd/cache/node
+      - ${CICD_DIR:-..}/deploy:/opt/baosys-cicd/deploy:ro
+      - ${CICD_DIR:-..}/runtime/state:/opt/baosys-cicd/state
+      - ${CICD_DIR:-..}/pipeline:/opt/baosys-cicd/pipeline:ro
+      - ${LOCAL_SOURCE_DIR:-../..}:/opt/baosys-cicd/source
+      - ${CICD_DIR:-..}/jenkins/casc.yaml:/var/jenkins_home/casc_configs/casc.yaml:ro
+      - ${CICD_DIR:-..}/cicd.env:/opt/baosys-cicd/cicd.env:ro
       - /var/run/docker.sock:/var/run/docker.sock
     extra_hosts:
       - "host.docker.internal:host-gateway"
