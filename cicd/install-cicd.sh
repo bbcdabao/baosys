@@ -14,6 +14,9 @@ ENV_FILE="${CICD_DIR}/cicd.env"
 
 HAS_LOCAL_SOURCE="false"
 AUTO_ORIGIN_USED="false"
+HOST_SSH_DIR=""
+DETECTED_GIT_URL=""
+DETECTED_GIT_BRANCH=""
 
 log()  { echo -e "\033[1;32m[BAOSYS-CICD]\033[0m $*"; }
 warn() { echo -e "\033[1;33m[WARN]\033[0m $*"; }
@@ -100,6 +103,129 @@ ensure_secret() {
 }
 
 sanitize_namespace() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g; s/^[^a-z0-9]+//; s/[-_]+$//'; }
+
+trim_str() { printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+
+is_ssh_git_url() {
+    [[ "$1" =~ ^ssh://[^[:space:]]+/.+$ ]] || [[ "$1" != *"://"* && "$1" =~ ^([A-Za-z0-9._-]+@)?[A-Za-z0-9._-]+:[^[:space:]]+$ ]]
+}
+
+detect_local_git_info() {
+    local git_dir="${1}/.git" head_line=""
+    DETECTED_GIT_URL=""
+    DETECTED_GIT_BRANCH=""
+    ${SUDO} test -f "${git_dir}/HEAD" && ${SUDO} test -f "${git_dir}/config" || return 1
+
+    head_line="$(cat_files "${git_dir}/HEAD" 2>/dev/null | tr -d '\r\n' || true)"
+    [[ "${head_line}" == "ref: refs/heads/"* ]] || return 1
+    DETECTED_GIT_BRANCH="$(trim_str "${head_line#ref: refs/heads/}")"
+
+    DETECTED_GIT_URL="$(cat_files "${git_dir}/config" 2>/dev/null | awk '
+        /^[[:space:]]*\[remote[[:space:]]+"origin"\][[:space:]]*$/ { in_origin=1; next }
+        /^[[:space:]]*\[/ { in_origin=0; next }
+        in_origin && /^[[:space:]]*url[[:space:]]*=/ {
+            sub(/^[[:space:]]*url[[:space:]]*=[[:space:]]*/, ""); gsub(/\r$/, ""); sub(/[[:space:]]+$/, "")
+            print; exit
+        }
+    ' || true)"
+    DETECTED_GIT_URL="$(trim_str "${DETECTED_GIT_URL}")"
+    [[ -n "${DETECTED_GIT_URL}" && -n "${DETECTED_GIT_BRANCH}" ]]
+}
+
+find_host_ssh_dir() {
+    local candidates=() dir f sudo_home=""
+    HOST_SSH_DIR=""
+    if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+        sudo_home="$(getent passwd "${SUDO_USER}" 2>/dev/null | cut -d: -f6 || true)"
+        if [[ -n "${sudo_home}" ]]; then candidates+=("${sudo_home}/.ssh"); fi
+    fi
+    if [[ -n "${HOME:-}" ]]; then candidates+=("${HOME}/.ssh"); fi
+    candidates+=("/root/.ssh")
+
+    for dir in "${candidates[@]}"; do
+        ${SUDO} test -d "${dir}" || continue
+        while IFS= read -r -d '' f; do
+            if ${SUDO} grep -qE '^-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----' "${f}" 2>/dev/null; then
+                HOST_SSH_DIR="${dir}"
+                return 0
+            fi
+        done < <(${SUDO} find "${dir}" -maxdepth 1 -type f ! -name '*.pub' ! -name 'known_hosts*' ! -name 'config' ! -name 'authorized_keys*' -print0 2>/dev/null || true)
+    done
+    return 1
+}
+
+sync_and_verify_git_ssh() {
+    local ssh_dest="${RUNTIME_DIR}/data/ssh" f base escaped_src
+    ${SUDO} mkdir -p "${ssh_dest}"
+    ${SUDO} chmod 700 "${ssh_dest}"
+
+    if ! find_host_ssh_dir; then
+        if [[ "${TRIGGER_MODE}" == "manual" ]]; then
+            ${SUDO} chown -R 1000:1000 "${ssh_dest}"
+            return 0
+        fi
+        err "TRIGGER_MODE=${TRIGGER_MODE} 仅支持 SSH 密钥认证，但在宿主机 ~/.ssh 中未检测到有效私钥。请先配置无口令 SSH 密钥，或将 TRIGGER_MODE 设为 manual。"
+        exit 1
+    fi
+
+    log "同步宿主机 SSH 密钥 (${HOST_SSH_DIR}) 至 Jenkins 目录 (${ssh_dest})..."
+    ${SUDO} find "${ssh_dest}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    while IFS= read -r -d '' f; do
+        base="$(basename -- "${f}")"
+        case "${base}" in
+            config|known_hosts|*.pub)
+                ${SUDO} cp -f "${f}" "${ssh_dest}/${base}"
+                ;;
+            authorized_keys*) ;;
+            *)
+                if ${SUDO} grep -qE '^-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----' "${f}" 2>/dev/null; then
+                    ${SUDO} cp -f "${f}" "${ssh_dest}/${base}"
+                fi
+                ;;
+        esac
+    done < <(${SUDO} find "${HOST_SSH_DIR}" -maxdepth 1 -type f -print0 2>/dev/null || true)
+
+    if ${SUDO} test -f "${ssh_dest}/config"; then
+        escaped_src="$(printf '%s' "${HOST_SSH_DIR}" | sed 's/[&|\\]/\\&/g')"
+        ${SUDO} sed -i -E "s|${escaped_src}/|~/.ssh/|g" "${ssh_dest}/config"
+    fi
+
+    # 先以 root 属主赋权供宿主机 OpenSSH 校验，通过后再切回 Jenkins (UID 1000)
+    ${SUDO} chown -R 0:0 "${ssh_dest}"
+    ${SUDO} chmod 700 "${ssh_dest}"
+    while IFS= read -r -d '' f; do
+        case "$(basename -- "${f}")" in
+            *.pub|known_hosts) ${SUDO} chmod 644 "${f}" ;;
+            *)                 ${SUDO} chmod 600 "${f}" ;;
+        esac
+    done < <(${SUDO} find "${ssh_dest}" -maxdepth 1 -type f -print0 2>/dev/null || true)
+
+    if [[ "${TRIGGER_MODE}" != "manual" ]]; then
+        if ! command -v git >/dev/null 2>&1 || ! command -v ssh >/dev/null 2>&1; then
+            ${SUDO} chown -R 1000:1000 "${ssh_dest}"
+            err "TRIGGER_MODE=${TRIGGER_MODE} 需校验 Git SSH 连通性，但宿主机缺少 git 或 ssh 命令，请先安装后重试。"
+            exit 1
+        fi
+        local tmp_home ls_out=""
+        tmp_home="$(${SUDO} mktemp -d)"
+        ${SUDO} ln -s "${ssh_dest}" "${tmp_home}/.ssh"
+        log "校验 Git 仓库 SSH 连通性与分支权限: ${GIT_REPO_URL} (${WATCH_BRANCH})..."
+        if ! ls_out="$(${SUDO} env HOME="${tmp_home}" GIT_TERMINAL_PROMPT=0 \
+            GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new" \
+            git ls-remote --exit-code --heads "${GIT_REPO_URL}" "refs/heads/${WATCH_BRANCH}" 2>&1)"; then
+            ${SUDO} rm -rf "${tmp_home}"
+            ${SUDO} chown -R 1000:1000 "${ssh_dest}"
+            err "Git 仓库 SSH 连通性或分支权限校验失败（${GIT_REPO_URL} / ${WATCH_BRANCH}）：${ls_out}"
+            err "请确认宿主机已配置无口令 SSH 密钥且有该分支读权限，或将 TRIGGER_MODE 设为 manual。"
+            exit 1
+        fi
+        ${SUDO} rm -rf "${tmp_home}"
+        if ${SUDO} test -f "${ssh_dest}/known_hosts"; then ${SUDO} chmod 644 "${ssh_dest}/known_hosts"; fi
+        log "Git 仓库 SSH 连通性与分支 [${WATCH_BRANCH}] 权限校验通过。"
+    fi
+
+    ${SUDO} chown -R 1000:1000 "${ssh_dest}"
+}
 
 require_enum() {
     local name="$1" allowed="$2" val="${!1:-}"
@@ -193,7 +319,9 @@ load_and_check_config() {
         ${SUDO} sed -i 's/\r$//' "${crlf_files[@]}"
     fi
 
+    local script_cicd_dir="${CICD_DIR}"
     load_env_file "${ENV_FILE}"
+    CICD_DIR="${script_cicd_dir}"
 
     # 1. 命名空间与默认值
     local default_ns
@@ -210,8 +338,8 @@ load_and_check_config() {
     JENKINS_PORT="${JENKINS_PORT:-20000}"            APP_HTTP_PORT="${APP_HTTP_PORT:-8080}"
     POSTGRES_HOST_PORT="${POSTGRES_HOST_PORT:-5432}" BUNDLED_POSTGRES="${BUNDLED_POSTGRES:-true}"
     EXPOSE_POSTGRES_PORT="${EXPOSE_POSTGRES_PORT:-false}" SKIP_DB_INIT="${SKIP_DB_INIT:-false}"
-    DEFAULT_SOURCE_MODE="${DEFAULT_SOURCE_MODE:-local}" TRIGGER_MODE="${TRIGGER_MODE:-both}"
-    WATCH_BRANCH="${WATCH_BRANCH:-main}"             POLL_SCM_CRON="${POLL_SCM_CRON:-H/30 * * * *}"
+    DEFAULT_SOURCE_MODE="${DEFAULT_SOURCE_MODE:-local}"
+    POLL_SCM_CRON="${POLL_SCM_CRON:-H/30 * * * *}"
     USE_CN_MIRRORS="${USE_CN_MIRRORS:-true}"         SUBNET_CIDR="${SUBNET_CIDR:-10.228.0.0/24}"
     NGINX_STATIC_IP="${NGINX_STATIC_IP:-10.228.0.10}" JENKINS_ADMIN_USER="${JENKINS_ADMIN_USER:-admin}"
     DB_NAME="${DB_NAME:-baosys_db}"                  DB_USERNAME="${DB_USERNAME:-baosys}"
@@ -222,8 +350,11 @@ load_and_check_config() {
     JENKINS_IMAGE="${JENKINS_IMAGE:-jenkins/jenkins:lts-jdk21}"
     POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:17-alpine}"
 
+    GIT_REPO_URL="$(trim_str "${GIT_REPO_URL:-}")"
+    WATCH_BRANCH="$(trim_str "${WATCH_BRANCH:-}")"
+    TRIGGER_MODE="$(trim_str "${TRIGGER_MODE:-}")"
+
     require_enum DEFAULT_SOURCE_MODE  "local|git"
-    require_enum TRIGGER_MODE         "both|webhook|poll|manual"
     require_enum BUNDLED_POSTGRES     "true|false"
     require_enum EXPOSE_POSTGRES_PORT "true|false"
     require_enum SKIP_DB_INIT         "true|false"
@@ -250,17 +381,49 @@ load_and_check_config() {
         warn "上级目录 [${src_dir}] 未包含完整 BaoSys 源码，仅支持 git 模式。"
     fi
 
-    # 3. 校验远程仓库与默认源码模式
-    if [[ -z "${GIT_REPO_URL:-}" || "${GIT_REPO_URL}" == *"your-org"* || "${GIT_REPO_URL}" == *"CHANGE_ME"* ]]; then
-        if [[ "${DEFAULT_SOURCE_MODE}" == "local" && "${HAS_LOCAL_SOURCE}" == "true" ]]; then
-            warn "未配置有效远程仓库 GIT_REPO_URL，自动启用纯本地模式（TRIGGER_MODE=manual）。"
-            GIT_REPO_URL=""
-            TRIGGER_MODE="manual"
+    # 3. 确定 GIT_REPO_URL 与 WATCH_BRANCH（要么都配，要么都留空自动检测），再按 TRIGGER_MODE 校验
+    if [[ "${GIT_REPO_URL}" == *"your-org"* || "${GIT_REPO_URL}" == *"CHANGE_ME"* ]]; then
+        GIT_REPO_URL=""
+    fi
+    if [[ -n "${GIT_REPO_URL}" && -z "${WATCH_BRANCH}" ]] || [[ -z "${GIT_REPO_URL}" && -n "${WATCH_BRANCH}" ]]; then
+        err "GIT_REPO_URL 与 WATCH_BRANCH 必须同时配置，或同时留空以启用自动检测。"
+        exit 1
+    elif [[ -z "${GIT_REPO_URL}" && -z "${WATCH_BRANCH}" ]]; then
+        if [[ "${HAS_LOCAL_SOURCE}" == "true" ]] && detect_local_git_info "${LOCAL_SOURCE_DIR}"; then
+            GIT_REPO_URL="${DETECTED_GIT_URL}"
+            WATCH_BRANCH="${DETECTED_GIT_BRANCH}"
+            log "已自动检测到当前工程 Git 仓库与分支: ${GIT_REPO_URL} (${WATCH_BRANCH})"
         else
-            err "请在 ${ENV_FILE} 中配置有效的 GIT_REPO_URL，或在完整源码目录下使用 DEFAULT_SOURCE_MODE=local。"
+            warn "未能从当前工程自动获取 Git 仓库与分支，GIT_REPO_URL 与 WATCH_BRANCH 保持为空。"
+        fi
+    fi
+
+    if [[ -z "${TRIGGER_MODE}" ]]; then
+        TRIGGER_MODE="manual"
+        log "TRIGGER_MODE 未配置，自动设为 manual。"
+    fi
+    require_enum TRIGGER_MODE "both|webhook|poll|manual"
+
+    if [[ "${TRIGGER_MODE}" == "manual" ]]; then
+        log "TRIGGER_MODE=manual：跳过 Git 仓库连通性与 SSH 权限校验。"
+        if [[ "${HAS_LOCAL_SOURCE}" == "false" && -z "${GIT_REPO_URL}" ]]; then
+            err "未检测到本地源码且未配置 GIT_REPO_URL，无法执行构建。"
+            exit 1
+        elif [[ "${DEFAULT_SOURCE_MODE}" == "git" && -z "${GIT_REPO_URL}" ]]; then
+            err "DEFAULT_SOURCE_MODE=git 但未配置 GIT_REPO_URL。"
             exit 1
         fi
-    elif [[ "${HAS_LOCAL_SOURCE}" == "false" && "${DEFAULT_SOURCE_MODE}" == "local" ]]; then
+    else
+        if [[ -z "${GIT_REPO_URL}" || -z "${WATCH_BRANCH}" ]]; then
+            err "TRIGGER_MODE=${TRIGGER_MODE} 要求 GIT_REPO_URL 与 WATCH_BRANCH 必须都已配置（或将 TRIGGER_MODE 设为 manual）。"
+            exit 1
+        fi
+        if ! is_ssh_git_url "${GIT_REPO_URL}"; then
+            err "TRIGGER_MODE=${TRIGGER_MODE} 仅支持 SSH 仓库地址（git@host:org/repo.git 或 ssh://...），当前值: ${GIT_REPO_URL}"
+            exit 1
+        fi
+    fi
+    if [[ "${HAS_LOCAL_SOURCE}" == "false" && "${DEFAULT_SOURCE_MODE}" == "local" ]]; then
         warn "未检测到本地源码，自动将 DEFAULT_SOURCE_MODE 调整为 git。"
         DEFAULT_SOURCE_MODE="git"
     fi
@@ -392,10 +555,14 @@ init_runtime_and_secrets() {
     ${SUDO} mkdir -p \
         "${RUNTIME_DIR}/jenkins_home" \
         "${RUNTIME_DIR}"/cache/{m2,npm,node,frontend-dist} \
-        "${RUNTIME_DIR}"/data/{keys,postgres} \
+        "${RUNTIME_DIR}"/data/{keys,postgres,ssh} \
         "${RUNTIME_DIR}"/logs/{baosys-manager,baosys-manager-web,nginx} \
         "${RUNTIME_DIR}/state"
     [[ "${HAS_LOCAL_SOURCE}" == "false" ]] && ${SUDO} mkdir -p "${LOCAL_SOURCE_DIR}"
+
+    # 同步宿主机 SSH 配置并在非 manual 模式下校验远程仓库与分支权限（校验通过后再回写 cicd.env）
+    sync_and_verify_git_ssh
+
     [[ -f "${RUNTIME_DIR}/state/release.env" ]] || write_state "${RUNTIME_DIR}/state/release.env" "APP_VERSION=latest"
     if [[ "${AUTO_ORIGIN_USED}" == "true" ]]; then
         write_state "${RUNTIME_DIR}/state/auto-origin.state" "${APP_PUBLIC_ORIGIN}"
@@ -418,7 +585,7 @@ init_runtime_and_secrets() {
     sync_env_keys "${ENV_FILE}" \
         CICD_DIR NAMESPACE IMAGE_PREFIX DOCKER_NETWORK_NAME DOCKER_GID \
         SERVER_HOST APP_PUBLIC_ORIGIN LOCAL_SOURCE_DIR \
-        DEFAULT_SOURCE_MODE GIT_REPO_URL TRIGGER_MODE \
+        DEFAULT_SOURCE_MODE GIT_REPO_URL WATCH_BRANCH TRIGGER_MODE \
         EXPOSE_POSTGRES_PORT POSTGRES_HOST_PORT DB_HOST DB_PORT
 
     # 仅对 Jenkins 容器 (UID 1000) 实际写入的目录增量授权
@@ -623,7 +790,14 @@ deploy_jenkins() {
 # 输出部署摘要与手动触发指引
 # ==============================================================================
 print_summary() {
-    local git_repo_display="${GIT_REPO_URL:-（未配置，当前为纯本地构建模式）}"
+    local git_repo_display="（未配置）"
+    if [[ -n "${GIT_REPO_URL:-}" ]]; then
+        git_repo_display="${GIT_REPO_URL} (${WATCH_BRANCH:-未指定})"
+    fi
+    local trigger_display="${TRIGGER_MODE}"
+    if [[ "${TRIGGER_MODE}" == "both" || "${TRIGGER_MODE}" == "poll" ]]; then
+        trigger_display="${TRIGGER_MODE}（轮询: ${POLL_SCM_CRON}）"
+    fi
     local pg_expose_display="未对外暴露"
     if [[ "${BUNDLED_POSTGRES}" == "true" && "${EXPOSE_POSTGRES_PORT}" == "true" ]]; then
         pg_expose_display="已对外映射 ${SERVER_HOST}:${POSTGRES_HOST_PORT} -> 5432"
@@ -651,8 +825,9 @@ print_summary() {
      更新环境配置     : 修改 ${ENV_FILE} 后重新执行 sudo bash ${CICD_DIR}/install-cicd.sh
 
   3. 远程仓库与自动监控 :
-     仓库地址 / 分支  : ${git_repo_display} (${WATCH_BRANCH})
-     触发模式 / 周期  : ${TRIGGER_MODE}（轮询: ${POLL_SCM_CRON}）
+     仓库地址 / 分支  : ${git_repo_display}
+     SSH 密钥同步     : ${HOST_SSH_DIR:-未检测到（仅影响 git 模式）} -> ${RUNTIME_DIR}/data/ssh
+     触发模式         : ${trigger_display}
 EOF
     if [[ -n "${GIT_REPO_URL:-}" && ( "${TRIGGER_MODE}" == "both" || "${TRIGGER_MODE}" == "webhook" ) ]]; then
         cat <<EOF

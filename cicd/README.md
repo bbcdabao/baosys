@@ -4,7 +4,7 @@
 
 支持两种无缝衔接的交付方式：
 - **默认原地零复制本地首发（不调用 Git）**：将整个 `baosys` 工程目录放到目标服务器（如 `/opt/baosys/`），在 `cicd/` 目录准备好 `cicd.env` 后运行 `install-cicd.sh` 装好 Jenkins 与配套运行环境。随后打开 Jenkins 页面，在 `baosys-deploy` 中直接点击构建（默认 `SOURCE_MODE=local`），Jenkins 容器会在挂载的工程目录原地编译打包并上线，全程零源码复制、无需联网拉取 Git 仓库。
-- **后续 Git 自动化迭代**：若在 `cicd.env` 中配置了 `GIT_REPO_URL`，后续成员向指定分支提交代码时，Jenkins 会自动通过 **Webhook 推送** 或 **SCM 定时轮询** 发现变更并自动切换为 `git` 模式在 Jenkins 工作区拉取新代码、打包版本化镜像、滚动更新本机容器并探活（已部署过的同提交自动去重，不重复构建）。
+- **后续 Git(SSH) 自动化迭代**：安装脚本会自动从当前工程 `.git` 读取 `GIT_REPO_URL` 与 `WATCH_BRANCH` 并回写到 `cicd.env`（默认 `TRIGGER_MODE=manual` 确保首版安全）。确认宿主机配置好无口令 SSH 密钥后，在 `cicd.env` 中将 `TRIGGER_MODE` 切换为 `both` / `poll` / `webhook` 并重跑 `install-cicd.sh`，即可启用 **Webhook 推送** 或 **SCM 定时轮询**，自动拉取最新代码、打包版本化镜像、滚动更新并探活（已部署过的同提交自动去重）。
 
 ---
 
@@ -13,19 +13,20 @@
 ```text
 cicd/
 ├── install-cicd.sh                       # 【核心】一键安装/更新脚本（原地执行，检装 Docker、生成密钥/密码、初始化 DB/网络、启动 Jenkins）
+├── uninstall-cicd.sh                     # 【核心】一键完全卸载脚本（清理当前实例容器、本地构建镜像、隔离网络与 runtime/，保留 cicd.env）
 ├── cicd.env.example                      # 统一配置模板（脱敏，复制为同目录 cicd.env 后使用）
 ├── README.md                             # 本文档
 ├── runtime/                              # 【运行期自动生成，已被 .gitignore 忽略】全部持久化数据与状态
 │   ├── jenkins_home/                     # Jenkins 持久化数据
 │   ├── cache/{m2,npm,node,frontend-dist}/ # Maven、npm、Node.js 与前端产物持久化缓存（前端无改动自动跳过重打）
-│   ├── data/{keys,postgres}/             # JWT RSA 签名私钥与内置 PostgreSQL 数据目录
+│   ├── data/{keys,postgres,ssh}/         # JWT RSA 签名私钥、内置 PostgreSQL 数据与同步给 Jenkins 的只读 SSH 密钥目录
 │   ├── logs/                             # 各应用服务与 Nginx 宿主机日志
 │   └── state/                            # release.env / releases.log / last-deployed.state
 ├── jenkins/
 │   ├── Dockerfile                        # 定制 Jenkins 镜像（内置 Git + JDK 25 + Maven 3.9 + Docker CLI + 预装插件）
 │   ├── plugins.txt                       # 预装 Jenkins 插件清单
 │   ├── settings.xml                      # Maven 镜像与持久化 .m2 缓存配置
-│   ├── casc.yaml                         # JCasC 配置（自动初始化管理员、Git 凭据、Webhook 推送与 SCM 轮询任务）
+│   ├── casc.yaml                         # JCasC 配置（自动初始化管理员、Webhook 推送与 SCM 轮询任务）
 │   └── docker-compose.jenkins.yml        # Jenkins 容器编排（默认端口 20000）
 ├── deploy/
 │   ├── docker-compose.app.yml            # 应用与可选内置数据库编排（baosys-postgres + baosys-manager + baosys-manager-web + baosys-nginx）
@@ -42,7 +43,7 @@ cicd/
     └── GenerateSigningKey.java           # RSA-3072 JWKSet 签名私钥生成工具（仅首次生成，升级永久复用）
 ```
 
-> **提示**：推荐直接将**整个 `baosys` 工程目录**放到目标服务器专供流水线使用（例如 `/opt/baosys/`），原地执行安装即可直接挂载源码原地构建（默认 `SOURCE_MODE=local`，零复制、不调用 `git` 命令；甚至可将 `GIT_REPO_URL` 留空以纯本地模式运行）。如果只上传单独的 `cicd/` 目录，则需在 `cicd.env` 中配置有效的 `GIT_REPO_URL` 并由 Jenkins 远程拉取构建。`cicd/cicd.env` 与 `cicd/runtime/` 均已被根目录 `.gitignore` 忽略。
+> **提示**：推荐直接将**整个 `baosys` 工程目录**放到目标服务器专供流水线使用（例如 `/opt/baosys/`），原地执行安装即可直接挂载源码原地构建（默认 `SOURCE_MODE=local`、`TRIGGER_MODE=manual`，零复制、不强制联网）。若工程为 `git clone` 所得且 `GIT_REPO_URL` 与 `WATCH_BRANCH` 同时留空，脚本会自动读取并回写至 `cicd.env`。如果只上传单独的 `cicd/` 目录，则需在 `cicd.env` 中同时配置 SSH 格式的 `GIT_REPO_URL` 与 `WATCH_BRANCH` 并在宿主机配好无口令 SSH 密钥。`cicd/cicd.env` 与 `cicd/runtime/` 均已被根目录 `.gitignore` 忽略。
 
 ---
 
@@ -75,7 +76,8 @@ sudo bash cicd/install-cicd.sh
 4. **原地初始化运行时目录与配置持久化（零文件复制）**：在当前 `cicd/runtime/` 下创建持久化数据与状态目录，自动回写 `CICD_DIR`、`LOCAL_SOURCE_DIR` 与 `DOCKER_GID` 至 `cicd/cicd.env`：
    - `SERVER_HOST` 留空时自动探测本机局域网 IP；修改 `SERVER_HOST` 或端口后重跑自动同步默认 `APP_PUBLIC_ORIGIN`（自定义域名保留不变）；
    - `WEBHOOK_TOKEN`、`JENKINS_ADMIN_PASSWORD`、`DB_PASSWORD`、`DEFAULT_ADMIN_PASSWORD` 留空时**自动生成随机强密码**并写回同一份 `cicd/cicd.env`（后续重跑自动保留）；
-   - 若未配置 `GIT_REPO_URL` 且检测到本地源码，自动切换为 `TRIGGER_MODE=manual` 纯本地模式，不报错退出；
+   - `GIT_REPO_URL` 与 `WATCH_BRANCH` **要么同时配置，要么同时留空**（只配其一将报错退出）；两者都留空时自动从当前工程 `.git` 读取并回写至 `cicd.env`；
+   - `TRIGGER_MODE` 留空时自动设为 `manual` 并回写（跳过 Git 连通与 SSH 权限检查；若宿主机已有 SSH 密钥仍会静默同步至 `cicd/runtime/data/ssh/`）；设为 `both` / `webhook` / `poll` 时，强制校验 `GIT_REPO_URL`（仅支持 SSH 地址）与 `WATCH_BRANCH` 均已配置，并校验宿主机无口令 SSH 密钥及目标分支远程连通权限；
 5. 首次自动生成 RSA-3072 JWT 签名私钥 `cicd/runtime/data/keys/signing-jwks.json`（后续发版永久复用，不踢掉已登录会话）；
 6. 创建/校对 Docker 隔离网络 `${NAMESPACE}-net`（子网冲突时自动顺延分配，并始终确保 `NGINX_STATIC_IP` 与 `GATEWAY_TRUSTED_PROXIES` 同步一致）；
 7. 数据库与 Jenkins 准备：
@@ -93,16 +95,22 @@ sudo bash cicd/install-cicd.sh
 | **Jenkins 页面手动点击 Build（含首次部署）** | 默认 `local`（可下拉选 `git`） | 选 `local` 直接原地构建宿主机最新源码（改完代码无需重跑 `install-cicd.sh`），零复制且不调用 `git` 命令；选 `git` 从 `GIT_REPO_URL` 拉取 `TARGET_BRANCH` 到 Jenkins 工作区构建 |
 | **Webhook 推送 / 定时轮询触发** | 自动切换为 `git` | 代表远端仓库产生新提交，自动从 `GIT_REPO_URL` 拉取最新代码构建并部署（同提交自动去重） |
 
-### 3.2 远程分支变更监控（`TRIGGER_MODE`）
+### 3.2 远程分支变更监控（`TRIGGER_MODE`）与 SSH 认证
 
-通过 `cicd.env` 中的 `TRIGGER_MODE` 选择远程仓库分支变更发现方式：
+`GIT_REPO_URL`、`WATCH_BRANCH` 与 `TRIGGER_MODE` 遵循简洁的两段式规则：
+1. **仓库与分支成对配置**：`GIT_REPO_URL` 与 `WATCH_BRANCH` 必须同时填写或同时留空（仅填其一会报错退出）；两者同时留空时，`install-cicd.sh` 自动从当前工程 `.git` 读取 `origin` 地址与当前分支并回写至 `cicd.env`。
+2. **仅支持 SSH 密钥认证**：不再使用明文 `GIT_USERNAME` / `GIT_PASSWORD`。脚本会自动将宿主机 `~/.ssh` 中的私钥、公钥、`config`、`known_hosts` 同步至 `cicd/runtime/data/ssh/`（属主 `1000:1000`，严格权限）并只读挂载到 Jenkins 容器 `/var/jenkins_home/.ssh`。
+3. **按 `TRIGGER_MODE` 决定是否强校验连通性**：
 
 | `TRIGGER_MODE` | 工作方式 | 适用场景 |
-| --- | --- | --- |
-| **`both`（默认）** | 同时启用 **Webhook 推送（秒级触发）** + **SCM 定时轮询（默认每 30 分钟兜底）** | 通用推荐。首版用本地目录原地直接上线，后续推送/轮询自动走 `git` 增量更新；内置同一分支同一 Commit **自动去重**（含本地首版与首次轮询去重） |
-| **`webhook`** | 仅通过 Git 平台 Push Webhook 触发，`baosys-branch-poller` 自动停用 | 自建内网 Gitea/GitLab，或 Jenkins 拥有公网访问地址 |
-| **`poll`** | 仅通过 Jenkins 原生 `baosys-branch-poller` 定时 `git ls-remote` 检测，无代码变更时不产生构建记录 | **无公网 IP 的公司内网服务器**对接 GitHub / Gitee / GitLab 云端仓库，免配置 Webhook |
-| **`manual`** | 关闭 Webhook 与定时轮询，仅通过 `install-cicd.sh` 或 Jenkins 页面手动触发 | **纯本地 / 无外网交付环境**（`GIT_REPO_URL` 留空时自动启用此模式） |
+| :--- | :--- | :--- |
+| **`manual`（留空默认）** | 关闭 Webhook 与定时轮询，仅手动触发；**不做** Git 仓库连通与 SSH 权限校验（若宿主机已有 SSH 密钥会静默同步） | **首版快速本地验证 / 离线交付环境**。验证稳定后可修改 `TRIGGER_MODE` 并重跑 `install-cicd.sh` 平滑开启自动监控 |
+| **`both`** | 同时启用 **Webhook 推送（秒级触发）** + **SCM 定时轮询（默认每 30 分钟兜底）**，安装期强校验 SSH 仓库与分支权限 | 通用推荐。首版用本地目录原地直接上线，后续推送/轮询自动走 `git` 增量更新；内置同一分支同一 Commit **自动去重** |
+| **`webhook`** | 仅通过 Git 平台 Push Webhook 触发，`baosys-branch-poller` 自动停用，安装期强校验 SSH 仓库与分支权限 | 自建内网 Gitea/GitLab，或 Jenkins 拥有公网访问地址 |
+| **`poll`** | 仅通过 Jenkins 原生 `baosys-branch-poller` 定时检测，无代码变更时不产生构建记录，安装期强校验 SSH 仓库与分支权限 | **无公网 IP 的公司内网服务器**对接 GitHub / Gitee / GitLab 云端仓库，免配置 Webhook |
+
+> **如何从 `manual` 切换为 Git 自动监控（切勿在 Jenkins 页面手改）**：
+> 因为 Jenkins 任务由 JCasC（`casc.yaml`）统一管理，在网页端手改配置会被容器重启覆盖。正确步骤：在宿主机配好无口令 SSH 密钥（确认 `GIT_REPO_URL` 为 `git@...` 或 `ssh://...` 格式）→ 编辑 `cicd/cicd.env` 将 `TRIGGER_MODE` 改为 `both` / `poll` / `webhook` → 重跑 `sudo bash cicd/install-cicd.sh` 即可原地生效（不影响运行中的应用容器，不丢失数据库与历史构建）。
 
 ### 3.3 配置 Webhook 推送（`both` 或 `webhook` 模式）
 
@@ -124,7 +132,7 @@ sudo bash cicd/install-cicd.sh
 ### 3.4 定时轮询说明（`both` 或 `poll` 模式）
 
 - 在 `cicd.env` 中配置 `POLL_SCM_CRON`（默认 `H/30 * * * *`，即每 30 分钟检查一次）。
-- **私有仓库**：在 `cicd.env` 填写 `GIT_USERNAME` 与 `GIT_PASSWORD`（GitHub / Gitee / GitLab 推荐使用 Personal Access Token）；**公开仓库**两者留空即可免密拉取。
+- **SSH 密钥要求**：非 `manual` 模式下，仅支持 SSH 仓库地址（`git@host:org/repo.git` 或 `ssh://...`），且宿主机 `~/.ssh` 中需配置**无口令的部署私钥**并具备目标分支读权限；`install-cicd.sh` 会在安装期自动同步密钥并通过 `git ls-remote` 预检连通性与分支权限。
 
 ---
 
@@ -177,6 +185,25 @@ docker compose --env-file cicd/cicd.env --env-file cicd/runtime/state/release.en
 # 查看宿主机持久化日志目录
 ls -lh cicd/runtime/logs/
 ```
+
+### 4.5 完全卸载当前 CI/CD 环境
+
+如需彻底清除当前实例的运行环境（恢复到未安装时的干净状态），执行同级卸载脚本：
+
+```bash
+# 交互确认（输入 yes 后执行）
+sudo bash cicd/uninstall-cicd.sh
+
+# 或跳过交互确认直接卸载
+sudo bash cicd/uninstall-cicd.sh -y
+```
+
+卸载脚本仅按当前实例命名空间清理，**不会影响宿主机 Docker 服务、公共基础镜像或其他项目**：
+- 停止并删除当前实例的所有容器（`${NAMESPACE}-jenkins`、`${NAMESPACE}-app`，含内置 PostgreSQL 与 Nginx）；
+- 删除本地构建产生的所有镜像（`${IMAGE_PREFIX}-*`）；
+- 删除当前实例的 Docker 隔离网络（`${DOCKER_NETWORK_NAME}`）；
+- 彻底删除 `cicd/runtime/`（含数据库数据、Jenkins 历史、JWT 密钥与缓存）；
+- **保留 `cicd/cicd.env`**，后续随时可直接重跑 `sudo bash cicd/install-cicd.sh` 重新安装。
 
 ---
 

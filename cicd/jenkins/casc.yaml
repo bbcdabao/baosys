@@ -1,5 +1,5 @@
 jenkins:
-  systemMessage: "BaoSys 单机 CI/CD 自动化构建与部署平台（命名空间：${NAMESPACE:-baosys-cicd} | 默认源码模式：${DEFAULT_SOURCE_MODE:-local} | 监控分支：${WATCH_BRANCH:-main} | 触发模式：${TRIGGER_MODE:-both}）"
+  systemMessage: "BaoSys 单机 CI/CD 自动化构建与部署平台（命名空间：${NAMESPACE:-baosys-cicd} | 默认源码模式：${DEFAULT_SOURCE_MODE:-local} | 监控分支：${WATCH_BRANCH:-未配置} | 触发模式：${TRIGGER_MODE:-manual}）"
   numExecutors: 2
   mode: NORMAL
   securityRealm:
@@ -26,16 +26,14 @@ jenkins:
             value: "${APP_PUBLIC_ORIGIN:-}"
           - key: "GIT_REPO_URL"
             value: "${GIT_REPO_URL:-}"
-          - key: "GIT_USERNAME"
-            value: "${GIT_USERNAME:-}"
           - key: "DEFAULT_SOURCE_MODE"
             value: "${DEFAULT_SOURCE_MODE:-local}"
           - key: "LOCAL_SOURCE_MOUNT"
             value: "/opt/baosys-cicd/source"
           - key: "WATCH_BRANCH"
-            value: "${WATCH_BRANCH:-main}"
+            value: "${WATCH_BRANCH:-}"
           - key: "TRIGGER_MODE"
-            value: "${TRIGGER_MODE:-both}"
+            value: "${TRIGGER_MODE:-manual}"
           - key: "POLL_SCM_CRON"
             value: "${POLL_SCM_CRON:-H/30 * * * *}"
           - key: "BUNDLED_POSTGRES"
@@ -67,39 +65,26 @@ security:
   globalJobDslSecurityConfiguration:
     useScriptSecurity: false
 
-credentials:
-  system:
-    domainCredentials:
-      - credentials:
-          - usernamePassword:
-              scope: GLOBAL
-              id: "baosys-git-cred"
-              username: "${GIT_USERNAME:-}"
-              password: "${GIT_PASSWORD:-}"
-              description: "BaoSys Git 代码仓库凭据（公开仓库可为空）"
-
 jobs:
   - script: |
       import java.util.regex.Pattern
 
-      String watchBranch = (System.getenv('WATCH_BRANCH') ?: 'main').trim()
-      String quotedBranch = Pattern.quote(watchBranch)
+      String watchBranch = (System.getenv('WATCH_BRANCH') ?: '').trim()
+      String quotedBranch = watchBranch ? Pattern.quote(watchBranch) : ''
       String defaultSourceMode = (System.getenv('DEFAULT_SOURCE_MODE') ?: 'local').trim().toLowerCase()
       List<String> sourceModeChoices = (defaultSourceMode == 'git') ? ['git', 'local'] : ['local', 'git']
-      String triggerMode = (System.getenv('TRIGGER_MODE') ?: 'both').trim().toLowerCase()
+      String triggerMode = (System.getenv('TRIGGER_MODE') ?: 'manual').trim().toLowerCase()
       String pollCron = (System.getenv('POLL_SCM_CRON') ?: 'H/30 * * * *').trim()
       String webhookToken = (System.getenv('WEBHOOK_TOKEN') ?: '').trim()
       String gitRepoUrl = (System.getenv('GIT_REPO_URL') ?: '').trim()
-      String gitUsername = (System.getenv('GIT_USERNAME') ?: '').trim()
-      boolean hasGitRepo = !gitRepoUrl.isEmpty() && !gitRepoUrl.contains('your-org') && !gitRepoUrl.contains('CHANGE_ME')
-      boolean hasGitCred = !gitUsername.isEmpty()
-      boolean enableWebhook = hasGitRepo && (triggerMode == 'both' || triggerMode == 'webhook')
-      boolean enablePoll = hasGitRepo && (triggerMode == 'both' || triggerMode == 'poll')
+      boolean hasGitConfig = !gitRepoUrl.isEmpty() && !watchBranch.isEmpty() && !gitRepoUrl.contains('your-org') && !gitRepoUrl.contains('CHANGE_ME')
+      boolean enableWebhook = hasGitConfig && (triggerMode == 'both' || triggerMode == 'webhook')
+      boolean enablePoll = hasGitConfig && (triggerMode == 'both' || triggerMode == 'poll')
 
-      // 1. 主构建与部署流水线（默认支持本地原地构建，同时支持 Webhook 推送、定时轮询与一键回滚）
+      // 1. 主构建与部署流水线（默认支持本地原地构建，同时支持 SSH Git 仓库 Webhook 推送、定时轮询与一键回滚）
       pipelineJob('baosys-deploy') {
         displayName('BaoSys 系统构建与部署流水线')
-        description('默认源码模式 [' + defaultSourceMode + '] | 监控分支 [' + watchBranch + ']（触发模式: ' + triggerMode + '）：本地原地源码或 Git 拉取 -> 版本化构建(JDK25+前端) -> 打包 Docker 镜像 -> 本机 Compose 部署与 Nginx 路由探活。')
+        description('默认源码模式 [' + defaultSourceMode + '] | 监控分支 [' + (watchBranch ?: '未配置') + ']（触发模式: ' + triggerMode + '）：本地原地源码或 Git(SSH) 拉取 -> 版本化构建(JDK25+前端) -> 打包 Docker 镜像 -> 本机 Compose 部署与 Nginx 路由探活。')
         logRotator {
           numToKeep(30)
           daysToKeep(30)
@@ -164,23 +149,20 @@ jobs:
         }
       }
 
-      // 2. 分支轮询检测任务（使用 Jenkins 原生 SCM Polling；无代码变更时不产生构建记录；切换分支立即生效）
+      // 2. 分支轮询检测任务（使用 Jenkins 原生 SCM Polling + 容器内挂载的 SSH 密钥；无代码变更时不产生构建记录）
       freeStyleJob('baosys-branch-poller') {
         displayName('BaoSys 分支定时轮询检测器')
-        description('按 [' + pollCron + '] 定时轮询监控分支 [' + watchBranch + '] 变更，检测到新提交后自动触发 baosys-deploy。当前状态：' + (enablePoll ? '已启用' : '已停用（TRIGGER_MODE=' + triggerMode + (hasGitRepo ? '' : '，未配置远程仓库') + '）'))
+        description('按 [' + pollCron + '] 定时轮询监控分支 [' + (watchBranch ?: '未配置') + '] 变更，检测到新提交后自动触发 baosys-deploy。当前状态：' + (enablePoll ? '已启用' : '已停用（TRIGGER_MODE=' + triggerMode + (hasGitConfig ? '' : '，未配置完整远程仓库与分支') + '）'))
         disabled(!enablePoll)
         logRotator {
           numToKeep(20)
           daysToKeep(14)
         }
-        if (enablePoll && hasGitRepo) {
+        if (enablePoll && hasGitConfig) {
           scm {
             git {
               remote {
                 url(gitRepoUrl)
-                if (hasGitCred) {
-                  credentials('baosys-git-cred')
-                }
               }
               branch('refs/heads/' + watchBranch)
               extensions {

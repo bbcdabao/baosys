@@ -23,8 +23,11 @@ services:
       CASC_JENKINS_CONFIG: /var/jenkins_home/casc_configs/casc.yaml
       JAVA_OPTS: "-Djenkins.install.runSetupWizard=false -Dhudson.model.DirectoryBrowserSupport.CSP= -Dfile.encoding=UTF-8 -Duser.timezone=Asia/Shanghai -Xms512m -Xmx2048m"
       NPM_CONFIG_CACHE: /opt/baosys-cicd/cache/npm
+      GIT_TERMINAL_PROMPT: "0"
+      GIT_SSH_COMMAND: "ssh -o BatchMode=yes"
     volumes:
       - ${CICD_DIR:-..}/runtime/jenkins_home:/var/jenkins_home
+      - ${CICD_DIR:-..}/runtime/data/ssh:/var/jenkins_home/.ssh:ro
       - ${CICD_DIR:-..}/runtime/cache/m2:/opt/baosys-cicd/cache/m2
       - ${CICD_DIR:-..}/runtime/cache/npm:/opt/baosys-cicd/cache/npm
       - ${CICD_DIR:-..}/runtime/cache/node:/opt/baosys-cicd/cache/node

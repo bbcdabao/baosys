@@ -140,12 +140,12 @@ pipeline {
         stage('1. 解析部署参数与触发来源') {
             steps {
                 script {
-                    def branch = (params.TARGET_BRANCH ?: env.WATCH_BRANCH ?: 'main').trim()
+                    def branch = (params.TARGET_BRANCH ?: env.WATCH_BRANCH ?: '').trim()
                     if (env.WEBHOOK_REF && env.WEBHOOK_REF.startsWith('refs/heads/')) {
                         branch = env.WEBHOOK_REF.replaceFirst('^refs/heads/', '')
                     }
-                    env.BUILD_BRANCH = branch
-                    env.SAFE_BRANCH = branch.replaceAll('[^a-zA-Z0-9._-]', '-')
+                    env.BUILD_BRANCH = branch ?: 'local'
+                    env.SAFE_BRANCH = env.BUILD_BRANCH.replaceAll('[^a-zA-Z0-9._-]', '-')
                     env.DEPLOY_ACTION = (params.ACTION ?: 'build-and-deploy').trim()
                     env.SKIP_DUPLICATE = 'false'
                     env.DEPLOY_STARTED = 'false'
@@ -179,7 +179,7 @@ pipeline {
 
                     echo "============================================================"
                     echo "命名空间    : ${env.EFFECTIVE_NAMESPACE} (镜像前缀: ${env.EFFECTIVE_IMAGE_PREFIX})"
-                    echo "触发来源    : ${env.TRIGGER_SOURCE}${webhookActor ? " (推送人: ${webhookActor})" : ''} (TRIGGER_MODE=${env.TRIGGER_MODE ?: 'both'})"
+                    echo "触发来源    : ${env.TRIGGER_SOURCE}${webhookActor ? " (推送人: ${webhookActor})" : ''} (TRIGGER_MODE=${env.TRIGGER_MODE ?: 'manual'})"
                     echo "源码模式    : ${env.EFFECTIVE_SOURCE_MODE} (默认: ${env.DEFAULT_SOURCE_MODE ?: 'local'})"
                     echo "执行模式    : ${env.DEPLOY_ACTION} (失败自动回滚: ${params.AUTO_ROLLBACK != false})"
                     if (env.EFFECTIVE_SOURCE_MODE == 'local') {
@@ -278,13 +278,23 @@ pipeline {
 
                     def repoUrl = (env.GIT_REPO_URL ?: '').trim()
                     if (!repoUrl || repoUrl.contains('your-org') || repoUrl.contains('CHANGE_ME')) {
-                        error('当前选择 SOURCE_MODE=git，但 cicd.env 未配置有效的 GIT_REPO_URL！请补充仓库地址后重试，或使用 SOURCE_MODE=local 从本地源码构建。')
+                        error('当前选择 SOURCE_MODE=git，但 cicd.env 未配置有效的 GIT_REPO_URL！请补充 SSH 仓库地址后重跑 install-cicd.sh，或使用 SOURCE_MODE=local 从本地源码构建。')
                     }
+                    def isSshUrl = (repoUrl ==~ /^ssh:\/\/\S+\/.+$/) || (!repoUrl.contains('://') && (repoUrl ==~ /^([A-Za-z0-9._-]+@)?[A-Za-z0-9._-]+:\S+$/))
+                    if (!isSshUrl) {
+                        error("当前仅支持 SSH 仓库地址（如 git@github.com:org/repo.git 或 ssh://...），不支持 ${repoUrl}。请修改 cicd.env 并配置宿主机 SSH 密钥后重跑 install-cicd.sh。")
+                    }
+                    def targetBranch = (params.TARGET_BRANCH ?: env.WATCH_BRANCH ?: '').trim()
+                    if (env.WEBHOOK_REF && env.WEBHOOK_REF.startsWith('refs/heads/')) {
+                        targetBranch = env.WEBHOOK_REF.replaceFirst('^refs/heads/', '')
+                    }
+                    if (!targetBranch) {
+                        error('当前选择 SOURCE_MODE=git，但未指定目标分支（TARGET_BRANCH 与 WATCH_BRANCH 均为空）！')
+                    }
+                    env.BUILD_BRANCH = targetBranch
+                    env.SAFE_BRANCH = targetBranch.replaceAll('[^a-zA-Z0-9._-]', '-')
 
                     def remoteConfig = [url: "${repoUrl}"]
-                    if (env.GIT_USERNAME?.trim()) {
-                        remoteConfig.credentialsId = 'baosys-git-cred'
-                    }
                     checkout([
                         $class: 'GitSCM',
                         branches: [[name: "refs/heads/${env.BUILD_BRANCH}"]],
