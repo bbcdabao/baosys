@@ -196,4 +196,3 @@ export interface WorkflowRunDetailItem extends WorkflowRunSummaryItem {
   maskedOutput?: Record<string, unknown>
   nodeRuns: WorkflowNodeRunItem[]
 }
-

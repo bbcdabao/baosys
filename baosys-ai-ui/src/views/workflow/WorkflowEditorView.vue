@@ -3,17 +3,33 @@
     <!-- Top action bar -->
     <div class="editor-topbar">
       <div class="topbar-left">
-        <a-button size="small" @click="goBack">
+        <a-button
+          size="small"
+          @click="goBack"
+        >
           <template #icon><icon-left /></template>
           {{ t('workflow.backToList') }}
         </a-button>
         <div class="wf-title-block">
           <span class="wf-title">{{ metaForm.name || detail?.name || '-' }}</span>
-          <a-tag size="small" color="arcoblue">{{ detail?.workflowCode }}</a-tag>
-          <a-tag v-if="detail?.publishedVersion" size="small" color="cyan">
+          <a-tag
+            size="small"
+            color="arcoblue"
+            >{{ detail?.workflowCode }}</a-tag
+          >
+          <a-tag
+            v-if="detail?.publishedVersion"
+            size="small"
+            color="cyan"
+          >
             v{{ detail.publishedVersion }}
           </a-tag>
-          <a-tag v-else size="small" color="gray">{{ t('workflow.unpublished') }}</a-tag>
+          <a-tag
+            v-else
+            size="small"
+            color="gray"
+            >{{ t('workflow.unpublished') }}</a-tag
+          >
           <a-tag
             size="small"
             :color="effectiveMode === 'TOOL' ? 'green' : 'purple'"
@@ -24,47 +40,94 @@
       </div>
 
       <a-space>
-        <a-button size="small" @click="autoLayout">
+        <a-button
+          size="small"
+          @click="autoLayout"
+        >
           <template #icon><icon-apps /></template>
           {{ t('workflow.autoLayout') }}
         </a-button>
-        <a-button size="small" :loading="validating" @click="handleValidate">
+        <a-button
+          size="small"
+          :loading="validating"
+          @click="handleValidate"
+        >
           <template #icon><icon-check-circle /></template>
           {{ t('workflow.validate') }}
         </a-button>
-        <a-button v-if="canTest" size="small" @click="openDryRun">
+        <a-button
+          v-if="canTest"
+          size="small"
+          @click="openDryRun"
+        >
           <template #icon><icon-play-arrow /></template>
           {{ t('workflow.dryRun') }}
         </a-button>
-        <a-button size="small" @click="openRunsDrawer">
+        <a-button
+          size="small"
+          @click="openRunsDrawer"
+        >
           <template #icon><icon-history /></template>
           {{ t('workflow.runsButton') }}
         </a-button>
-        <a-button v-if="replayedRunId" size="small" status="warning" @click="clearReplay">
+        <a-button
+          v-if="replayedRunId"
+          size="small"
+          status="warning"
+          @click="clearReplay"
+        >
           {{ t('workflow.runsClearReplay') }}
         </a-button>
-        <a-button v-if="canUpdate" size="small" type="outline" :loading="saving" @click="handleSave">
+        <a-button
+          v-if="canUpdate"
+          size="small"
+          type="outline"
+          :loading="saving"
+          @click="handleSave"
+        >
           <template #icon><icon-save /></template>
           {{ t('workflow.saveDraft') }}
         </a-button>
-        <a-button v-if="canPublish" size="small" type="primary" @click="openPublishModal">
+        <a-button
+          v-if="canPublish"
+          size="small"
+          type="primary"
+          @click="openPublishModal"
+        >
           <template #icon><icon-send /></template>
           {{ t('workflow.publish') }}
         </a-button>
       </a-space>
     </div>
 
-    <div v-if="validationErrors.length > 0" class="validation-banner">
-      <a-alert type="error" closable @close="validationErrors = []">
-        <template #title>{{ t('workflow.validateFailed', { count: validationErrors.length }) }}</template>
+    <div
+      v-if="validationErrors.length > 0"
+      class="validation-banner"
+    >
+      <a-alert
+        type="error"
+        closable
+        @close="validationErrors = []"
+      >
+        <template #title>{{
+          t('workflow.validateFailed', { count: validationErrors.length })
+        }}</template>
         <ul class="err-list">
-          <li v-for="(err, idx) in validationErrors" :key="idx">{{ err }}</li>
+          <li
+            v-for="(err, idx) in validationErrors"
+            :key="idx"
+          >
+            {{ err }}
+          </li>
         </ul>
       </a-alert>
     </div>
 
     <!-- Main 3-pane studio -->
-    <a-spin :loading="loading" class="studio-spin">
+    <a-spin
+      :loading="loading"
+      class="studio-spin"
+    >
       <div class="studio-body">
         <!-- Left Palette -->
         <aside class="node-palette">
@@ -78,7 +141,10 @@
               @click="addNode(item.type)"
             >
               <div class="palette-item-title">
-                <span class="type-dot" :style="{ background: item.color }" />
+                <span
+                  class="type-dot"
+                  :style="{ background: item.color }"
+                />
                 <span>{{ t(`workflow.nodeTypes.${item.type}`) }}</span>
               </div>
               <div class="palette-item-sub">{{ item.type }}</div>
@@ -96,7 +162,10 @@
           @mouseup="onCanvasMouseUp"
           @mouseleave="onCanvasMouseUp"
         >
-          <div class="canvas-controls" @click.stop>
+          <div
+            class="canvas-controls"
+            @click.stop
+          >
             <a-button-group size="mini">
               <a-button @click="adjustZoom(-0.1)">-</a-button>
               <a-button @click="zoom = 1">{{ Math.round(zoom * 100) }}%</a-button>
@@ -122,7 +191,11 @@
             }"
           >
             <!-- SVG edges -->
-            <svg class="dag-svg" :width="stageSize.width" :height="stageSize.height">
+            <svg
+              class="dag-svg"
+              :width="stageSize.width"
+              :height="stageSize.height"
+            >
               <defs>
                 <marker
                   id="wf-arrow"
@@ -132,7 +205,10 @@
                   refY="4"
                   orient="auto"
                 >
-                  <polygon points="0 0, 10 4, 0 8" fill="#86909c" />
+                  <polygon
+                    points="0 0, 10 4, 0 8"
+                    fill="#86909c"
+                  />
                 </marker>
                 <marker
                   id="wf-arrow-active"
@@ -142,7 +218,10 @@
                   refY="4"
                   orient="auto"
                 >
-                  <polygon points="0 0, 10 4, 0 8" fill="#165dff" />
+                  <polygon
+                    points="0 0, 10 4, 0 8"
+                    fill="#165dff"
+                  />
                 </marker>
               </defs>
 
@@ -152,12 +231,17 @@
                 class="svg-edge-group"
                 @click.stop="selectEdge(edge.id)"
               >
-                <path :d="edge.path" class="edge-hit-area" />
+                <path
+                  :d="edge.path"
+                  class="edge-hit-area"
+                />
                 <path
                   :d="edge.path"
                   class="edge-line"
                   :class="{ selected: selectedEdgeId === edge.id }"
-                  :marker-end="selectedEdgeId === edge.id ? 'url(#wf-arrow-active)' : 'url(#wf-arrow)'"
+                  :marker-end="
+                    selectedEdgeId === edge.id ? 'url(#wf-arrow-active)' : 'url(#wf-arrow)'
+                  "
                 />
                 <g
                   v-if="edge.badgeText"
@@ -173,7 +257,11 @@
                     :fill="selectedEdgeId === edge.id ? '#e8f3ff' : '#ffffff'"
                     :stroke="selectedEdgeId === edge.id ? '#165dff' : '#c9cdd4'"
                   />
-                  <text text-anchor="middle" y="4" class="edge-label-text">
+                  <text
+                    text-anchor="middle"
+                    y="4"
+                    class="edge-label-text"
+                  >
                     {{ edge.badgeText }}
                   </text>
                 </g>
@@ -199,7 +287,10 @@
               @click.stop="onNodeClick(node)"
             >
               <div class="node-head">
-                <span class="node-type-badge" :style="{ background: nodeColor(node.type) }">
+                <span
+                  class="node-type-badge"
+                  :style="{ background: nodeColor(node.type) }"
+                >
                   {{ t(`workflow.nodeTypes.${node.type}`) }}
                 </span>
                 <span class="node-id">{{ node.id }}</span>
@@ -208,7 +299,10 @@
               <div class="node-summary">{{ summarizeNode(node) }}</div>
 
               <!-- Dry-run trace overlay badge -->
-              <div v-if="traceByNodeId[node.id]" class="node-trace-badge">
+              <div
+                v-if="traceByNodeId[node.id]"
+                class="node-trace-badge"
+              >
                 <a-tag
                   size="small"
                   :color="traceColor(traceByNodeId[node.id].state)"
@@ -237,10 +331,19 @@
 
         <!-- Right Property Inspector -->
         <aside class="inspector-panel">
-          <a-tabs v-model:active-key="inspectorTab" size="small">
-            <a-tab-pane key="props" :title="t('workflow.nodePropsTab')">
+          <a-tabs
+            v-model:active-key="inspectorTab"
+            size="small"
+          >
+            <a-tab-pane
+              key="props"
+              :title="t('workflow.nodePropsTab')"
+            >
               <!-- Selected Node Inspector -->
-              <div v-if="selectedNode" class="inspector-body">
+              <div
+                v-if="selectedNode"
+                class="inspector-body"
+              >
                 <div class="inspector-head-row">
                   <a-tag :color="nodeColor(selectedNode.type)">
                     {{ t(`workflow.nodeTypes.${selectedNode.type}`) }}
@@ -255,16 +358,26 @@
                   </a-button>
                 </div>
 
-                <a-form :model="selectedNode" layout="vertical" size="small">
+                <a-form
+                  :model="selectedNode"
+                  layout="vertical"
+                  size="small"
+                >
                   <a-form-item label="Node ID">
-                    <a-input :model-value="selectedNode.id" disabled />
+                    <a-input
+                      :model-value="selectedNode.id"
+                      disabled
+                    />
                   </a-form-item>
                   <a-form-item :label="t('workflow.name')">
                     <a-input v-model="selectedNode.label" />
                   </a-form-item>
 
                   <!-- Upstream Variable Chips -->
-                  <div v-if="upstreamVariableChips.length > 0" class="var-chips-box">
+                  <div
+                    v-if="upstreamVariableChips.length > 0"
+                    class="var-chips-box"
+                  >
                     <div class="var-chips-title">{{ t('workflow.upstreamVars') }}</div>
                     <div class="var-chips-list">
                       <a-tag
@@ -317,7 +430,9 @@
                   <template v-else-if="selectedNode.type === 'knowledge_retrieval'">
                     <a-form-item label="检索词模板 (queryTemplate)">
                       <a-textarea
-                        :model-value="strCfg(selectedNode, 'queryTemplate', '{{n_start.userQuery}}')"
+                        :model-value="
+                          strCfg(selectedNode, 'queryTemplate', '{{n_start.userQuery}}')
+                        "
                         :auto-size="{ minRows: 2, maxRows: 4 }"
                         @input="(v) => setCfg(selectedNode!, 'queryTemplate', v)"
                       />
@@ -464,7 +579,9 @@
                     </a-form-item>
                     <a-form-item label="传递话术模板 (queryTemplate)">
                       <a-input
-                        :model-value="strCfg(selectedNode, 'queryTemplate', '{{n_start.userQuery}}')"
+                        :model-value="
+                          strCfg(selectedNode, 'queryTemplate', '{{n_start.userQuery}}')
+                        "
                         @input="(v) => setCfg(selectedNode!, 'queryTemplate', v)"
                       />
                     </a-form-item>
@@ -492,19 +609,33 @@
               </div>
 
               <!-- Selected Edge Inspector -->
-              <div v-else-if="selectedEdge" class="inspector-body">
+              <div
+                v-else-if="selectedEdge"
+                class="inspector-body"
+              >
                 <div class="inspector-head-row">
                   <a-tag color="arcoblue">
                     {{ selectedEdge.source }} → {{ selectedEdge.target }}
                   </a-tag>
-                  <a-button size="mini" status="danger" @click="removeEdge(selectedEdge.id)">
+                  <a-button
+                    size="mini"
+                    status="danger"
+                    @click="removeEdge(selectedEdge.id)"
+                  >
                     {{ t('workflow.deleteEdge') }}
                   </a-button>
                 </div>
 
-                <a-form :model="selectedEdge" layout="vertical" size="small">
+                <a-form
+                  :model="selectedEdge"
+                  layout="vertical"
+                  size="small"
+                >
                   <a-form-item :label="t('workflow.edgeLabel')">
-                    <a-input v-model="selectedEdge.label" placeholder="如：用户确认 / 取消" />
+                    <a-input
+                      v-model="selectedEdge.label"
+                      placeholder="如：用户确认 / 取消"
+                    />
                   </a-form-item>
                   <a-form-item :label="t('workflow.edgeCondition')">
                     <a-textarea
@@ -516,17 +647,33 @@
                 </a-form>
               </div>
 
-              <a-empty v-else :description="t('workflow.canvasHint')" />
+              <a-empty
+                v-else
+                :description="t('workflow.canvasHint')"
+              />
             </a-tab-pane>
 
-            <a-tab-pane key="meta" :title="t('workflow.workflowMetaTab')">
+            <a-tab-pane
+              key="meta"
+              :title="t('workflow.workflowMetaTab')"
+            >
               <div class="inspector-body">
-                <a-form :model="metaForm" layout="vertical" size="small">
-                  <a-form-item :label="t('workflow.name')" required>
+                <a-form
+                  :model="metaForm"
+                  layout="vertical"
+                  size="small"
+                >
+                  <a-form-item
+                    :label="t('workflow.name')"
+                    required
+                  >
                     <a-input v-model="metaForm.name" />
                   </a-form-item>
                   <a-form-item :label="t('workflow.desc')">
-                    <a-textarea v-model="metaForm.description" :auto-size="{ minRows: 2, maxRows: 4 }" />
+                    <a-textarea
+                      v-model="metaForm.description"
+                      :auto-size="{ minRows: 2, maxRows: 4 }"
+                    />
                   </a-form-item>
                   <a-form-item :label="t('workflow.targetSystem')">
                     <a-input v-model="metaForm.targetSystemCode" />
@@ -539,15 +686,25 @@
                     </a-select>
                   </a-form-item>
                   <a-form-item :label="t('workflow.requiredPermission')">
-                    <a-input v-model="metaForm.requiredPermission" placeholder="留空表示所有 AI 用户可用" />
+                    <a-input
+                      v-model="metaForm.requiredPermission"
+                      placeholder="留空表示所有 AI 用户可用"
+                    />
                   </a-form-item>
                   <a-form-item :label="t('workflow.samples')">
-                    <a-textarea v-model="samplesText" :auto-size="{ minRows: 3, maxRows: 5 }" />
+                    <a-textarea
+                      v-model="samplesText"
+                      :auto-size="{ minRows: 3, maxRows: 5 }"
+                    />
                   </a-form-item>
                   <a-row :gutter="8">
                     <a-col :span="12">
                       <a-form-item label="最大步数 (recursionLimit)">
-                        <a-input-number v-model="recursionLimit" :min="5" :max="100" />
+                        <a-input-number
+                          v-model="recursionLimit"
+                          :min="5"
+                          :max="100"
+                        />
                       </a-form-item>
                     </a-col>
                     <a-col :span="12">
@@ -585,8 +742,15 @@
       width="560px"
       :footer="false"
     >
-      <a-form :model="dryRunFormModel" layout="vertical" size="small">
-        <a-form-item :label="t('workflow.dryRunQuery')" required>
+      <a-form
+        :model="dryRunFormModel"
+        layout="vertical"
+        size="small"
+      >
+        <a-form-item
+          :label="t('workflow.dryRunQuery')"
+          required
+        >
           <a-textarea
             v-model="dryRunQuery"
             :auto-size="{ minRows: 2, maxRows: 4 }"
@@ -603,16 +767,26 @@
         <a-form-item>
           <a-checkbox v-model="dryRunExecuteHttp">{{ t('workflow.dryRunExecuteHttp') }}</a-checkbox>
         </a-form-item>
-        <a-button type="primary" long :loading="dryRunning" @click="handleDryRun">
+        <a-button
+          type="primary"
+          long
+          :loading="dryRunning"
+          @click="handleDryRun"
+        >
           <template #icon><icon-play-arrow /></template>
           {{ t('workflow.dryRunStart') }}
         </a-button>
       </a-form>
 
-      <div v-if="dryRunResult" class="dryrun-result">
+      <div
+        v-if="dryRunResult"
+        class="dryrun-result"
+      >
         <a-divider />
         <a-alert
-          :type="dryRunResult.success ? (dryRunResult.interrupted ? 'warning' : 'success') : 'error'"
+          :type="
+            dryRunResult.success ? (dryRunResult.interrupted ? 'warning' : 'success') : 'error'
+          "
         >
           <template #title>
             {{
@@ -645,13 +819,19 @@
               <div class="trace-head">
                 <strong>{{ tr.label }}</strong>
                 <a-space size="mini">
-                  <a-tag size="small" :color="traceColor(tr.state)">{{ tr.state }}</a-tag>
+                  <a-tag
+                    size="small"
+                    :color="traceColor(tr.state)"
+                    >{{ tr.state }}</a-tag
+                  >
                   <span class="trace-ms">{{ tr.latencyMs }}ms</span>
                 </a-space>
               </div>
-              <pre v-if="tr.outputPreview" class="trace-json">{{
-                JSON.stringify(tr.outputPreview, null, 2)
-              }}</pre>
+              <pre
+                v-if="tr.outputPreview"
+                class="trace-json"
+                >{{ JSON.stringify(tr.outputPreview, null, 2) }}</pre
+              >
             </div>
           </a-timeline-item>
         </a-timeline>
@@ -665,9 +845,18 @@
       width="620px"
       :footer="false"
     >
-      <a-spin :loading="runsLoading" style="width: 100%">
-        <a-empty v-if="!runsLoading && runsList.length === 0" :description="t('workflow.runsEmpty')" />
-        <div v-else class="runs-list">
+      <a-spin
+        :loading="runsLoading"
+        style="width: 100%"
+      >
+        <a-empty
+          v-if="!runsLoading && runsList.length === 0"
+          :description="t('workflow.runsEmpty')"
+        />
+        <div
+          v-else
+          class="runs-list"
+        >
           <div
             v-for="run in runsList"
             :key="run.id"
@@ -678,10 +867,17 @@
             <div class="run-row-top">
               <a-space size="mini">
                 <strong>#{{ run.id }}</strong>
-                <a-tag size="small" :color="run.dryRun ? 'orange' : 'arcoblue'">
+                <a-tag
+                  size="small"
+                  :color="run.dryRun ? 'orange' : 'arcoblue'"
+                >
                   {{ run.dryRun ? t('workflow.runsModeDryRun') : t('workflow.runsModeProd') }}
                 </a-tag>
-                <a-tag size="small" :color="traceColor(run.status)">{{ run.status }}</a-tag>
+                <a-tag
+                  size="small"
+                  :color="traceColor(run.status)"
+                  >{{ run.status }}</a-tag
+                >
                 <a-tag size="small">v{{ run.workflowVersion }}</a-tag>
               </a-space>
               <span class="trace-ms">{{ run.latencyMs }}ms</span>
@@ -693,15 +889,26 @@
           </div>
         </div>
 
-        <div v-if="selectedRunDetail" class="run-detail-pane">
+        <div
+          v-if="selectedRunDetail"
+          class="run-detail-pane"
+        >
           <a-divider />
           <div class="run-detail-head">
             <strong>#{{ selectedRunDetail.id }} · {{ selectedRunDetail.status }}</strong>
-            <a-button size="mini" type="primary" @click="replayRunOnCanvas(selectedRunDetail)">
+            <a-button
+              size="mini"
+              type="primary"
+              @click="replayRunOnCanvas(selectedRunDetail)"
+            >
               {{ t('workflow.runsReplayOnCanvas') }}
             </a-button>
           </div>
-          <a-alert v-if="selectedRunDetail.errorMessage" type="error" style="margin-bottom: 10px">
+          <a-alert
+            v-if="selectedRunDetail.errorMessage"
+            type="error"
+            style="margin-bottom: 10px"
+          >
             {{ selectedRunDetail.errorMessage }}
           </a-alert>
           <a-timeline>
@@ -714,13 +921,19 @@
                 <div class="trace-head">
                   <strong>{{ nr.nodeLabel || nr.nodeId }} ({{ nr.nodeType }})</strong>
                   <a-space size="mini">
-                    <a-tag size="small" :color="traceColor(nr.status)">{{ nr.status }}</a-tag>
+                    <a-tag
+                      size="small"
+                      :color="traceColor(nr.status)"
+                      >{{ nr.status }}</a-tag
+                    >
                     <span class="trace-ms">{{ nr.latencyMs }}ms</span>
                   </a-space>
                 </div>
-                <pre v-if="nr.maskedOutput" class="trace-json">{{
-                  JSON.stringify(nr.maskedOutput, null, 2)
-                }}</pre>
+                <pre
+                  v-if="nr.maskedOutput"
+                  class="trace-json"
+                  >{{ JSON.stringify(nr.maskedOutput, null, 2) }}</pre
+                >
               </div>
             </a-timeline-item>
           </a-timeline>
@@ -858,12 +1071,8 @@ const draggingNodeId = ref<string | null>(null)
 const dragOffset = reactive({ x: 0, y: 0 })
 const canvasViewportRef = ref<HTMLElement | null>(null)
 
-const selectedNode = computed(
-  () => dsl.nodes.find((n) => n.id === selectedNodeId.value) ?? null
-)
-const selectedEdge = computed(
-  () => dsl.edges.find((e) => e.id === selectedEdgeId.value) ?? null
-)
+const selectedNode = computed(() => dsl.nodes.find((n) => n.id === selectedNodeId.value) ?? null)
+const selectedEdge = computed(() => dsl.edges.find((e) => e.id === selectedEdgeId.value) ?? null)
 
 const effectiveMode = computed(() => {
   if (metaForm.exposureMode !== 'AUTO') return metaForm.exposureMode
@@ -873,9 +1082,7 @@ const effectiveMode = computed(() => {
 const traceByNodeId = computed<Record<string, WorkflowDryRunNodeTrace>>(() => {
   const map: Record<string, WorkflowDryRunNodeTrace> = {}
   const active =
-    replayedTraces.value.length > 0
-      ? replayedTraces.value
-      : (dryRunResult.value?.nodeTraces ?? [])
+    replayedTraces.value.length > 0 ? replayedTraces.value : (dryRunResult.value?.nodeTraces ?? [])
   for (const tr of active) {
     map[tr.nodeId] = tr
   }
@@ -962,13 +1169,14 @@ const traceColor = (state: string) => {
   return 'arcoblue'
 }
 
-const findNodeLabel = (id: string) =>
-  dsl.nodes.find((n) => n.id === id)?.label ?? id
+const findNodeLabel = (id: string) => dsl.nodes.find((n) => n.id === id)?.label ?? id
 
 const summarizeNode = (node: WorkflowNode): string => {
   const cfg = node.config || {}
-  if (node.type === 'llm') return `${cfg.modelRole || 'DEFAULT'} · ${cfg.jsonMode ? 'JSON' : 'Text'}`
-  if (node.type === 'knowledge_retrieval') return `Top-${cfg.topK ?? 4} · ${cfg.useRerank ? 'Rerank' : 'Hybrid'}`
+  if (node.type === 'llm')
+    return `${cfg.modelRole || 'DEFAULT'} · ${cfg.jsonMode ? 'JSON' : 'Text'}`
+  if (node.type === 'knowledge_retrieval')
+    return `Top-${cfg.topK ?? 4} · ${cfg.useRerank ? 'Rerank' : 'Hybrid'}`
   if (node.type === 'human_input') return String(cfg.widgetType || 'TEXT')
   if (node.type === 'http_api') return `${cfg.method || 'GET'} ${cfg.targetServiceCode || ''}`
   if (node.type === 'sub_workflow') return String(cfg.subWorkflowCode || '未指定子流程')
@@ -1099,9 +1307,7 @@ const addNode = (type: WorkflowNodeType) => {
   const seq = dsl.nodes.length + 1
   const id = `n_${type.split('_')[0]}_${seq}`
   const last = dsl.nodes[dsl.nodes.length - 1]
-  const pos = last?.position
-    ? { x: last.position.x + 250, y: last.position.y }
-    : { x: 80, y: 180 }
+  const pos = last?.position ? { x: last.position.x + 250, y: last.position.y } : { x: 80, y: 180 }
 
   const defaultConfigs: Record<WorkflowNodeType, Record<string, unknown>> = {
     start: {},
@@ -1664,7 +1870,9 @@ onMounted(() => {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   cursor: grab;
   user-select: none;
-  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+  transition:
+    box-shadow 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .dag-node:active {

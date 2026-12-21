@@ -1,17 +1,28 @@
 <template>
   <div class="workflow-list-page">
-    <a-card :bordered="false" class="header-card">
+    <a-card
+      :bordered="false"
+      class="header-card"
+    >
       <div class="header-row">
         <div>
           <h2 class="page-title">{{ t('workflow.title') }}</h2>
           <p class="page-desc">{{ t('workflow.description') }}</p>
         </div>
         <a-space>
-          <a-button v-if="canImportPresets" :loading="importing" @click="handleImportPresets">
+          <a-button
+            v-if="canImportPresets"
+            :loading="importing"
+            @click="handleImportPresets"
+          >
             <template #icon><icon-download /></template>
             {{ t('workflow.importPresets') }}
           </a-button>
-          <a-button v-if="canCreate" type="primary" @click="openCreateModal">
+          <a-button
+            v-if="canCreate"
+            type="primary"
+            @click="openCreateModal"
+          >
             <template #icon><icon-plus /></template>
             {{ t('workflow.createButton') }}
           </a-button>
@@ -28,14 +39,20 @@
           @clear="loadList"
           @press-enter="loadList"
         />
-        <a-button :loading="loading" @click="loadList">
+        <a-button
+          :loading="loading"
+          @click="loadList"
+        >
           <template #icon><icon-refresh /></template>
           {{ t('common.refresh') }}
         </a-button>
       </div>
     </a-card>
 
-    <a-card :bordered="false" class="table-card">
+    <a-card
+      :bordered="false"
+      class="table-card"
+    >
       <a-table
         :data="workflows"
         :loading="loading"
@@ -47,7 +64,10 @@
           <a-empty :description="t('workflow.empty')" />
         </template>
         <template #columns>
-          <a-table-column :title="t('workflow.name')" :width="260">
+          <a-table-column
+            :title="t('workflow.name')"
+            :width="260"
+          >
             <template #cell="{ record }">
               <div class="wf-name-cell">
                 <a-link @click="goEditor(record.id)">{{ record.name }}</a-link>
@@ -56,19 +76,31 @@
             </template>
           </a-table-column>
 
-          <a-table-column :title="t('workflow.desc')" ellipsis tooltip>
+          <a-table-column
+            :title="t('workflow.desc')"
+            ellipsis
+            tooltip
+          >
             <template #cell="{ record }">
               <span>{{ record.description || '-' }}</span>
             </template>
           </a-table-column>
 
-          <a-table-column :title="t('workflow.targetSystem')" :width="110" align="center">
+          <a-table-column
+            :title="t('workflow.targetSystem')"
+            :width="110"
+            align="center"
+          >
             <template #cell="{ record }">
               <a-tag color="arcoblue">{{ record.targetSystemCode }}</a-tag>
             </template>
           </a-table-column>
 
-          <a-table-column :title="t('workflow.exposureMode')" :width="140" align="center">
+          <a-table-column
+            :title="t('workflow.exposureMode')"
+            :width="140"
+            align="center"
+          >
             <template #cell="{ record }">
               <a-tag :color="record.effectiveExposureMode === 'TOOL' ? 'green' : 'purple'">
                 {{ record.effectiveExposureMode }}
@@ -76,22 +108,41 @@
             </template>
           </a-table-column>
 
-          <a-table-column :title="t('workflow.publishedVersion')" :width="120" align="center">
+          <a-table-column
+            :title="t('workflow.publishedVersion')"
+            :width="120"
+            align="center"
+          >
             <template #cell="{ record }">
-              <a-tag v-if="record.publishedVersion" color="cyan">
+              <a-tag
+                v-if="record.publishedVersion"
+                color="cyan"
+              >
                 v{{ record.publishedVersion }}
               </a-tag>
-              <a-tag v-else color="gray">{{ t('workflow.unpublished') }}</a-tag>
+              <a-tag
+                v-else
+                color="gray"
+                >{{ t('workflow.unpublished') }}</a-tag
+              >
             </template>
           </a-table-column>
 
-          <a-table-column :title="t('workflow.nodeCount')" :width="90" align="center">
+          <a-table-column
+            :title="t('workflow.nodeCount')"
+            :width="90"
+            align="center"
+          >
             <template #cell="{ record }">
               {{ record.nodeCount }}
             </template>
           </a-table-column>
 
-          <a-table-column :title="t('common.status')" :width="95" align="center">
+          <a-table-column
+            :title="t('common.status')"
+            :width="95"
+            align="center"
+          >
             <template #cell="{ record }">
               <a-tag :color="record.enabled ? 'green' : 'red'">
                 {{ record.enabled ? t('common.enabled') : t('common.disabled') }}
@@ -99,13 +150,24 @@
             </template>
           </a-table-column>
 
-          <a-table-column :title="t('common.actions')" :width="250" align="right">
+          <a-table-column
+            :title="t('common.actions')"
+            :width="250"
+            align="right"
+          >
             <template #cell="{ record }">
               <a-space size="mini">
-                <a-button type="primary" size="small" @click="goEditor(record.id)">
+                <a-button
+                  type="primary"
+                  size="small"
+                  @click="goEditor(record.id)"
+                >
                   {{ t('workflow.openEditor') }}
                 </a-button>
-                <a-button size="small" @click="openVersionsDrawer(record)">
+                <a-button
+                  size="small"
+                  @click="openVersionsDrawer(record)"
+                >
                   {{ t('workflow.versions') }}
                 </a-button>
                 <a-popconfirm
@@ -114,7 +176,11 @@
                   type="warning"
                   @ok="handleDelete(record)"
                 >
-                  <a-button size="small" status="danger">{{ t('common.delete') }}</a-button>
+                  <a-button
+                    size="small"
+                    status="danger"
+                    >{{ t('common.delete') }}</a-button
+                  >
                 </a-popconfirm>
               </a-space>
             </template>
@@ -130,26 +196,47 @@
       width="560px"
       @ok="handleCreate"
     >
-      <a-form :model="createForm" layout="vertical">
+      <a-form
+        :model="createForm"
+        layout="vertical"
+      >
         <a-row :gutter="12">
           <a-col :span="12">
-            <a-form-item :label="t('workflow.code')" required>
-              <a-input v-model="createForm.workflowCode" placeholder="wf_order_approval" />
+            <a-form-item
+              :label="t('workflow.code')"
+              required
+            >
+              <a-input
+                v-model="createForm.workflowCode"
+                placeholder="wf_order_approval"
+              />
             </a-form-item>
           </a-col>
           <a-col :span="12">
             <a-form-item :label="t('workflow.targetSystem')">
-              <a-input v-model="createForm.targetSystemCode" placeholder="AI / MGR" />
+              <a-input
+                v-model="createForm.targetSystemCode"
+                placeholder="AI / MGR"
+              />
             </a-form-item>
           </a-col>
         </a-row>
 
-        <a-form-item :label="t('workflow.name')" required>
-          <a-input v-model="createForm.name" placeholder="例如：外包人员入职建号审批流" />
+        <a-form-item
+          :label="t('workflow.name')"
+          required
+        >
+          <a-input
+            v-model="createForm.name"
+            placeholder="例如：外包人员入职建号审批流"
+          />
         </a-form-item>
 
         <a-form-item :label="t('workflow.desc')">
-          <a-textarea v-model="createForm.description" :auto-size="{ minRows: 2, maxRows: 4 }" />
+          <a-textarea
+            v-model="createForm.description"
+            :auto-size="{ minRows: 2, maxRows: 4 }"
+          />
         </a-form-item>
 
         <a-row :gutter="12">
@@ -164,7 +251,10 @@
           </a-col>
           <a-col :span="12">
             <a-form-item :label="t('workflow.requiredPermission')">
-              <a-input v-model="createForm.requiredPermission" placeholder="如 MGR:user:add" />
+              <a-input
+                v-model="createForm.requiredPermission"
+                placeholder="如 MGR:user:add"
+              />
             </a-form-item>
           </a-col>
         </a-row>
@@ -185,8 +275,14 @@
       width="560px"
       :footer="false"
     >
-      <a-spin :loading="versionsLoading" style="width: 100%">
-        <a-empty v-if="!versionsLoading && versions.length === 0" :description="t('workflow.unpublished')" />
+      <a-spin
+        :loading="versionsLoading"
+        style="width: 100%"
+      >
+        <a-empty
+          v-if="!versionsLoading && versions.length === 0"
+          :description="t('workflow.unpublished')"
+        />
         <a-timeline v-else>
           <a-timeline-item
             v-for="ver in versions"
@@ -197,7 +293,10 @@
               <div class="version-card-head">
                 <a-space>
                   <strong>v{{ ver.version }}</strong>
-                  <a-tag :color="ver.status === 'PUBLISHED' ? 'green' : 'gray'" size="small">
+                  <a-tag
+                    :color="ver.status === 'PUBLISHED' ? 'green' : 'gray'"
+                    size="small"
+                  >
                     {{ ver.status }}
                   </a-tag>
                   <span class="version-time">{{ formatTime(ver.publishedAt) }}</span>
@@ -208,7 +307,11 @@
                   type="warning"
                   @ok="handleRollback(ver)"
                 >
-                  <a-button size="mini" type="outline">{{ t('workflow.rollback') }}</a-button>
+                  <a-button
+                    size="mini"
+                    type="outline"
+                    >{{ t('workflow.rollback') }}</a-button
+                  >
                 </a-popconfirm>
               </div>
               <div class="version-summary">{{ ver.changeSummary || '-' }}</div>

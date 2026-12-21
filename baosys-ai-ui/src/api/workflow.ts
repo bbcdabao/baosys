@@ -33,10 +33,7 @@ export const deleteWorkflow = (id: number): Promise<void> =>
 export const validateWorkflow = (id: number): Promise<WorkflowValidationResult> =>
   post(`${AI_API_PREFIX}/workflows/${id}/validate`, {})
 
-export const publishWorkflow = (
-  id: number,
-  changeSummary?: string
-): Promise<WorkflowVersionItem> =>
+export const publishWorkflow = (id: number, changeSummary?: string): Promise<WorkflowVersionItem> =>
   post(`${AI_API_PREFIX}/workflows/${id}/publish`, { changeSummary: changeSummary || '' })
 
 export const listWorkflowVersions = (id: number): Promise<WorkflowVersionItem[]> =>

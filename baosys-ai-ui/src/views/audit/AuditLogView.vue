@@ -15,139 +15,148 @@
     </PageHeader>
 
     <PageCard>
-      <a-tabs v-model:active-key="activeTab" @change="onTabChange">
-        <a-tab-pane key="api" :title="t('workflow.apiAuditTabTitle')">
-      <FilterToolbar :model="filterModel">
-        <a-form-item hide-label>
-          <a-input
-            v-model="filterModel.templateCode"
-            :placeholder="t('audit.templateCodePlaceholder')"
-            allow-clear
-            style="width: 200px"
-            @clear="handleFilterChange"
-            @press-enter="handleFilterChange"
-          />
-        </a-form-item>
-        <a-form-item hide-label>
-          <a-input
-            v-model="filterModel.targetSystemCode"
-            :placeholder="t('audit.systemCodePlaceholder')"
-            allow-clear
-            style="width: 160px"
-            @clear="handleFilterChange"
-            @press-enter="handleFilterChange"
-          />
-        </a-form-item>
-        <a-form-item hide-label>
-          <a-select
-            v-model="filterModel.result"
-            style="width: 140px"
-            @change="handleFilterChange"
-          >
-            <a-option value="ALL">{{ t('audit.resultAll') }}</a-option>
-            <a-option value="SUCCESS">{{ t('audit.resultSuccess') }}</a-option>
-            <a-option value="FAILED">{{ t('audit.resultFailed') }}</a-option>
-          </a-select>
-        </a-form-item>
-      </FilterToolbar>
-
-      <PageState
-        v-if="loadError"
-        :error="true"
-        :message="loadError"
-        :retry-label="t('common.retry')"
-        @retry="loadList"
-      />
-
-      <a-table
-        v-else
-        :data="items"
-        :loading="loading"
-        :pagination="pagination"
-        :scroll="{ x: 1120 }"
-        row-key="id"
-        @page-change="handlePageChange"
+      <a-tabs
+        v-model:active-key="activeTab"
+        @change="onTabChange"
       >
-        <template #columns>
-          <a-table-column
-            :title="t('audit.templateCode')"
-            :width="180"
-            data-index="templateCode"
-          />
-          <a-table-column
-            :title="t('audit.targetSystem')"
-            :width="100"
-          >
-            <template #cell="{ record }">
-              <a-tag color="arcoblue">{{ record.targetSystemCode }}</a-tag>
-            </template>
-          </a-table-column>
-          <a-table-column
-            :title="t('audit.methodUrl')"
-            :width="320"
-            ellipsis
-            tooltip
-          >
-            <template #cell="{ record }">
-              <a-tag size="small">{{ record.httpMethod }}</a-tag>
-              <span style="margin-left: 6px">{{ record.resolvedUrl }}</span>
-            </template>
-          </a-table-column>
-          <a-table-column
-            :title="t('audit.httpStatus')"
-            :width="100"
-          >
-            <template #cell="{ record }">{{ record.httpStatus ?? '-' }}</template>
-          </a-table-column>
-          <a-table-column
-            :title="t('audit.result')"
-            :width="90"
-          >
-            <template #cell="{ record }">
-              <a-tag :color="record.success ? 'green' : 'red'">
-                {{ record.success ? t('audit.resultSuccess') : t('audit.resultFailed') }}
-              </a-tag>
-            </template>
-          </a-table-column>
-          <a-table-column
-            :title="t('audit.latency')"
-            :width="95"
-          >
-            <template #cell="{ record }">{{ record.latencyMs }} ms</template>
-          </a-table-column>
-          <a-table-column
-            :title="t('audit.accountId')"
-            :width="110"
-            data-index="accountId"
-          />
-          <a-table-column
-            :title="t('audit.createdAt')"
-            :width="180"
-          >
-            <template #cell="{ record }">
-              {{ new Date(record.createdAt).toLocaleString() }}
-            </template>
-          </a-table-column>
-          <a-table-column
-            :title="t('common.actions')"
-            :width="90"
-            fixed="right"
-          >
-            <template #cell="{ record }">
-              <a-button
-                size="small"
-                type="text"
-                @click="openDetail(record)"
+        <a-tab-pane
+          key="api"
+          :title="t('workflow.apiAuditTabTitle')"
+        >
+          <FilterToolbar :model="filterModel">
+            <a-form-item hide-label>
+              <a-input
+                v-model="filterModel.templateCode"
+                :placeholder="t('audit.templateCodePlaceholder')"
+                allow-clear
+                style="width: 200px"
+                @clear="handleFilterChange"
+                @press-enter="handleFilterChange"
+              />
+            </a-form-item>
+            <a-form-item hide-label>
+              <a-input
+                v-model="filterModel.targetSystemCode"
+                :placeholder="t('audit.systemCodePlaceholder')"
+                allow-clear
+                style="width: 160px"
+                @clear="handleFilterChange"
+                @press-enter="handleFilterChange"
+              />
+            </a-form-item>
+            <a-form-item hide-label>
+              <a-select
+                v-model="filterModel.result"
+                style="width: 140px"
+                @change="handleFilterChange"
               >
-                {{ t('audit.viewDetail') }}
-              </a-button>
+                <a-option value="ALL">{{ t('audit.resultAll') }}</a-option>
+                <a-option value="SUCCESS">{{ t('audit.resultSuccess') }}</a-option>
+                <a-option value="FAILED">{{ t('audit.resultFailed') }}</a-option>
+              </a-select>
+            </a-form-item>
+          </FilterToolbar>
+
+          <PageState
+            v-if="loadError"
+            :error="true"
+            :message="loadError"
+            :retry-label="t('common.retry')"
+            @retry="loadList"
+          />
+
+          <a-table
+            v-else
+            :data="items"
+            :loading="loading"
+            :pagination="pagination"
+            :scroll="{ x: 1120 }"
+            row-key="id"
+            @page-change="handlePageChange"
+          >
+            <template #columns>
+              <a-table-column
+                :title="t('audit.templateCode')"
+                :width="180"
+                data-index="templateCode"
+              />
+              <a-table-column
+                :title="t('audit.targetSystem')"
+                :width="100"
+              >
+                <template #cell="{ record }">
+                  <a-tag color="arcoblue">{{ record.targetSystemCode }}</a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column
+                :title="t('audit.methodUrl')"
+                :width="320"
+                ellipsis
+                tooltip
+              >
+                <template #cell="{ record }">
+                  <a-tag size="small">{{ record.httpMethod }}</a-tag>
+                  <span style="margin-left: 6px">{{ record.resolvedUrl }}</span>
+                </template>
+              </a-table-column>
+              <a-table-column
+                :title="t('audit.httpStatus')"
+                :width="100"
+              >
+                <template #cell="{ record }">{{ record.httpStatus ?? '-' }}</template>
+              </a-table-column>
+              <a-table-column
+                :title="t('audit.result')"
+                :width="90"
+              >
+                <template #cell="{ record }">
+                  <a-tag :color="record.success ? 'green' : 'red'">
+                    {{ record.success ? t('audit.resultSuccess') : t('audit.resultFailed') }}
+                  </a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column
+                :title="t('audit.latency')"
+                :width="95"
+              >
+                <template #cell="{ record }">{{ record.latencyMs }} ms</template>
+              </a-table-column>
+              <a-table-column
+                :title="t('audit.accountId')"
+                :width="110"
+                data-index="accountId"
+              />
+              <a-table-column
+                :title="t('audit.createdAt')"
+                :width="180"
+              >
+                <template #cell="{ record }">
+                  {{ new Date(record.createdAt).toLocaleString() }}
+                </template>
+              </a-table-column>
+              <a-table-column
+                :title="t('common.actions')"
+                :width="90"
+                fixed="right"
+              >
+                <template #cell="{ record }">
+                  <a-button
+                    size="small"
+                    type="text"
+                    @click="openDetail(record)"
+                  >
+                    {{ t('audit.viewDetail') }}
+                  </a-button>
+                </template>
+              </a-table-column>
             </template>
-          </a-table-column>
-        </template>
-      </a-table>
+          </a-table>
         </a-tab-pane>
 
-        <a-tab-pane key="workflowRuns" :title="t('workflow.runsTabTitle')">
+        <a-tab-pane
+          key="workflowRuns"
+          :title="t('workflow.runsTabTitle')"
+        >
           <FilterToolbar :model="runFilter">
             <a-form-item hide-label>
               <a-input
@@ -180,37 +189,79 @@
             row-key="id"
           >
             <template #columns>
-              <a-table-column title="ID" :width="70" data-index="id" />
-              <a-table-column :title="t('workflow.code')" :width="210" data-index="workflowCode" />
-              <a-table-column :title="t('workflow.publishedVersion')" :width="90" align="center">
+              <a-table-column
+                title="ID"
+                :width="70"
+                data-index="id"
+              />
+              <a-table-column
+                :title="t('workflow.code')"
+                :width="210"
+                data-index="workflowCode"
+              />
+              <a-table-column
+                :title="t('workflow.publishedVersion')"
+                :width="90"
+                align="center"
+              >
                 <template #cell="{ record }">v{{ record.workflowVersion }}</template>
               </a-table-column>
-              <a-table-column :title="t('common.status')" :width="130">
+              <a-table-column
+                :title="t('common.status')"
+                :width="130"
+              >
                 <template #cell="{ record }">
                   <a-space size="mini">
-                    <a-tag size="small" :color="record.dryRun ? 'orange' : 'arcoblue'">
-                      {{ record.dryRun ? t('workflow.runsModeDryRun') : t('workflow.runsModeProd') }}
+                    <a-tag
+                      size="small"
+                      :color="record.dryRun ? 'orange' : 'arcoblue'"
+                    >
+                      {{
+                        record.dryRun ? t('workflow.runsModeDryRun') : t('workflow.runsModeProd')
+                      }}
                     </a-tag>
-                    <a-tag size="small" :color="runStatusColor(record.status)">
+                    <a-tag
+                      size="small"
+                      :color="runStatusColor(record.status)"
+                    >
                       {{ record.status }}
                     </a-tag>
                   </a-space>
                 </template>
               </a-table-column>
-              <a-table-column :title="t('audit.latency')" :width="100">
+              <a-table-column
+                :title="t('audit.latency')"
+                :width="100"
+              >
                 <template #cell="{ record }">{{ record.latencyMs }} ms</template>
               </a-table-column>
-              <a-table-column :title="t('audit.traceId')" :width="180" ellipsis tooltip>
+              <a-table-column
+                :title="t('audit.traceId')"
+                :width="180"
+                ellipsis
+                tooltip
+              >
                 <template #cell="{ record }">{{ record.traceId ?? '-' }}</template>
               </a-table-column>
-              <a-table-column :title="t('audit.createdAt')" :width="180">
+              <a-table-column
+                :title="t('audit.createdAt')"
+                :width="180"
+              >
                 <template #cell="{ record }">
                   {{ record.startedAt ? new Date(record.startedAt).toLocaleString() : '-' }}
                 </template>
               </a-table-column>
-              <a-table-column :title="t('common.actions')" :width="110" fixed="right">
+              <a-table-column
+                :title="t('common.actions')"
+                :width="110"
+                fixed="right"
+              >
                 <template #cell="{ record }">
-                  <a-button size="small" type="text" @click="openRunDetail(record.id)">
+                  <a-button
+                    size="small"
+                    type="text"
+                    @click="openRunDetail(record.id)"
+                  >
                     {{ t('audit.viewDetail') }}
                   </a-button>
                 </template>
@@ -227,9 +278,16 @@
       :width="680"
       :footer="false"
     >
-      <a-spin :loading="runDetailLoading" style="width: 100%">
+      <a-spin
+        :loading="runDetailLoading"
+        style="width: 100%"
+      >
         <div v-if="selectedRun">
-          <a-descriptions :column="1" bordered size="small">
+          <a-descriptions
+            :column="1"
+            bordered
+            size="small"
+          >
             <a-descriptions-item :label="t('workflow.code')">
               {{ selectedRun.workflowCode }} (v{{ selectedRun.workflowVersion }})
             </a-descriptions-item>
@@ -240,7 +298,10 @@
             <a-descriptions-item :label="t('audit.traceId')">
               {{ selectedRun.traceId ?? '-' }}
             </a-descriptions-item>
-            <a-descriptions-item v-if="selectedRun.errorMessage" :label="t('audit.errorInfo')">
+            <a-descriptions-item
+              v-if="selectedRun.errorMessage"
+              :label="t('audit.errorInfo')"
+            >
               {{ selectedRun.errorMessage }}
             </a-descriptions-item>
           </a-descriptions>
@@ -255,7 +316,11 @@
               <div class="node-run-head">
                 <strong>{{ nr.nodeLabel || nr.nodeId }} ({{ nr.nodeType }})</strong>
                 <a-space size="mini">
-                  <a-tag size="small" :color="runStatusColor(nr.status)">{{ nr.status }}</a-tag>
+                  <a-tag
+                    size="small"
+                    :color="runStatusColor(nr.status)"
+                    >{{ nr.status }}</a-tag
+                  >
                   <span>{{ nr.latencyMs }} ms</span>
                 </a-space>
               </div>

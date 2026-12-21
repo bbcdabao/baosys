@@ -465,7 +465,8 @@ export default {
     deleteNode: 'Delete Node',
     deleteEdge: 'Delete Edge',
     edgeCondition: 'Condition Expression (safe comparison only)',
-    edgeConditionPlaceholder: 'Leave blank for default branch, e.g. {{nodes.cond_check.passed}} == true',
+    edgeConditionPlaceholder:
+      'Leave blank for default branch, e.g. {{nodes.cond_check.passed}} == true',
     edgeLabel: 'Edge Label',
     upstreamVars: 'Click to insert upstream variable',
     dryRunTitle: 'Workflow Dry-Run Sandbox',

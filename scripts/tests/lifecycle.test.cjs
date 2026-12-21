@@ -89,7 +89,7 @@ function launch(launcher, directory, args = [], overrides = {}) {
 for (const launcher of launchers) {
     const start = (...args) => launch(launcher, ...args);
 
-    test(`${launcher}: migrates the same key, ignores stale jars and stops only its own group`, async () => {
+    test(`${launcher}: migrates the same key, starts selected jars and stops only its own group`, async () => {
         const directory = fixture();
         const legacy = path.join(directory, 'out/signing-jwks.json');
         fs.writeFileSync(legacy, key);
@@ -97,7 +97,8 @@ for (const launcher of launchers) {
             cwd: directory, env: { ...env, PROBE_HOLD: 'true' }, stdio: 'ignore', windowsHide: true,
         });
         try {
-            const result = start(directory, [], { PROBE_PEER: 'baosys-manager-web.jar' });
+            const selected = ['baosys-manager.jar', 'baosys-manager-web.jar'];
+            const result = start(directory, selected, { PROBE_PEER: 'baosys-manager-web.jar' });
             assert.equal(result.status, 23, result.stdout + result.stderr);
             const first = report(directory);
             assert.equal(first.cwd, path.join(directory, '.run'));
@@ -109,10 +110,11 @@ for (const launcher of launchers) {
             assert.equal(fs.readFileSync(legacy, 'utf8'), key);
             assert.equal(fs.readFileSync(path.join(directory, '.run/signing-jwks.json'), 'utf8'), key);
             assert.equal(fs.existsSync(path.join(directory, '.run/stale.jar.json')), false);
+            assert.equal(fs.existsSync(path.join(directory, '.run/custom app.jar.json')), false);
             assert.equal(alive(report(directory, 'baosys-manager-web.jar').pid), false);
             assert.equal(alive(unrelated.pid), true);
             fs.unlinkSync(path.join(directory, '.run/baosys-manager-web.jar.json'));
-            const completed = start(directory, [], { PROBE_PEER: 'baosys-manager-web.jar', PROBE_EXIT: '0' });
+            const completed = start(directory, selected, { PROBE_PEER: 'baosys-manager-web.jar', PROBE_EXIT: '0' });
             success(completed);
             assert.equal(alive(report(directory, 'baosys-manager-web.jar').pid), false);
             const restart = start(directory, ['custom app.jar']);
@@ -121,6 +123,34 @@ for (const launcher of launchers) {
         } finally {
             unrelated.kill();
             await new Promise(resolve => unrelated.once('close', resolve));
+        }
+    });
+
+    test(`${launcher}: auto-discovers runnable jars in priority order and ignores sources/javadoc jars`, () => {
+        const directory = fixture();
+        for (const extra of ['baosys-ai.jar', 'baosys-ai-web.jar', 'baosys-manager-sources.jar', 'baosys-manager-javadoc.jar']) {
+            fs.copyFileSync(path.join(suite, 'probe.jar'), path.join(directory, 'out', extra));
+        }
+        const result = start(directory, [], { PROBE_PEER: 'baosys-ai-web.jar' });
+        assert.equal(result.status, 23, result.stdout + result.stderr);
+        const started = result.stdout
+            .split(/\r?\n/)
+            .map(line => line.trim())
+            .filter(line => line.startsWith('Starting '))
+            .map(line => line.slice('Starting '.length));
+        assert.deepEqual(started, [
+            'baosys-manager.jar',
+            'baosys-ai.jar',
+            'custom app.jar',
+            'stale.jar',
+            'baosys-manager-web.jar',
+            'baosys-ai-web.jar',
+        ]);
+        assert.equal(fs.existsSync(path.join(directory, '.run/baosys-manager-sources.jar.json')), false);
+        assert.equal(fs.existsSync(path.join(directory, '.run/baosys-manager-javadoc.jar.json')), false);
+        assert.equal(alive(report(directory, 'baosys-ai-web.jar').pid), false);
+        if (fs.existsSync(path.join(directory, '.run/baosys-manager-web.jar.json'))) {
+            assert.equal(alive(report(directory, 'baosys-manager-web.jar').pid), false);
         }
     });
 
@@ -172,9 +202,25 @@ for (const launcher of launchers) {
     test(`${launcher}: validates the whole application group before creating runtime files`, () => {
         const directory = fixture();
         fs.unlinkSync(path.join(directory, 'out/baosys-manager-web.jar'));
-        const missing = start(directory);
+        const missing = start(directory, ['baosys-manager.jar', 'baosys-manager-web.jar']);
         assert.equal(missing.status, 1, missing.stdout + missing.stderr);
         assert.match(missing.stderr, /Run mvn verify first/);
+        assert.equal(fs.existsSync(path.join(directory, '.run')), false);
+
+        for (const entry of fs.readdirSync(path.join(directory, 'out'))) {
+            fs.unlinkSync(path.join(directory, 'out', entry));
+        }
+        fs.copyFileSync(path.join(suite, 'probe.jar'), path.join(directory, 'out/baosys-manager-sources.jar'));
+        fs.copyFileSync(path.join(suite, 'probe.jar'), path.join(directory, 'out/baosys-manager-javadoc.jar'));
+        const noRunnable = start(directory);
+        assert.equal(noRunnable.status, 1, noRunnable.stdout + noRunnable.stderr);
+        assert.match(noRunnable.stderr, /No runnable JAR files found in out\. Run mvn verify first\./);
+        assert.equal(fs.existsSync(path.join(directory, '.run')), false);
+
+        fs.rmSync(path.join(directory, 'out'), { recursive: true });
+        const missingOut = start(directory);
+        assert.equal(missingOut.status, 1, missingOut.stdout + missingOut.stderr);
+        assert.match(missingOut.stderr, /Directory out does not exist\. Run mvn verify first\./);
         assert.equal(fs.existsSync(path.join(directory, '.run')), false);
     });
 

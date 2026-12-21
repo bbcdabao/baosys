@@ -434,7 +434,8 @@ export default {
     versions: '版本与回滚',
     versionsTitle: '历史发布版本 · {name}',
     rollback: '回滚到此版本',
-    rollbackConfirm: '确认基于 v{version} 生成新的生效发布版本吗？（挂起中的旧会话仍锁定原版本不受影响）',
+    rollbackConfirm:
+      '确认基于 v{version} 生成新的生效发布版本吗？（挂起中的旧会话仍锁定原版本不受影响）',
     rollbackSuccess: '已回滚并发布新版本 v{version}',
     deleteConfirm: '确认删除工作流「{name}」及其所有历史版本快照吗？',
     backToList: '返回列表',

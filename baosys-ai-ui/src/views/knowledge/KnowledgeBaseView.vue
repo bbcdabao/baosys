@@ -657,7 +657,8 @@ const scopeColor = (scope: KnowledgeVisibilityScope): string => {
 }
 
 const scopeLabel = (scope: KnowledgeVisibilityScope, perm: string | null): string => {
-  if (scope === 'PERMISSION_REQUIRED') return perm ? `${t('kb.scopePermShort')}: ${perm}` : t('kb.scopePermShort')
+  if (scope === 'PERMISSION_REQUIRED')
+    return perm ? `${t('kb.scopePermShort')}: ${perm}` : t('kb.scopePermShort')
   if (scope === 'OWNER_ONLY') return t('kb.scopeOwner')
   return t('kb.scopeAll')
 }

@@ -62,7 +62,11 @@ export const reindexKnowledgeDocument = (
   kbId: number,
   docId: number
 ): Promise<KnowledgeDocumentItem> =>
-  post(`${AI_API_PREFIX}/knowledge-bases/${kbId}/documents/${docId}/reindex`, {}, { timeout: 90_000 })
+  post(
+    `${AI_API_PREFIX}/knowledge-bases/${kbId}/documents/${docId}/reindex`,
+    {},
+    { timeout: 90_000 }
+  )
 
 export const deleteKnowledgeDocument = (kbId: number, docId: number): Promise<void> =>
   remove(`${AI_API_PREFIX}/knowledge-bases/${kbId}/documents/${docId}`)
