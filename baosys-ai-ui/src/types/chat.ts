@@ -4,6 +4,7 @@ import type {
   AiWorkflowActiveWidget,
   AiWorkflowStepExecution
 } from '@baosys/common-ui/ai'
+import type { KnowledgeCitation } from '@/types/knowledge'
 import type { SlotValueType } from '@/types/template'
 
 export type WorkflowStatus =
@@ -75,6 +76,7 @@ export interface ChatMessageItem {
   executionHttpStatus?: number | null
   executionSuccess?: boolean | null
   stepResults?: WorkflowStepExecutionView[]
+  citations?: KnowledgeCitation[]
 }
 
 export interface ConversationDetail {
@@ -105,4 +107,5 @@ export interface ChatTurnResponse {
   auditId: number | null
   llmModelUsed: string | null
   stepResults?: WorkflowStepExecutionView[]
+  citations?: KnowledgeCitation[]
 }

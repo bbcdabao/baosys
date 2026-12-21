@@ -1,0 +1,20 @@
+# 本机快速拉起 LangGraph 执行面容器（适配本机宿主机已启动 PostgreSQL 17 与 baosys-ai-service）
+services:
+  baosys-ai-runtime:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: baosys-ai-runtime
+    ports:
+      - "127.0.0.1:9093:9093"
+    environment:
+      TZ: Asia/Shanghai
+      AI_RUNTIME_INTERNAL_TOKEN: "${AI_RUNTIME_INTERNAL_TOKEN:-baosys-local-dev-runtime-token}"
+      AI_RUNTIME_ALLOW_INSECURE_DEV: "${AI_RUNTIME_ALLOW_INSECURE_DEV:-true}"
+      AI_RUNTIME_CHECKPOINTER_BACKEND: "${AI_RUNTIME_CHECKPOINTER_BACKEND:-postgres}"
+      AI_RUNTIME_DATABASE_URL: "${AI_RUNTIME_DATABASE_URL:-postgresql://postgres:postgres123456@host.docker.internal:5432/app_db}"
+      AI_RUNTIME_CHECKPOINT_SCHEMA: "${AI_RUNTIME_CHECKPOINT_SCHEMA:-ai_runtime}"
+      AI_RUNTIME_JAVA_CALLBACK_URL: "${AI_RUNTIME_JAVA_CALLBACK_URL:-http://host.docker.internal:9092/baosys-ai}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

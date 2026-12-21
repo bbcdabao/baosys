@@ -6,7 +6,7 @@ export interface PageResponse<T> {
   totalPages: number
 }
 
-export type ModelType = 'LLM' | 'ASR' | 'TTS' | 'EMBEDDING'
+export type ModelType = 'LLM' | 'ASR' | 'TTS' | 'EMBEDDING' | 'RERANK'
 
 export type ModelProtocol =
   | 'OPENAI_COMPATIBLE'

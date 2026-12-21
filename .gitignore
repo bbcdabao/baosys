@@ -20,5 +20,11 @@ logs/
 .codex-run/
 .run/
 cicd/cicd.env
+baosys-ai-runtime/.env
+**/.venv/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.ruff_cache/
 
 

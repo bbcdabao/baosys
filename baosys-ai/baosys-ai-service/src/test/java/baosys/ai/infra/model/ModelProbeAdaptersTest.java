@@ -44,6 +44,22 @@ class ModelProbeAdaptersTest {
             exchange.getResponseBody().write(ok);
             exchange.close();
         });
+        server.createContext("/compatible-mode/v1/embeddings", exchange -> {
+            byte[] ok = "{\"data\":[{\"index\":0,\"embedding\":[0.1,0.2,0.3]}]}"
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, ok.length);
+            exchange.getResponseBody().write(ok);
+            exchange.close();
+        });
+        server.createContext("/compatible-mode/v1/rerank", exchange -> {
+            byte[] ok = "{\"results\":[{\"index\":0,\"relevance_score\":0.952}]}"
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, ok.length);
+            exchange.getResponseBody().write(ok);
+            exchange.close();
+        });
         server.createContext("/api/v1/services/aigc/multimodal-generation/generation", exchange -> {
             byte[] ok = "{\"output\":{\"audio\":{\"url\":\"https://oss.example/test.wav\"}}}"
                 .getBytes(StandardCharsets.UTF_8);
@@ -96,6 +112,33 @@ class ModelProbeAdaptersTest {
         assertThat(fail.success()).isFalse();
         assertThat(fail.httpStatus()).isEqualTo(401);
         assertThat(fail.errorMessage()).contains("Invalid API key");
+    }
+
+    @Test
+    void probesEmbeddingAndRerankModels() {
+        ModelTestResponse emb = router.probe(new ModelProbeContext(
+            ModelType.EMBEDDING,
+            ModelProtocol.OPENAI_COMPATIBLE,
+            baseUrl + "/compatible-mode/v1",
+            "text-embedding-v3",
+            "sk-valid",
+            Map.of(),
+            Map.of()
+        ));
+        assertThat(emb.success()).isTrue();
+        assertThat(emb.replyPreview()).contains("dim=3");
+
+        ModelTestResponse rerank = router.probe(new ModelProbeContext(
+            ModelType.RERANK,
+            ModelProtocol.OPENAI_COMPATIBLE,
+            baseUrl + "/compatible-mode/v1",
+            "gte-rerank-v2",
+            "sk-valid",
+            Map.of(),
+            Map.of()
+        ));
+        assertThat(rerank.success()).isTrue();
+        assertThat(rerank.replyPreview()).contains("0.952");
     }
 
     @Test

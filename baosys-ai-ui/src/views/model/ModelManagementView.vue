@@ -36,6 +36,7 @@
             <a-radio value="ASR">{{ t('model.typeAsr') }}</a-radio>
             <a-radio value="TTS">{{ t('model.typeTts') }}</a-radio>
             <a-radio value="EMBEDDING">{{ t('model.typeEmbedding') }}</a-radio>
+            <a-radio value="RERANK">{{ t('model.typeRerank') }}</a-radio>
           </a-radio-group>
         </a-form-item>
 
@@ -253,6 +254,18 @@
           </a-button>
           <a-button
             size="mini"
+            @click="applyPreset('qwen-embedding')"
+          >
+            {{ t('model.presetQwenEmbedding') }}
+          </a-button>
+          <a-button
+            size="mini"
+            @click="applyPreset('qwen-rerank')"
+          >
+            {{ t('model.presetQwenRerank') }}
+          </a-button>
+          <a-button
+            size="mini"
             @click="applyPreset('browser-tts')"
           >
             {{ t('model.presetBrowserVoice') }}
@@ -305,6 +318,7 @@
                 <a-option value="ASR">{{ t('model.typeAsr') }}</a-option>
                 <a-option value="TTS">{{ t('model.typeTts') }}</a-option>
                 <a-option value="EMBEDDING">{{ t('model.typeEmbedding') }}</a-option>
+                <a-option value="RERANK">{{ t('model.typeRerank') }}</a-option>
               </a-select>
             </a-form-item>
           </a-col>
@@ -495,6 +509,7 @@ const form = reactive({
 const protocolsByType: Record<ModelType, ModelProtocol[]> = {
   LLM: ['OPENAI_COMPATIBLE'],
   EMBEDDING: ['OPENAI_COMPATIBLE'],
+  RERANK: ['OPENAI_COMPATIBLE'],
   ASR: ['DASHSCOPE_CHAT_AUDIO', 'OPENAI_WHISPER', 'BROWSER_WEB_SPEECH'],
   TTS: ['DASHSCOPE_QWEN_TTS', 'OPENAI_AUDIO_SPEECH', 'BROWSER_WEB_SPEECH']
 }
@@ -516,6 +531,8 @@ const typeTagColor = (type: ModelType): string => {
       return 'purple'
     case 'TTS':
       return 'orangered'
+    case 'RERANK':
+      return 'magenta'
     default:
       return 'cyan'
   }
@@ -569,7 +586,15 @@ const handleModelTypeChange = (): void => {
 }
 
 const applyPreset = (
-  preset: 'qwen-llm' | 'qwen-asr' | 'qwen-tts' | 'deepseek' | 'ollama' | 'browser-tts'
+  preset:
+    | 'qwen-llm'
+    | 'qwen-asr'
+    | 'qwen-tts'
+    | 'qwen-embedding'
+    | 'qwen-rerank'
+    | 'deepseek'
+    | 'ollama'
+    | 'browser-tts'
 ): void => {
   if (preset === 'qwen-llm') {
     form.providerCode = 'qwen-plus-default'
@@ -596,6 +621,20 @@ const applyPreset = (
     form.modelName = 'qwen3-tts-flash'
     form.voice = 'Cherry'
     form.languageType = 'Chinese'
+  } else if (preset === 'qwen-embedding') {
+    form.providerCode = 'qwen-embedding-v3'
+    form.name = '通义千问向量嵌入 (text-embedding-v3)'
+    form.modelType = 'EMBEDDING'
+    form.protocol = 'OPENAI_COMPATIBLE'
+    form.baseUrl = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+    form.modelName = 'text-embedding-v3'
+  } else if (preset === 'qwen-rerank') {
+    form.providerCode = 'qwen-gte-rerank'
+    form.name = '通义千问精排模型 (gte-rerank-v2)'
+    form.modelType = 'RERANK'
+    form.protocol = 'OPENAI_COMPATIBLE'
+    form.baseUrl = 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+    form.modelName = 'gte-rerank-v2'
   } else if (preset === 'deepseek') {
     form.providerCode = 'deepseek-chat'
     form.name = 'DeepSeek Chat'

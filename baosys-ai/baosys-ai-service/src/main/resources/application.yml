@@ -31,3 +31,13 @@ baosys:
     http:
       connect-timeout-ms: ${AI_HTTP_CONNECT_TIMEOUT_MS:10000}
       read-timeout-ms: ${AI_HTTP_READ_TIMEOUT_MS:30000}
+    runtime:
+      # Phase 1 灰度开关：开启后新会话与空闲会话走 Python LangGraph 执行面（真流式 SSE + Checkpointer）。
+      enabled: ${AI_RUNTIME_ENABLED:false}
+      base-url: ${AI_RUNTIME_BASE_URL:http://127.0.0.1:9093}
+      internal-token: ${AI_RUNTIME_INTERNAL_TOKEN:}
+      connect-timeout-ms: ${AI_RUNTIME_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${AI_RUNTIME_READ_TIMEOUT_MS:120000}
+    kb:
+      storage-dir: ${AI_KB_STORAGE_DIR:./data/kb-docs}
+      max-file-size-bytes: ${AI_KB_MAX_FILE_SIZE_BYTES:15728640}

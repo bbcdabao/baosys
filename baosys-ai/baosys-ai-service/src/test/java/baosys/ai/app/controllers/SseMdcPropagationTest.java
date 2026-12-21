@@ -1,6 +1,7 @@
 package baosys.ai.app.controllers;
 
 import baosys.ai.app.services.ChatWorkflowAppService;
+import baosys.ai.app.services.LangGraphChatGateway;
 import baosys.ai.app.services.VoiceAppService;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -77,6 +78,39 @@ class SseMdcPropagationTest {
 
         assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(capturedTraceId.get()).isEqualTo("trace-chat-12345");
+    }
+
+    @Test
+    void langGraphStreamPropagatesMdcTraceIdToVirtualThread() throws InterruptedException {
+        AtomicReference<String> capturedTraceId = new AtomicReference<>();
+        CountDownLatch latch = new CountDownLatch(1);
+        LangGraphChatGateway stubGateway = new LangGraphChatGateway(null, null, null, null, null) {
+            @Override
+            public boolean shouldHandle(long accountId, ChatTurnRequest request) {
+                return true;
+            }
+
+            @Override
+            public void streamTurn(
+                long accountId,
+                String bearerToken,
+                Set<String> permissions,
+                ChatTurnRequest request,
+                StreamSink sink
+            ) {
+                capturedTraceId.set(TraceIds.current());
+                sink.onDone(new ChatTurnResponse("sess-lg", "ok", null, false, null, null, null, null, "qwen-plus"));
+                latch.countDown();
+            }
+        };
+
+        MDC.put(TraceIds.MDC_KEY, "trace-langgraph-99999");
+        new ChatController(null, stubGateway).streamTurn(
+            new ChatTurnRequest("sess-lg", "AI", "hello", InputMode.TEXT, null, false)
+        );
+
+        assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(capturedTraceId.get()).isEqualTo("trace-langgraph-99999");
     }
 
     @Test

@@ -176,6 +176,15 @@ pipeline {
                     if [ "${ENABLE_AI:-false}" = "true" ]; then
                         build_image "ai" "baosys-ai/baosys-ai-service"
                         build_image "ai-web" "baosys-ai-web"
+                        echo ">>> 构建 Python LangGraph 执行面镜像 ${EFFECTIVE_IMAGE_PREFIX}-ai-runtime:${APP_VERSION}"
+                        docker build \
+                            --label "org.opencontainers.image.version=${APP_VERSION}" \
+                            --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
+                            --label "baosys.namespace=${EFFECTIVE_NAMESPACE}" \
+                            --label "baosys.branch=${BUILD_BRANCH}" \
+                            -t "${EFFECTIVE_IMAGE_PREFIX}-ai-runtime:${APP_VERSION}" \
+                            -t "${EFFECTIVE_IMAGE_PREFIX}-ai-runtime:latest" \
+                            "baosys-ai-runtime"
                     fi
                 '''
             }
@@ -197,7 +206,7 @@ pipeline {
                         set -e
                         SUFFIXES="manager manager-web"
                         if [ "\${ENABLE_AI:-false}" = "true" ]; then
-                            SUFFIXES="\${SUFFIXES} ai ai-web"
+                            SUFFIXES="\${SUFFIXES} ai ai-web ai-runtime"
                         fi
                         for suffix in \${SUFFIXES}; do
                             docker image inspect "\${EFFECTIVE_IMAGE_PREFIX}-\${suffix}:${ver}" >/dev/null
@@ -228,7 +237,7 @@ EOF
                     fi
                     if [ "${ENABLE_AI:-false}" = "true" ]; then
                         PROFILE_ARGS="${PROFILE_ARGS} --profile ai"
-                        APP_SERVICES="${APP_SERVICES} baosys-ai baosys-ai-web"
+                        APP_SERVICES="${APP_SERVICES} baosys-ai-runtime baosys-ai baosys-ai-web"
                         cp -f /opt/baosys-cicd/deploy/nginx/subsystems/20-baosys-ai.conf.disabled \
                               /opt/baosys-cicd/deploy/nginx/subsystems/20-baosys-ai.conf
                     else
@@ -290,6 +299,7 @@ EOF
                     wait_health "baosys-manager" "http://baosys-manager:9090/baosys-manager/actuator/health/readiness"
                     wait_health "baosys-manager-web" "http://baosys-manager-web:8080/actuator/health/readiness"
                     if [ "${ENABLE_AI:-false}" = "true" ]; then
+                        wait_health "baosys-ai-runtime" "http://baosys-ai-runtime:9093/health"
                         wait_health "baosys-ai" "http://baosys-ai:9092/baosys-ai/actuator/health/readiness"
                         wait_health "baosys-ai-web" "http://baosys-ai-web:8082/actuator/health/readiness"
                     fi
@@ -329,7 +339,7 @@ EOF
                     docker image prune -f >/dev/null 2>&1
                     SUFFIXES="manager manager-web"
                     if [ "${ENABLE_AI:-false}" = "true" ]; then
-                        SUFFIXES="${SUFFIXES} ai ai-web"
+                        SUFFIXES="${SUFFIXES} ai ai-web ai-runtime"
                     fi
                     for suffix in ${SUFFIXES}; do
                         repo="${EFFECTIVE_IMAGE_PREFIX}-${suffix}"

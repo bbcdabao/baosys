@@ -380,6 +380,8 @@ load_and_validate_env() {
             set_env_value "${env_file}" "AI_CRYPTO_MASTER_KEY" "${AI_CRYPTO_MASTER_KEY}"
             log "已自动生成 AI 模型密钥加密主密钥 AI_CRYPTO_MASTER_KEY"
         fi
+        ensure_secret "${env_file}" "AI_RUNTIME_INTERNAL_TOKEN" 40
+        ${SUDO} mkdir -p "${INSTALL_DIR}/data/ai-kb"
         ${SUDO} cp -f \
             "${INSTALL_DIR}/deploy/nginx/subsystems/20-baosys-ai.conf.disabled" \
             "${INSTALL_DIR}/deploy/nginx/subsystems/20-baosys-ai.conf"

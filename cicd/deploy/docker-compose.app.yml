@@ -1,9 +1,9 @@
 name: ${NAMESPACE:-baosys-cicd}-app
 
 services:
-  # 可选内置 PostgreSQL 17（仅当 BUNDLED_POSTGRES=true 时启用 --profile bundled-db 拉起，不对外暴露 5432 端口）
+  # 可选内置 PostgreSQL 17 + pgvector（仅当 BUNDLED_POSTGRES=true 时启用 --profile bundled-db 拉起，不对外暴露 5432 端口）
   baosys-postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     profiles:
       - bundled-db
     restart: unless-stopped
@@ -75,6 +75,31 @@ services:
       - baosys-net
 
   # 可选子系统：AI 智能中台（仅当 ENABLE_AI=true 时通过 --profile ai 拉起）
+  # Python LangGraph 执行面（仅在内部 baosys-net 监听 9093，不对外映射宿主机端口，强校验 X-Internal-Token）
+  baosys-ai-runtime:
+    image: ${IMAGE_PREFIX:-baosys-cicd}-ai-runtime:${APP_VERSION:-latest}
+    profiles:
+      - ai
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      AI_RUNTIME_HOST: "0.0.0.0"
+      AI_RUNTIME_PORT: "9093"
+      AI_RUNTIME_INTERNAL_TOKEN: "${AI_RUNTIME_INTERNAL_TOKEN}"
+      AI_RUNTIME_ALLOW_INSECURE_DEV: "false"
+      AI_RUNTIME_CHECKPOINTER_BACKEND: "postgres"
+      AI_RUNTIME_DATABASE_URL: "postgresql://${DB_USERNAME}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}"
+      AI_RUNTIME_CHECKPOINT_SCHEMA: "${AI_RUNTIME_CHECKPOINT_SCHEMA:-ai_runtime}"
+      AI_RUNTIME_JAVA_CALLBACK_URL: "http://baosys-ai:9092/baosys-ai"
+      AI_RUNTIME_DEFAULT_RECURSION_LIMIT: "${AI_RUNTIME_DEFAULT_RECURSION_LIMIT:-25}"
+      AI_RUNTIME_MAX_WORKFLOW_STEPS: "${AI_RUNTIME_MAX_WORKFLOW_STEPS:-30}"
+      AI_RUNTIME_WORKFLOW_TIMEOUT_SECONDS: "${AI_RUNTIME_WORKFLOW_TIMEOUT_SECONDS:-90}"
+      AI_RUNTIME_NODE_TIMEOUT_SECONDS: "${AI_RUNTIME_NODE_TIMEOUT_SECONDS:-45}"
+      AI_RUNTIME_ROUTER_SHORTLIST_THRESHOLD: "${AI_RUNTIME_ROUTER_SHORTLIST_THRESHOLD:-12}"
+      AI_RUNTIME_ROUTER_SHORTLIST_TOP_K: "${AI_RUNTIME_ROUTER_SHORTLIST_TOP_K:-8}"
+    networks:
+      - baosys-net
+
   baosys-ai:
     image: ${IMAGE_PREFIX:-baosys-cicd}-ai:${APP_VERSION:-latest}
     profiles:
@@ -82,6 +107,7 @@ services:
     restart: unless-stopped
     depends_on:
       - baosys-manager
+      - baosys-ai-runtime
     environment:
       TZ: Asia/Shanghai
       JAVA_OPTS: "-Xms512m -Xmx1024m"
@@ -95,8 +121,13 @@ services:
       JWT_ISSUER: "http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}/baosys-manager"
       JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
       AI_CRYPTO_MASTER_KEY: "${AI_CRYPTO_MASTER_KEY:-}"
+      AI_RUNTIME_ENABLED: "${AI_RUNTIME_ENABLED:-true}"
+      AI_RUNTIME_BASE_URL: "http://baosys-ai-runtime:9093"
+      AI_RUNTIME_INTERNAL_TOKEN: "${AI_RUNTIME_INTERNAL_TOKEN:-}"
+      AI_KB_STORAGE_DIR: "/data/kb-docs"
       LOGGING_FILE_PATH: "/logs"
     volumes:
+      - ${INSTALL_DIR:-/opt/baosys-cicd}/data/ai-kb:/data/kb-docs
       - ${INSTALL_DIR:-/opt/baosys-cicd}/logs/baosys-ai:/logs
     networks:
       - baosys-net

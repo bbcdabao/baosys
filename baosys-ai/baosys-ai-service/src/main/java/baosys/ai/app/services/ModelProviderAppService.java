@@ -247,7 +247,7 @@ public class ModelProviderAppService {
 
     private static void validateProtocolCompatibility(ModelType modelType, ModelProtocol protocol) {
         boolean compatible = switch (modelType) {
-            case LLM, EMBEDDING -> protocol == ModelProtocol.OPENAI_COMPATIBLE;
+            case LLM, EMBEDDING, RERANK -> protocol == ModelProtocol.OPENAI_COMPATIBLE;
             case ASR -> protocol == ModelProtocol.DASHSCOPE_CHAT_AUDIO
                 || protocol == ModelProtocol.OPENAI_WHISPER
                 || protocol == ModelProtocol.BROWSER_WEB_SPEECH;

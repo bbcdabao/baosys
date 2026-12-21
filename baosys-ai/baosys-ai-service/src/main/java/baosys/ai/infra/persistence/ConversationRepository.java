@@ -19,7 +19,8 @@ public class ConversationRepository {
 
     private static final String CONV_COLUMNS = """
         id, session_uuid, account_id, source_system_code, title, workflow_status,
-        active_template_id, workflow_state_json::text, expires_at, created_at, updated_at
+        active_template_id, workflow_state_json::text, expires_at, created_at, updated_at,
+        engine_type, thread_id, active_workflow_id, active_workflow_version
         """;
 
     private static final String MSG_COLUMNS = """
@@ -58,11 +59,18 @@ public class ConversationRepository {
     }
 
     public ConversationEntity insertConversation(ConversationEntity entity) {
+        String engineType = entity.engineType() == null || entity.engineType().isBlank()
+            ? ConversationEntity.ENGINE_LEGACY
+            : entity.engineType();
+        String threadId = entity.threadId() == null || entity.threadId().isBlank()
+            ? entity.sessionUuid()
+            : entity.threadId();
         return jdbcTemplate.queryForObject(
             "INSERT INTO ai_conversation ("
                 + "session_uuid, account_id, source_system_code, title, workflow_status, "
-                + "active_template_id, workflow_state_json, expires_at"
-                + ") VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?) RETURNING " + CONV_COLUMNS,
+                + "active_template_id, workflow_state_json, expires_at, "
+                + "engine_type, thread_id, active_workflow_id, active_workflow_version"
+                + ") VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?) RETURNING " + CONV_COLUMNS,
             CONV_MAPPER,
             entity.sessionUuid(),
             entity.accountId(),
@@ -71,7 +79,11 @@ public class ConversationRepository {
             entity.workflowStatus().name(),
             entity.activeTemplateId(),
             entity.workflowStateJson(),
-            entity.expiresAt()
+            entity.expiresAt(),
+            engineType,
+            threadId,
+            entity.activeWorkflowId(),
+            entity.activeWorkflowVersion()
         );
     }
 
@@ -94,6 +106,30 @@ public class ConversationRepository {
             activeTemplateId,
             workflowStateJson,
             expiresAt,
+            id
+        );
+    }
+
+    /**
+     * 更新会话的引擎类型、LangGraph 线程标识与当前锁定工作流版本。
+     */
+    public ConversationEntity updateEngineBinding(
+        long id,
+        String engineType,
+        String threadId,
+        Long activeWorkflowId,
+        Integer activeWorkflowVersion
+    ) {
+        return jdbcTemplate.queryForObject(
+            "UPDATE ai_conversation SET "
+                + "engine_type = ?, thread_id = ?, active_workflow_id = ?, "
+                + "active_workflow_version = ?, updated_at = NOW() "
+                + "WHERE id = ? RETURNING " + CONV_COLUMNS,
+            CONV_MAPPER,
+            engineType,
+            threadId,
+            activeWorkflowId,
+            activeWorkflowVersion,
             id
         );
     }
@@ -150,7 +186,11 @@ public class ConversationRepository {
             rs.getString("workflow_state_json"),
             rs.getObject("expires_at", OffsetDateTime.class),
             rs.getObject("created_at", OffsetDateTime.class),
-            rs.getObject("updated_at", OffsetDateTime.class)
+            rs.getObject("updated_at", OffsetDateTime.class),
+            rs.getString("engine_type"),
+            rs.getString("thread_id"),
+            rs.getObject("active_workflow_id", Long.class),
+            rs.getObject("active_workflow_version", Integer.class)
         );
     }
 

@@ -1,5 +1,7 @@
 import {
   IconApps,
+  IconBook,
+  IconBranch,
   IconCloud,
   IconHistory,
   IconMessage,
@@ -75,6 +77,28 @@ export const router = createRouter({
           }
         },
         {
+          path: 'workflows',
+          name: 'workflows',
+          component: () => import('@/views/workflow/WorkflowListView.vue'),
+          meta: {
+            titleKey: 'menu.workflows',
+            requiredPermission: 'AI:workflow:list',
+            menu: {
+              icon: IconBranch,
+              order: 25
+            }
+          }
+        },
+        {
+          path: 'workflows/:id/editor',
+          name: 'workflow-editor',
+          component: () => import('@/views/workflow/WorkflowEditorView.vue'),
+          meta: {
+            titleKey: 'workflow.editorTitle',
+            requiredPermission: 'AI:workflow:list'
+          }
+        },
+        {
           path: 'templates',
           name: 'templates',
           component: () => import('@/views/template/TemplateManagementView.vue'),
@@ -84,6 +108,19 @@ export const router = createRouter({
             menu: {
               icon: IconApps,
               order: 30
+            }
+          }
+        },
+        {
+          path: 'knowledge',
+          name: 'knowledge',
+          component: () => import('@/views/knowledge/KnowledgeBaseView.vue'),
+          meta: {
+            titleKey: 'menu.knowledge',
+            requiredPermission: 'AI:kb:list',
+            menu: {
+              icon: IconBook,
+              order: 35
             }
           }
         },

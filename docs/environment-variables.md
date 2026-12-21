@@ -188,3 +188,10 @@ GATEWAY_TRUSTED_PROXIES
 | `AI_CRYPTO_MASTER_KEY` | 空（本地开发回退） | 32 字节 Base64 AES-256-GCM 主密钥，用于加密模型 API Key；生产环境必填 |
 | `AI_HTTP_CONNECT_TIMEOUT_MS` | `10000` | 对外调用大模型/语音接口连接超时（毫秒） |
 | `AI_HTTP_READ_TIMEOUT_MS` | `30000` | 对外调用大模型/语音接口读取超时（毫秒） |
+| `AI_RUNTIME_ENABLED` | `false` | 是否启用 Python LangGraph 执行面（`baosys-ai-runtime`）灰度开关 |
+| `AI_RUNTIME_BASE_URL` | `http://127.0.0.1:9093` | `baosys-ai-runtime` 内网基址（仅限内网或本机环回访问） |
+| `AI_RUNTIME_INTERNAL_TOKEN` | 空 | Java 控制面与 Python 执行面内网零信任共享密钥（Header `X-Internal-Token`），生产必填 |
+| `AI_RUNTIME_CONNECT_TIMEOUT_MS` | `5000` | 连接 LangGraph 执行面超时（毫秒） |
+| `AI_RUNTIME_READ_TIMEOUT_MS` | `120000` | LangGraph 执行面流式读取超时（毫秒） |
+| `AI_KB_STORAGE_DIR` | `./data/kb-docs` | 企业知识库上传原始文件的本地安全存储目录 |
+| `AI_KB_MAX_FILE_SIZE_BYTES` | `15728640` | 单个知识库上传文档大小上限（字节，默认 15 MB） |

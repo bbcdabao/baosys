@@ -179,9 +179,17 @@
             :class="msg.role === 'USER' ? 'msg-user' : 'msg-assistant'"
           >
             <div class="msg-bubble">
-              <div class="msg-content">{{ msg.content }}</div>
+              <div class="msg-content">
+                <template v-if="msg.content">{{ msg.content }}</template>
+                <span
+                  v-else-if="busy && msg.role !== 'USER'"
+                  class="streaming-stage"
+                >
+                  {{ streamingStage || t('chat.sending') }}
+                </span>
+              </div>
               <div
-                v-if="msg.role !== 'USER'"
+                v-if="msg.role !== 'USER' && msg.content"
                 class="msg-actions"
               >
                 <a-button
@@ -196,6 +204,32 @@
                 v-if="resolveMessageSteps(msg).length > 0"
                 :steps="resolveMessageSteps(msg)"
               />
+              <details
+                v-if="resolveMessageCitations(msg).length > 0"
+                class="citation-box"
+              >
+                <summary class="citation-summary">
+                  {{ t('chat.citationsTitle', { count: resolveMessageCitations(msg).length }) }}
+                </summary>
+                <div
+                  v-for="cit in resolveMessageCitations(msg)"
+                  :key="`${cit.documentId}-${cit.chunkId}`"
+                  class="citation-item"
+                >
+                  <div class="citation-head">
+                    <a-tag
+                      size="small"
+                      color="purple"
+                    >
+                      [{{ cit.index }}]
+                    </a-tag>
+                    <strong>{{ cit.documentTitle }}</strong>
+                    <span class="citation-kb">{{ cit.knowledgeBaseName }}</span>
+                    <span class="citation-score">{{ cit.score.toFixed(3) }}</span>
+                  </div>
+                  <div class="citation-snippet">{{ cit.snippet }}</div>
+                </div>
+              </details>
               <div
                 v-if="msg.extractedData !== undefined && msg.extractedData !== null"
                 class="exec-card"
@@ -338,7 +372,7 @@ import {
   getChatSession,
   listChatSessions,
   reopenSlotForEdit,
-  sendChatTurn,
+  streamChatTurn,
   submitSecureSlot,
   submitWidgetInput
 } from '@/api/chat'
@@ -355,6 +389,7 @@ import type {
   WorkflowStateView,
   WorkflowStepExecutionView
 } from '@/types/chat'
+import type { KnowledgeCitation } from '@/types/knowledge'
 import { RequestError } from '@/utils/request'
 
 const { t } = useI18n()
@@ -373,6 +408,7 @@ const workflow = ref<WorkflowStateView | null>(null)
 const draftMessage = ref('')
 const secureSlotInput = ref('')
 const busy = ref(false)
+const streamingStage = ref('')
 const messageListRef = ref<HTMLElement | null>(null)
 
 let localMsgSeq = -1
@@ -404,6 +440,14 @@ const resolveMessageSteps = (msg: ChatMessageItem): WorkflowStepExecutionView[] 
   }
   const fromMeta = msg.metadata?.stepResults
   return Array.isArray(fromMeta) ? (fromMeta as WorkflowStepExecutionView[]) : []
+}
+
+const resolveMessageCitations = (msg: ChatMessageItem): KnowledgeCitation[] => {
+  if (msg.citations && msg.citations.length > 0) {
+    return msg.citations
+  }
+  const fromMeta = msg.metadata?.citations
+  return Array.isArray(fromMeta) ? (fromMeta as KnowledgeCitation[]) : []
 }
 
 const scrollToBottom = async (): Promise<void> => {
@@ -517,20 +561,90 @@ const sendText = async (text: string, inputMode: 'TEXT' | 'VOICE' = 'TEXT'): Pro
   await scrollToBottom()
 
   busy.value = true
+  streamingStage.value = ''
+  const placeholderId = localMsgSeq--
+  const placeholderMsg: ChatMessageItem = {
+    id: placeholderId,
+    role: 'ASSISTANT',
+    inputMode: 'TEXT',
+    content: '',
+    metadata: {},
+    createdAt: new Date().toISOString()
+  }
+  messages.value.push(placeholderMsg)
+  await scrollToBottom()
+
   try {
-    const res = await sendChatTurn({
-      sessionUuid: activeSessionUuid.value ?? undefined,
-      sourceSystemCode: sourceSystemCode.value,
-      message: trimmed,
-      inputMode,
-      voiceReply: autoSpeak.value
-    })
+    const res = await streamChatTurn(
+      {
+        sessionUuid: activeSessionUuid.value ?? undefined,
+        sourceSystemCode: sourceSystemCode.value,
+        message: trimmed,
+        inputMode,
+        voiceReply: autoSpeak.value
+      },
+      {
+        onStatus: (stage) => {
+          if (!latest.isAlive()) return
+          if (stage === 'routing') {
+            streamingStage.value = '正在分析意图...'
+          } else if (stage === 'retrieving_kb') {
+            streamingStage.value = '正在检索企业知识库...'
+          } else {
+            streamingStage.value = '正在思考...'
+          }
+        },
+        onNodeEvent: (evt) => {
+          if (!latest.isAlive()) return
+          if (evt.label) {
+            streamingStage.value = evt.label
+          }
+        },
+        onCitations: (citations) => {
+          if (!latest.isAlive()) return
+          const target = messages.value.find((m) => m.id === placeholderId)
+          if (target) {
+            target.citations = citations
+          }
+        },
+        onDelta: (piece) => {
+          if (!latest.isAlive()) return
+          const target = messages.value.find((m) => m.id === placeholderId)
+          if (target) {
+            target.content += piece
+            void scrollToBottom()
+          }
+        }
+      }
+    )
     if (!latest.isAlive()) return
-    await appendTurnResponse(res)
+    activeSessionUuid.value = res.sessionUuid
+    workflow.value = res.workflow
+    const target = messages.value.find((m) => m.id === placeholderId)
+    if (target) {
+      target.content = res.replyText
+      target.extractedData = res.extractedData
+      target.auditId = res.auditId
+      target.executionHttpStatus = res.executionHttpStatus
+      target.executionSuccess = res.executionSuccess
+      target.stepResults = res.stepResults
+      if (res.citations && res.citations.length > 0) {
+        target.citations = res.citations
+      }
+    }
+    await scrollToBottom()
+    if (autoSpeak.value && res.replyText) {
+      speakReply(res.replyText)
+    }
+    void loadSessions()
   } catch (error) {
+    messages.value = messages.value.filter((m) => m.id !== placeholderId)
     if (latest.isAlive()) Message.error(formatActionError(error))
   } finally {
-    if (latest.isAlive()) busy.value = false
+    if (latest.isAlive()) {
+      busy.value = false
+      streamingStage.value = ''
+    }
   }
 }
 
@@ -869,6 +983,50 @@ onMounted(() => {
   margin-top: 4px;
   display: flex;
   justify-content: flex-end;
+}
+
+.streaming-stage {
+  font-size: 13px;
+  color: var(--color-text-3);
+}
+
+.citation-box {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: var(--color-bg-2);
+  border: 1px solid var(--color-border-2);
+  font-size: 12px;
+}
+
+.citation-summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-text-2);
+}
+
+.citation-item {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border-2);
+}
+
+.citation-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.citation-kb,
+.citation-score {
+  color: var(--color-text-3);
+}
+
+.citation-snippet {
+  color: var(--color-text-2);
+  line-height: 1.5;
 }
 
 .exec-card {

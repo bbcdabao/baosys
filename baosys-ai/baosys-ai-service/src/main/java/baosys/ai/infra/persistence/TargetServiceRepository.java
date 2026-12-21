@@ -64,6 +64,15 @@ public class TargetServiceRepository {
         return rows.stream().findFirst();
     }
 
+    public Optional<TargetServiceEntity> findByServiceCode(String serviceCode) {
+        List<TargetServiceEntity> rows = jdbcTemplate.query(
+            "SELECT " + SELECT_COLUMNS + " FROM ai_target_service WHERE service_code = ?",
+            ROW_MAPPER,
+            serviceCode
+        );
+        return rows.stream().findFirst();
+    }
+
     public boolean existsByServiceCode(String serviceCode) {
         Integer count = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM ai_target_service WHERE service_code = ?",

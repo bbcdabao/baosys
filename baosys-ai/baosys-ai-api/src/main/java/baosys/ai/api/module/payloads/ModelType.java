@@ -7,5 +7,6 @@ public enum ModelType {
     LLM,
     ASR,
     TTS,
-    EMBEDDING
+    EMBEDDING,
+    RERANK
 }

@@ -48,3 +48,21 @@ baosys:
           name: { zh-CN: 调试接口模板, en-US: Test API templates }
         - code: AI:audit:list
           name: { zh-CN: 查看调用审计日志, en-US: View invocation audits }
+        - code: AI:kb:list
+          name: { zh-CN: 查看知识库, en-US: View knowledge bases }
+        - code: AI:kb:manage
+          name: { zh-CN: 管理知识库与文档, en-US: Manage knowledge bases and documents }
+        - code: AI:kb:search
+          name: { zh-CN: 调试知识库检索, en-US: Test knowledge retrieval }
+        - code: AI:workflow:list
+          name: { zh-CN: 查看可视化工作流, en-US: View visual workflows }
+        - code: AI:workflow:create
+          name: { zh-CN: 新建可视化工作流, en-US: Create visual workflows }
+        - code: AI:workflow:update
+          name: { zh-CN: 编辑可视化工作流, en-US: Edit visual workflows }
+        - code: AI:workflow:publish
+          name: { zh-CN: 发布与回滚工作流, en-US: Publish and rollback workflows }
+        - code: AI:workflow:delete
+          name: { zh-CN: 删除可视化工作流, en-US: Delete visual workflows }
+        - code: AI:workflow:test
+          name: { zh-CN: 沙箱调试工作流, en-US: Dry-run workflows }
