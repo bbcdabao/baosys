@@ -1,5 +1,5 @@
 jenkins:
-  systemMessage: "BaoSys 单机 CI/CD 自动化构建与部署平台（命名空间：${NAMESPACE:-baosys-cicd} | 默认源码模式：${DEFAULT_SOURCE_MODE:-local} | 监控分支：${WATCH_BRANCH:-未配置} | 触发模式：${TRIGGER_MODE:-manual}）"
+  systemMessage: "BaoSys 单机 CI/CD 自动化构建与部署平台（命名空间：${NAMESPACE:-baosys-cicd} | 监控分支：${WATCH_BRANCH:-未配置} | 触发模式：${TRIGGER_MODE:-manual}）"
   numExecutors: 2
   mode: NORMAL
   securityRealm:
@@ -26,10 +26,6 @@ jenkins:
             value: "${APP_PUBLIC_ORIGIN:-}"
           - key: "GIT_REPO_URL"
             value: "${GIT_REPO_URL:-}"
-          - key: "DEFAULT_SOURCE_MODE"
-            value: "${DEFAULT_SOURCE_MODE:-local}"
-          - key: "LOCAL_SOURCE_MOUNT"
-            value: "/opt/baosys-cicd/source"
           - key: "WATCH_BRANCH"
             value: "${WATCH_BRANCH:-}"
           - key: "TRIGGER_MODE"
@@ -42,6 +38,8 @@ jenkins:
             value: "${EXPOSE_POSTGRES_PORT:-false}"
           - key: "POSTGRES_HOST_PORT"
             value: "${POSTGRES_HOST_PORT:-5432}"
+          - key: "ENABLE_AI"
+            value: "${ENABLE_AI:-false}"
           - key: "USE_CN_MIRRORS"
             value: "${USE_CN_MIRRORS:-true}"
           - key: "DEPLOY_DIR"
@@ -54,8 +52,6 @@ jenkins:
             value: "/opt/jdk-25"
           - key: "KEEP_IMAGE_VERSIONS"
             value: "${KEEP_IMAGE_VERSIONS:-5}"
-          - key: "HEALTHCHECK_TIMEOUT"
-            value: "${HEALTHCHECK_TIMEOUT:-90}"
 
 unclassified:
   location:
@@ -71,8 +67,6 @@ jobs:
 
       String watchBranch = (System.getenv('WATCH_BRANCH') ?: '').trim()
       String quotedBranch = watchBranch ? Pattern.quote(watchBranch) : ''
-      String defaultSourceMode = (System.getenv('DEFAULT_SOURCE_MODE') ?: 'local').trim().toLowerCase()
-      List<String> sourceModeChoices = (defaultSourceMode == 'git') ? ['git', 'local'] : ['local', 'git']
       String triggerMode = (System.getenv('TRIGGER_MODE') ?: 'manual').trim().toLowerCase()
       String pollCron = (System.getenv('POLL_SCM_CRON') ?: 'H/30 * * * *').trim()
       String webhookToken = (System.getenv('WEBHOOK_TOKEN') ?: '').trim()
@@ -81,22 +75,20 @@ jobs:
       boolean enableWebhook = hasGitConfig && (triggerMode == 'both' || triggerMode == 'webhook')
       boolean enablePoll = hasGitConfig && (triggerMode == 'both' || triggerMode == 'poll')
 
-      // 1. 主构建与部署流水线（默认支持本地原地构建，同时支持 SSH Git 仓库 Webhook 推送、定时轮询与一键回滚）
+      // 1. 主构建与部署流水线（支持 SSH / HTTP / HTTPS 拉取、Webhook 推送、定时轮询与一键回滚）
       pipelineJob('baosys-deploy') {
         displayName('BaoSys 系统构建与部署流水线')
-        description('默认源码模式 [' + defaultSourceMode + '] | 监控分支 [' + (watchBranch ?: '未配置') + ']（触发模式: ' + triggerMode + '）：本地原地源码或 Git(SSH) 拉取 -> 版本化构建(JDK25+前端) -> 打包 Docker 镜像 -> 本机 Compose 部署与 Nginx 路由探活。')
+        description('监控分支 [' + (watchBranch ?: '未配置') + ']（触发模式: ' + triggerMode + '）：Git 拉取代码 -> 版本化构建(JDK25+前端) -> 打包 Docker 镜像 -> 本机 Compose 部署与 Nginx 路由探活。')
         logRotator {
           numToKeep(30)
           daysToKeep(30)
         }
         parameters {
-          choiceParam('SOURCE_MODE', sourceModeChoices, 'local: 直接在挂载的本地工程目录(/opt/baosys-cicd/source)原地构建，零复制且不调用 Git；git: 从远程仓库拉取 TARGET_BRANCH 构建（Webhook/轮询触发时自动使用 git）')
-          stringParam('TARGET_BRANCH', watchBranch, '要构建部署的 Git 分支（SOURCE_MODE=git 时生效，默认取 cicd.env 中的 WATCH_BRANCH）')
+          stringParam('TARGET_BRANCH', watchBranch, '要构建部署的 Git 分支（默认取 cicd.env 中的 WATCH_BRANCH）')
           choiceParam('ACTION', ['build-and-deploy', 'rollback-only'], 'build-and-deploy: 构建并部署；rollback-only: 直接使用历史镜像秒级回滚')
-          stringParam('ROLLBACK_VERSION', '', '仅当 ACTION=rollback-only 时必填，如 1.0.0-local-b1-152e921')
+          stringParam('ROLLBACK_VERSION', '', '仅当 ACTION=rollback-only 时必填，如 1.0.0-main-b1-9d346be')
           booleanParam('SKIP_TESTS', true, '是否跳过 Maven 单元测试（默认跳过加快发版）')
           booleanParam('FORCE_REBUILD', false, '即使目标分支最新提交与上次已部署提交一致，也强制重新构建部署')
-          booleanParam('AUTO_ROLLBACK', true, '新版本启动或健康检查失败时，自动回滚至上一稳定镜像版本')
         }
         if (enableWebhook) {
           triggers {
@@ -117,6 +109,20 @@ jobs:
                   defaultValue('')
                 }
                 genericVariable {
+                  key('WEBHOOK_PUSHER_GITEA')
+                  value('$.pusher.username')
+                  expressionType('JSONPath')
+                  regexpFilter('')
+                  defaultValue('')
+                }
+                genericVariable {
+                  key('WEBHOOK_PUSHER_GITEE')
+                  value('$.pusher.name')
+                  expressionType('JSONPath')
+                  regexpFilter('')
+                  defaultValue('')
+                }
+                genericVariable {
                   key('WEBHOOK_SENDER')
                   value('$.sender.login')
                   expressionType('JSONPath')
@@ -124,7 +130,7 @@ jobs:
                   defaultValue('')
                 }
                 genericVariable {
-                  key('WEBHOOK_USER_GITLAB')
+                  key('WEBHOOK_PUSHER_GITLAB')
                   value('$.user_username')
                   expressionType('JSONPath')
                   regexpFilter('')
@@ -137,7 +143,7 @@ jobs:
               silentResponse(false)
               regexpFilterText('$WEBHOOK_REF|$WEBHOOK_AFTER')
               regexpFilterExpression('^refs/heads/' + quotedBranch + '\\|(?!0000000000000000000000000000000000000000)[0-9a-fA-F]{40}$')
-              causeString('Webhook 推送触发: $WEBHOOK_REF (操作人: $WEBHOOK_SENDER$WEBHOOK_USER_GITLAB)')
+              causeString('Webhook 推送触发: $WEBHOOK_REF (操作人: $WEBHOOK_PUSHER_GITEA$WEBHOOK_PUSHER_GITEE$WEBHOOK_SENDER$WEBHOOK_PUSHER_GITLAB)')
             }
           }
         }
@@ -149,7 +155,7 @@ jobs:
         }
       }
 
-      // 2. 分支轮询检测任务（使用 Jenkins 原生 SCM Polling + 容器内挂载的 SSH 密钥；无代码变更时不产生构建记录）
+      // 2. 分支轮询检测任务（使用 Jenkins 原生 SCM Polling + 容器只读挂载的宿主机 Git 凭证；无代码变更时不产生构建记录）
       freeStyleJob('baosys-branch-poller') {
         displayName('BaoSys 分支定时轮询检测器')
         description('按 [' + pollCron + '] 定时轮询监控分支 [' + (watchBranch ?: '未配置') + '] 变更，检测到新提交后自动触发 baosys-deploy。当前状态：' + (enablePoll ? '已启用' : '已停用（TRIGGER_MODE=' + triggerMode + (hasGitConfig ? '' : '，未配置完整远程仓库与分支') + '）'))

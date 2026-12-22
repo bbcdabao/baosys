@@ -3,7 +3,7 @@
 # - 内置 Jenkins LTS (JDK 21 运行 Jenkins 自身) + 内置 Git
 # - 多阶段拷贝 JDK 25 + Maven 3.9（专用于编译 BaoSys 项目）
 # - 多阶段拷贝 Docker CLI + Docker Compose v2 插件（DooD 模式调用宿主机引擎）
-# - 构建期自动预装所有必需插件，并按 USE_CN_MIRRORS 切换国内加速或官方源
+# - 构建期自动预装必需插件，并按 USE_CN_MIRRORS 切换国内加速或官方源
 # ==============================================================================
 ARG MAVEN_JDK_IMAGE=maven:3.9-eclipse-temurin-25
 ARG DOCKER_CLI_IMAGE=docker:27-cli
@@ -45,20 +45,22 @@ ENV MAVEN_HOME=/opt/maven
 ENV PATH="/opt/maven/bin:${PATH}"
 ENV TZ=Asia/Shanghai
 
-# 预装 Jenkins 插件（USE_CN_MIRRORS=true 时优先清华镜像加速，不可达自动回退官方源）
+# 预装 Jenkins 插件（USE_CN_MIRRORS=true 时使用官方元数据 + 华为云/清华国内镜像下载，失败回退官方源）
 COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN if [ "${USE_CN_MIRRORS}" = "true" ]; then \
-      ( \
-        JENKINS_UC=https://mirrors.tuna.tsinghua.edu.cn/jenkins/updates/current/update-center.json \
-        JENKINS_UC_DOWNLOAD=https://mirrors.tuna.tsinghua.edu.cn/jenkins \
-        jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt \
-      ) || jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt; \
+      JENKINS_UC_DOWNLOAD_URL=https://mirrors.huaweicloud.com/jenkins/plugins \
+      jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt \
+      || (JENKINS_UC_DOWNLOAD_URL=https://mirrors.tuna.tsinghua.edu.cn/jenkins/plugins \
+          jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt) \
+      || jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt; \
     else \
       jenkins-plugin-cli --clean-download-directory --plugin-file /usr/share/jenkins/ref/plugins.txt; \
     fi
 
-# 预先创建挂载父目录并授权给 jenkins，避免 Docker 自动以 root 创建导致
-# local 模式下 dir('/opt/baosys-cicd/source') 无法创建同级 source@tmp
+# 配置只读 Git credential helper（仅响应 get，读取宿主机只读挂载的 ~/.config/git/credentials，不写锁、不擦除凭证）
+RUN git config --system credential.helper '!f() { [ "$1" = get ] && git credential-store --file=/var/jenkins_home/.config/git/credentials get; }; f'
+
+# 预先创建挂载父目录并授权给 jenkins
 RUN mkdir -p /opt/baosys-cicd /opt/baosys-cicd/cache \
     && chown -R jenkins:jenkins /opt/baosys-cicd
 

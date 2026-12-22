@@ -1,5 +1,7 @@
 FROM python:3.12-slim AS base
 
+ARG USE_CN_MIRRORS=true
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_SYSTEM_PYTHON=1 \
@@ -8,12 +10,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN pip install --no-cache-dir uv
+RUN if [ "${USE_CN_MIRRORS}" = "true" ]; then \
+      pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple --trusted-host mirrors.aliyun.com uv; \
+    else \
+      pip install --no-cache-dir uv; \
+    fi
 
 COPY pyproject.toml ./
 COPY app ./app
 
-RUN uv pip install --no-cache .
+RUN if [ "${USE_CN_MIRRORS}" = "true" ]; then \
+      UV_DEFAULT_INDEX=https://mirrors.aliyun.com/pypi/simple uv pip install --no-cache .; \
+    else \
+      uv pip install --no-cache .; \
+    fi
 
 RUN useradd --create-home --shell /usr/sbin/nologin appuser && \
     chown -R appuser:appuser /app
