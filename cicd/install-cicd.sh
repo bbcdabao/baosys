@@ -6,9 +6,8 @@
 # ==============================================================================
 set -Eeuo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-CICD_DIR="${SCRIPT_DIR}"
-DEFAULT_REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd -P)"
+CICD_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+DEFAULT_REPO_ROOT="$(cd -- "${CICD_DIR}/.." && pwd -P)"
 RUNTIME_DIR="${CICD_DIR}/runtime"
 ENV_FILE="${CICD_DIR}/cicd.env"
 
