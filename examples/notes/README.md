@@ -52,7 +52,7 @@ mvn -Pexamples,integration-tests -pl examples/notes/baosys-notes/baosys-notes-se
 
 ```yaml
     - system-type: DEMO
-      ui-base-url: "${baosys.ui-base-url-pre}${NOTES_UI_URL_SUFFIX:8081/baosys-notes/}"
+      ui-base-url: "${NOTES_UI_BASE_URL:${BASE_URL:http://localhost:8081}/baosys-notes/}"
       home-path: /
       name: { zh-CN: 便笺示例, en-US: Notes Demo }
       permissions:
@@ -64,7 +64,7 @@ mvn -Pexamples,integration-tests -pl examples/notes/baosys-notes/baosys-notes-se
 
 在现有 Nginx 路由配置（见 [docs/nginx-path-routing.conf](../../docs/nginx-path-routing.conf)）中增量追加 `/api/baosys-notes/`、`= /baosys-notes`（308）与 `/baosys-notes/` 三条 `location` 后，挂载到同一 Origin（如 `https://app.baosys.test`）：
 
-- 配置 `BASE_URL=https://app.baosys.test`、`MANAGER_UI_URL_SUFFIX=/baosys-manager/`、`NOTES_UI_URL_SUFFIX=/baosys-notes/`；
+- 配置 `BASE_URL=https://app.baosys.test`（或置空 `BASE_URL=""` 以启用相对路径模式）；
 - 同时启动 4 个应用（可显式传入启动脚本）：
 
 ```powershell

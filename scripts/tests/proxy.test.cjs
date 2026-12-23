@@ -230,7 +230,7 @@ http {
         MANAGER_FORWARD_HEADERS_STRATEGY: 'framework',
         JWT_ISSUER: issuer,
         JWT_JWK_SET_URI: `http://127.0.0.1:${servicePort}/baosys-manager/oauth2/jwks`,
-        MANAGER_PUBLIC_ORIGIN: origin, BASE_URL: origin, MANAGER_UI_URL_SUFFIX: '/baosys-manager/',
+        MANAGER_PUBLIC_ORIGIN: origin, BASE_URL: origin,
         LOG_PATH: path.join(directory, 'logs'),
     };
     startJava('service', 'baosys-manager/baosys-manager-service/target/baosys-manager.jar', {

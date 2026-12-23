@@ -40,14 +40,25 @@ function startJava(name, jar, env) {
     assert.ok(fs.existsSync(jarPath), `Build ${jar} first (mvn -Pexamples verify -DskipTests)`);
     const environment = { ...process.env, ...env };
     delete environment.SERVER_FORWARD_HEADERS_STRATEGY;
-    const log = fs.openSync(path.join(directory, `${name}.log`), 'w');
+    const logFile = path.join(directory, `${name}.log`);
+    const log = fs.openSync(logFile, 'w');
     const child = spawn('java', ['-jar', jarPath], {
         cwd: directory, env: environment, windowsHide: true,
         stdio: ['ignore', log, log],
     });
     fs.closeSync(log);
+    child.serviceName = name;
+    child.logFile = logFile;
     processes.push(child);
     child.on('error', error => { child.launchError = error; });
+}
+
+function tailLog(logFile, maxLines = 40) {
+    try {
+        return fs.readFileSync(logFile, 'utf8').trim().split(/\r?\n/).slice(-maxLines).join('\n');
+    } catch {
+        return '(unable to read log)';
+    }
 }
 
 async function until(check, description) {
@@ -55,7 +66,11 @@ async function until(check, description) {
     while (Date.now() < deadline) {
         for (const child of processes) {
             assert.ifError(child.launchError);
-            assert.equal(child.exitCode, null, `${description}: Java exited; logs in ${directory}`);
+            assert.equal(
+                child.exitCode,
+                null,
+                `${description}: ${child.serviceName || 'Java'} exited (${child.exitCode}); logs in ${directory}\n${tailLog(child.logFile)}`,
+            );
         }
         try { if (await check()) return; } catch (error) {
             if (!['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT'].includes(error.code)) throw error;
@@ -246,8 +261,6 @@ http {
         JWT_JWK_SET_URI: `http://127.0.0.1:${managerServicePort}/baosys-manager/oauth2/jwks`,
         MANAGER_PUBLIC_ORIGIN: origin,
         BASE_URL: origin,
-        MANAGER_UI_URL_SUFFIX: '/baosys-manager/',
-        NOTES_UI_URL_SUFFIX: '/baosys-notes/',
         CSRF_ENABLED: 'true',
         LOG_PATH: path.join(directory, 'logs'),
     };
@@ -256,7 +269,7 @@ http {
     const baseSystems = fs.readFileSync(path.join(root, 'baosys-systems.yml'), 'utf8').trimEnd();
     fs.writeFileSync(dualSystemsPath, `${baseSystems}
     - system-type: DEMO
-      ui-base-url: "\${baosys.ui-base-url-pre}\${NOTES_UI_URL_SUFFIX:8081/baosys-notes/}"
+      ui-base-url: "\${NOTES_UI_BASE_URL:\${BASE_URL:http://localhost:8081}/baosys-notes/}"
       home-path: /
       name: { zh-CN: 便笺示例, en-US: Notes Demo }
       permissions:
