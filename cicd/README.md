@@ -38,12 +38,12 @@ cicd/
 ├── middleware/                           # 【中间件层】独立项目 ${NAMESPACE}-mw，各目录统一支持 ORDER / STATE / EXPOSE_PORT
 │   ├── README.md                         # 中间件规范与新增指南
 │   ├── postgres/                         # ORDER=10, STATE=on, EXPOSE_PORT=false（默认启用，仅内网 5432 可见）
-│   │   ├── config-info.env.example
+│   │   ├── config-info.env.example       # 内含默认 DB_HOST/DB_PORT/DB_NAME/DB_USERNAME/DB_PASSWORD
 │   │   ├── compose.yml                   # PostgreSQL 17 + pgvector
 │   │   ├── compose.port.yml              # EXPOSE_PORT=true 时自动叠加暴露宿主机端口
-│   │   └── init.sh                       # 自动生成共享 DB_PASSWORD 写回根目录 config-info.env
+│   │   └── init.sh                       # 自动生成共享 DB_PASSWORD 写回本模块 config-info.env
 │   └── redis/                            # ORDER=20, STATE=off, EXPOSE_PORT=false（默认关闭；改为 on 即可启用）
-│       ├── config-info.env.example
+│       ├── config-info.env.example       # 内含默认 REDIS_HOST/REDIS_PORT/REDIS_PASSWORD
 │       ├── compose.yml                   # Redis 7（AOF 持久化 + 强密码认证）
 │       ├── compose.port.yml              # EXPOSE_PORT=true 时自动叠加暴露宿主机端口
 │       └── init.sh                       # 自动生成 REDIS_PASSWORD 写回本模块 config-info.env
@@ -151,9 +151,10 @@ STATE=on            # on: 启动内置容器 | off: 不启动内置容器（使�
 EXPOSE_PORT=false   # false: 仅容器内网服务名可见 | true: 映射宿主机端口（自动做端口冲突检测）
 ```
 
-- **仅使用容器内网**：保持 `STATE=on`、`EXPOSE_PORT=false`，业务容器直接通过内网服务名（如 `baosys-postgres:5432`、`baosys-redis:6379`）连接；
+- **仅使用容器内网**：保持 `STATE=on`、`EXPOSE_PORT=false`，业务容器默认自动复用该中间件里的 `DB_*` / `REDIS_*`，通过内网服务名（`baosys-postgres:5432`、`baosys-redis:6379`）连接；
 - **需要宿主机或外部工具直连**：将 `EXPOSE_PORT=true`（可按需修改 `POSTGRES_BIND_IP`/`POSTGRES_HOST_PORT` 或 `REDIS_BIND_IP`/`REDIS_HOST_PORT`），重跑 `sudo bash cicd/install-cicd.sh` 即可；
-- **改用外部已有数据库 / Redis**：将对应中间件的 `STATE=off`，在根目录 `cicd/config-info.env`（如 `DB_HOST/DB_PORT/DB_NAME/DB_USERNAME/DB_PASSWORD`）或目标子系统的 `config-info.env` 中填写外部连接地址，重跑 `sudo bash cicd/install-cicd.sh` 即可；
+- **全站改用外部已有数据库 / Redis**：在**同一个文件** `middleware/postgres/config-info.env`（或 `redis`）中将 `STATE=off` 并直接修改其中的 `DB_HOST/DB_PORT/DB_NAME/DB_USERNAME/DB_PASSWORD`（或 `REDIS_*`），所有子系统自动生效；
+- **单个子系统独享不同数据库**：直接在目标子系统的 `app/<子系统>/config-info.env` 中填写带前缀的覆写项（如 `MANAGER_DB_HOST=...`、`AI_DB_HOST=...`），留空则默认继承中间件配置，互不干扰；
 - 更多中间件新增规范详见 [middleware/README.md](middleware/README.md)。
 
 ### 4.2 开启或关闭已有业务子系统（例如 `baosys-ai`）

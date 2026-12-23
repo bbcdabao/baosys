@@ -16,8 +16,10 @@
 
 核心开关字段（位于每个中间件的 `config-info.env`）：
 - `ORDER`：启动优先级整数（越小越靠前，默认 `50`）；
-- `STATE`：`on`（启动内置容器）| `off`（不部署内置容器；使用方自行配置外部地址即可）；
+- `STATE`：`on`（启动内置容器并自动生成留空密码）| `off`（不启动内置容器，但本文件内的 `DB_*` / `REDIS_*` 仍作为全站默认连接配置注入业务层，可直接填写外部地址）；
 - `EXPOSE_PORT`：`false`（默认，仅容器内网可见）| `true`（叠加 `compose.port.yml` 映射宿主机端口，并自动对 `HOST_PORTS` 执行冲突与占用检测）。
+
+> 业务子系统可在各自的 `app/<子系统>/config-info.env` 中留空以默认复用本目录中间件连接配置，或填写带子系统前缀的覆写项（如 `MANAGER_DB_HOST`、`AI_DB_HOST`）单独连其他实例，互不干扰。
 
 > 当 `middleware/` 下所有中间件均设为 `STATE=off` 时，重跑 `install-cicd.sh` 会自动温和停止旧的 `${NAMESPACE}-mw` 容器，并**保留 `cicd/runtime/data/` 中的持久化数据**。
 

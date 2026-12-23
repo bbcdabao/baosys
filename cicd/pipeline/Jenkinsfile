@@ -36,7 +36,7 @@ split_csv_lines() {
     done
 }
 
-# 按 <root_dir>/*/config-info.env 中的 ORDER 升序输出指定状态 (on|off) 的模块：
+# 按 <root_dir>/*/config-info.env 中的 ORDER 升序输出指定状态 (on|off|all) 的模块：
 # 每行格式：<ORDER>|<模块目录名>|<模块绝对路径>
 list_modules_by_state() {
     local root_dir="$1"
@@ -72,7 +72,7 @@ list_modules_by_state() {
             echo "ERROR: 模块 [${name}] 的 config-info.env 中 STATE 仅支持 on/off，当前值: ${state:-空}" >&2
             return 1
         fi
-        if [[ "${state}" == "${target_state}" ]]; then
+        if [[ "${target_state}" == "all" || "${state}" == "${target_state}" ]]; then
             entries+=("$(printf '%06d|%s|%s' "${order}" "${name}" "${dir}")")
         fi
     done
@@ -90,6 +90,41 @@ list_apps_by_state() {
 
 list_middlewares_by_state() {
     list_modules_by_state "/opt/baosys-cicd/middleware" "$1" "50" "on"
+}
+
+list_all_middlewares() {
+    list_modules_by_state "/opt/baosys-cicd/middleware" "all" "50" "on"
+}
+
+# 按优先级解析必需环境变量表达式（支持 "子系统覆写键|默认键"，依次查子系统 -> 中间件 -> 全局）
+resolve_required_env() {
+    local app_dir="$1"
+    local expr="$2"
+    local candidates=() cand val _ord _name _dir
+    IFS='|' read -r -a candidates <<< "${expr}"
+    for cand in "${candidates[@]}"; do
+        cand="$(trim_line "${cand}")"
+        [[ -n "${cand}" ]] || continue
+        val="$(read_kv "${app_dir}/config-info.env" "${cand}")"
+        if [[ -n "${val}" ]]; then
+            printf '%s' "${val}"
+            return 0
+        fi
+        while IFS='|' read -r _ord _name _dir; do
+            [[ -n "${_dir}" && -f "${_dir}/config-info.env" ]] || continue
+            val="$(read_kv "${_dir}/config-info.env" "${cand}")"
+            if [[ -n "${val}" ]]; then
+                printf '%s' "${val}"
+                return 0
+            fi
+        done < <(list_all_middlewares)
+        val="$(read_cicd_env "${cand}")"
+        if [[ -n "${val}" ]]; then
+            printf '%s' "${val}"
+            return 0
+        fi
+    done
+    return 1
 }
 
 load_app_env() {
@@ -131,7 +166,7 @@ run_app_compose() {
         local _order _name _dir
         while IFS='|' read -r _order _name _dir; do
             [[ -n "${_dir}" && -f "${_dir}/config-info.env" ]] && env_files+=("${_dir}/config-info.env")
-        done < <(list_middlewares_by_state "on")
+        done < <(list_all_middlewares)
 
         local app_compose_files=()
         while IFS='|' read -r _order _name _dir; do
@@ -162,7 +197,7 @@ run_app_compose() {
         done
         compose_args+=(-f /opt/baosys-cicd/gateway/compose.yml "${app_compose_files[@]}")
 
-        docker compose "${compose_args[@]}" "$@"
+        docker compose "${compose_args[@]}" "$@" </dev/null
     )
 }
 '''
@@ -387,7 +422,7 @@ pipeline {
                                 --label "baosys.app=${app_name}" \
                                 -t "${img}:${APP_VERSION}" \
                                 -t "${img}:latest" \
-                                "${ctx}"
+                                "${ctx}" </dev/null
                         done < <(split_csv_lines "${DOCKER_IMAGES}")
                     done < <(list_apps_by_state "on")
                 '''
@@ -434,10 +469,8 @@ pipeline {
                         [[ -n "${app_dir}" ]] || continue
                         load_app_env "${app_dir}"
                         while IFS= read -r req_key; do
-                            req_val="$(read_kv "${app_dir}/config-info.env" "${req_key}")"
-                            [[ -n "${req_val}" ]] || req_val="$(read_cicd_env "${req_key}")"
-                            if [[ -z "${req_val}" ]]; then
-                                echo "ERROR: 启用子系统 [${app_name}] 缺少必需配置 ${req_key}。请先在宿主机执行一次 sudo bash cicd/install-cicd.sh 完成初始化。"
+                            if ! resolve_required_env "${app_dir}" "${req_key}" >/dev/null; then
+                                echo "ERROR: 启用子系统 [${app_name}] 缺少必需配置 ${req_key}。请检查本子系统或对应中间件的 config-info.env，并先在宿主机执行一次 sudo bash cicd/install-cicd.sh。"
                                 exit 1
                             fi
                         done < <(split_csv_lines "${REQUIRED_ENV_VARS}")

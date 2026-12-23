@@ -654,7 +654,7 @@ ensure_docker() {
         pkg_install curl || warn "未能自动安装 curl，后续将自动回退容器内探活。"
     fi
 
-    if ! command -v docker >/dev/null 2>&1; then
+    if ! command -v docker >/dev/null 2>&1 || ! docker --version 2>/dev/null | grep -qi '^Docker version'; then
         log "未检测到 Docker，开始自动安装 Docker CE 与 Docker Compose 插件..."
         command -v curl >/dev/null 2>&1 || { err "未检测到 curl 且无法自动安装，请手动安装后重试。"; exit 1; }
 
