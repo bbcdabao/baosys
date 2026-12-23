@@ -119,8 +119,8 @@ cleanup_docker_resources() {
         return 0
     fi
 
-    # 1. 停止并删除当前实例全部容器（按 Compose 项目标签精准匹配）
-    local proj="" cids=() vols=()
+    # 1. 停止并删除当前实例全部容器、关联卷与 Compose 默认网络（按项目标签精准匹配）
+    local proj="" cids=() vols=() nets=()
     for proj in "${NAMESPACE}-app" "${NAMESPACE}-mw" "${NAMESPACE}-jenkins"; do
         mapfile -t cids < <(${SUDO} docker ps -aq --filter "label=com.docker.compose.project=${proj}" 2>/dev/null || true)
         if [[ ${#cids[@]} -gt 0 ]]; then
@@ -131,6 +131,11 @@ cleanup_docker_resources() {
         if [[ ${#vols[@]} -gt 0 ]]; then
             log "删除关联卷 [${proj}]（共 ${#vols[@]} 个）..."
             ${SUDO} docker volume rm -f "${vols[@]}" >/dev/null || true
+        fi
+        mapfile -t nets < <(${SUDO} docker network ls -q --filter "label=com.docker.compose.project=${proj}" 2>/dev/null || true)
+        if [[ ${#nets[@]} -gt 0 ]]; then
+            log "删除项目网络 [${proj}]（共 ${#nets[@]} 个）..."
+            ${SUDO} docker network rm "${nets[@]}" >/dev/null 2>&1 || true
         fi
     done
 
