@@ -1,44 +1,168 @@
 String composeShellLib() {
-    return '''
-read_cicd_env() {
-    awk -F= -v k="$1" '
+    return '''#!/usr/bin/env bash
+set -euo pipefail
+
+read_kv() {
+    awk -F= -v k="$2" '
         $0 ~ "^[[:space:]]*" k "=" {
             v = substr($0, index($0, "=") + 1)
             gsub(/\\r$/, "", v)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", v)
             if ((v ~ /^".*"$/) || (v ~ /^\\047.*\\047$/)) {
                 v = substr(v, 2, length(v) - 2)
             }
             val = v
         }
         END { print val }
-    ' /opt/baosys-cicd/cicd.env 2>/dev/null || true
+    ' "$1" 2>/dev/null || true
 }
 
-run_compose() {
+read_cicd_env() {
+    read_kv /opt/baosys-cicd/config-info.env "$1"
+}
+
+trim_line() {
+    printf '%s' "$1" | tr -d '\\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+split_csv_lines() {
+    local raw="${1:-}"
+    [[ -n "${raw}" ]] || return 0
+    local items=() item
+    IFS=',' read -r -a items <<< "${raw}"
+    for item in "${items[@]}"; do
+        item="$(trim_line "${item}")"
+        [[ -n "${item}" ]] && printf '%s\\n' "${item}"
+    done
+}
+
+# 按 <root_dir>/*/config-info.env 中的 ORDER 升序输出指定状态 (on|off) 的模块：
+# 每行格式：<ORDER>|<模块目录名>|<模块绝对路径>
+list_modules_by_state() {
+    local root_dir="$1"
+    local target_state="$2"
+    local default_order="${3:-}"
+    local default_state="${4:-}"
+    local dir name env_file order state
+    local entries=()
+
+    [[ -d "${root_dir}" ]] || return 0
+
+    for dir in "${root_dir}"/*/; do
+        [[ -d "${dir}" ]] || continue
+        dir="${dir%/}"
+        name="$(basename "${dir}")"
+        if [[ "${root_dir}" == "/opt/baosys-cicd/app" && "${name}" == "template" ]]; then
+            continue
+        fi
+        env_file="${dir}/config-info.env"
+        if [[ ! -f "${env_file}" ]]; then
+            echo "WARN: 跳过 ${root_dir}/${name}（缺少 config-info.env，请先在宿主机执行一次 sudo bash cicd/install-cicd.sh 初始化）" >&2
+            continue
+        fi
+        order="$(read_kv "${env_file}" "ORDER")"
+        [[ -n "${order}" ]] || order="${default_order}"
+        state="$(read_kv "${env_file}" "STATE" | tr '[:upper:]' '[:lower:]')"
+        [[ -n "${state}" ]] || state="${default_state}"
+        if [[ ! "${order}" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: 模块 [${name}] 的 config-info.env 中 ORDER 非法: ${order:-空}" >&2
+            return 1
+        fi
+        if [[ "${state}" != "on" && "${state}" != "off" ]]; then
+            echo "ERROR: 模块 [${name}] 的 config-info.env 中 STATE 仅支持 on/off，当前值: ${state:-空}" >&2
+            return 1
+        fi
+        if [[ "${state}" == "${target_state}" ]]; then
+            entries+=("$(printf '%06d|%s|%s' "${order}" "${name}" "${dir}")")
+        fi
+    done
+
+    if [[ ${#entries[@]} -gt 0 ]]; then
+        printf '%s\\n' "${entries[@]}" | LC_ALL=C sort | while IFS='|' read -r padded n d; do
+            printf '%s|%s|%s\\n' "$((10#${padded}))" "${n}" "${d}"
+        done
+    fi
+}
+
+list_apps_by_state() {
+    list_modules_by_state "/opt/baosys-cicd/app" "$1"
+}
+
+list_middlewares_by_state() {
+    list_modules_by_state "/opt/baosys-cicd/middleware" "$1" "50" "on"
+}
+
+load_app_env() {
+    local app_dir="$1"
+    local env_file="${app_dir}/config-info.env"
+    RUNTIME_DIRS="$(read_kv "${env_file}" "RUNTIME_DIRS")"
+    HOST_PORTS="$(read_kv "${env_file}" "HOST_PORTS")"
+    SERVICES="$(read_kv "${env_file}" "SERVICES")"
+    MAVEN_JARS="$(read_kv "${env_file}" "MAVEN_JARS")"
+    DOCKER_IMAGES="$(read_kv "${env_file}" "DOCKER_IMAGES")"
+    HEALTH_CHECKS="$(read_kv "${env_file}" "HEALTH_CHECKS")"
+    ENTRY_ROUTES="$(read_kv "${env_file}" "ENTRY_ROUTES")"
+    OIDC_DISCOVERY_PATH="$(read_kv "${env_file}" "OIDC_DISCOVERY_PATH")"
+    REQUIRED_ENV_VARS="$(read_kv "${env_file}" "REQUIRED_ENV_VARS")"
+}
+
+# 实时汇总当前所有 STATE=on 子系统的 nginx.conf 到可写挂载目录 runtime/nginx/subsystems/
+sync_nginx_subsystems() {
+    local target_dir="/opt/baosys-cicd/runtime/nginx/subsystems"
+    mkdir -p "${target_dir}"
+    rm -f "${target_dir}"/*.conf
+    local order name dir
+    while IFS='|' read -r order name dir; do
+        [[ -n "${dir}" ]] || continue
+        if [[ -f "${dir}/nginx.conf" ]]; then
+            cp -f "${dir}/nginx.conf" "$(printf '%s/%04d-%s.conf' "${target_dir}" "${order}" "${name}")"
+        fi
+    done < <(list_apps_by_state "on")
+}
+
+# 合并 gateway/compose.yml + 所有 STATE=on 的 app/*/compose.yml，按约定顺序叠加多 --env-file
+run_app_compose() {
     (
-        # 清理容器启动时注入的旧环境变量，确保实时读取磁盘上最新 cicd.env 与 release.env
-        for _k in $(awk -F= '/^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=/{sub(/^[[:space:]]*/, "", $1); print $1}' /opt/baosys-cicd/cicd.env 2>/dev/null); do
-            unset "${_k}" 2>/dev/null || true
+        local env_files=(/opt/baosys-cicd/config-info.env)
+        if [[ -f /opt/baosys-cicd/gateway/config-info.env ]]; then
+            env_files+=(/opt/baosys-cicd/gateway/config-info.env)
+        fi
+
+        local _order _name _dir
+        while IFS='|' read -r _order _name _dir; do
+            [[ -n "${_dir}" && -f "${_dir}/config-info.env" ]] && env_files+=("${_dir}/config-info.env")
+        done < <(list_middlewares_by_state "on")
+
+        local app_compose_files=()
+        while IFS='|' read -r _order _name _dir; do
+            [[ -n "${_dir}" ]] || continue
+            [[ -f "${_dir}/config-info.env" ]] && env_files+=("${_dir}/config-info.env")
+            [[ -f "${_dir}/compose.yml" ]] && app_compose_files+=(-f "${_dir}/compose.yml")
+        done < <(list_apps_by_state "on")
+
+        env_files+=(/opt/baosys-cicd/state/release.env)
+
+        # 清理容器启动时注入的旧环境变量，确保实时读取磁盘上所有最新 config-info.env 与 release.env
+        local _ef _k
+        for _ef in "${env_files[@]}"; do
+            [[ -f "${_ef}" ]] || continue
+            for _k in $(awk -F= '/^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=/{sub(/^[[:space:]]*/, "", $1); print $1}' "${_ef}" 2>/dev/null); do
+                unset "${_k}" 2>/dev/null || true
+            done
         done
         unset APP_VERSION 2>/dev/null || true
 
-        _bundled_pg="$(read_cicd_env BUNDLED_POSTGRES)"
-        _expose_pg="$(read_cicd_env EXPOSE_POSTGRES_PORT)"
-        _enable_ai="$(read_cicd_env ENABLE_AI)"
-        [ -n "${_bundled_pg}" ] || _bundled_pg="true"
-        [ -n "${_expose_pg}" ] || _expose_pg="false"
-        [ -n "${_enable_ai}" ] || _enable_ai="false"
+        local ns
+        ns="$(read_cicd_env NAMESPACE)"
+        [[ -n "${ns}" ]] || ns="${EFFECTIVE_NAMESPACE:-baosys-cicd}"
 
-        set -- --env-file /opt/baosys-cicd/cicd.env --env-file /opt/baosys-cicd/state/release.env -f /opt/baosys-cicd/deploy/docker-compose.app.yml "$@"
-        if [ "${_bundled_pg}" = "true" ] && [ "${_expose_pg}" = "true" ] && [ -f /opt/baosys-cicd/deploy/docker-compose.pg-port.yml ]; then
-            set -- --profile bundled-db -f /opt/baosys-cicd/deploy/docker-compose.pg-port.yml "$@"
-        elif [ "${_bundled_pg}" = "true" ]; then
-            set -- --profile bundled-db "$@"
-        fi
-        if [ "${_enable_ai}" = "true" ]; then
-            set -- --profile ai "$@"
-        fi
-        docker compose "$@"
+        local compose_args=(-p "${ns}-app")
+        for _ef in "${env_files[@]}"; do
+            [[ -f "${_ef}" ]] && compose_args+=(--env-file "${_ef}")
+        done
+        compose_args+=(-f /opt/baosys-cicd/gateway/compose.yml "${app_compose_files[@]}")
+
+        docker compose "${compose_args[@]}" "$@"
     )
 }
 '''
@@ -62,7 +186,7 @@ pipeline {
     }
 
     stages {
-        stage('1. 解析部署参数与触发来源') {
+        stage('1. 解析部署参数与扫描启用模块') {
             steps {
                 script {
                     def branch = (params.TARGET_BRANCH ?: env.WATCH_BRANCH ?: '').trim()
@@ -89,13 +213,42 @@ pipeline {
                     echo "命名空间    : ${env.EFFECTIVE_NAMESPACE} (镜像前缀: ${env.EFFECTIVE_IMAGE_PREFIX})"
                     echo "触发来源    : ${env.TRIGGER_SOURCE} (TRIGGER_MODE=${env.TRIGGER_MODE ?: 'manual'})"
                     echo "执行模式    : ${env.DEPLOY_ACTION}"
-                    echo "启用 AI 中台: ${env.ENABLE_AI ?: 'false'}"
                     echo "目标分支    : ${env.BUILD_BRANCH ?: '(未指定)'}"
                     echo "代码仓库    : ${env.GIT_REPO_URL ?: '(未配置)'}"
                     echo "跳过单测    : ${params.SKIP_TESTS}"
                     echo "强制重建    : ${params.FORCE_REBUILD}"
                     echo "============================================================"
                 }
+                sh composeShellLib() + '''
+                    mw_on=()
+                    while IFS='|' read -r ord name dir; do
+                        [[ -n "${name}" ]] && mw_on+=("${name}(ORDER=${ord})")
+                    done < <(list_middlewares_by_state "on")
+
+                    enabled_list=()
+                    while IFS='|' read -r ord name dir; do
+                        [[ -n "${name}" ]] && enabled_list+=("${name}(ORDER=${ord})")
+                    done < <(list_apps_by_state "on")
+
+                    disabled_list=()
+                    while IFS='|' read -r ord name dir; do
+                        [[ -n "${name}" ]] && disabled_list+=("${name}(ORDER=${ord})")
+                    done < <(list_apps_by_state "off")
+
+                    if [[ ${#enabled_list[@]} -eq 0 ]]; then
+                        echo "ERROR: /opt/baosys-cicd/app/ 下没有任何 STATE=on 的子系统！"
+                        exit 1
+                    fi
+                    if [[ ${#mw_on[@]} -gt 0 ]]; then
+                        echo "已启用中间件   : ${mw_on[*]}"
+                    else
+                        echo "已启用中间件   : (无)"
+                    fi
+                    echo "本次启用子系统 : ${enabled_list[*]}"
+                    if [[ ${#disabled_list[@]} -gt 0 ]]; then
+                        echo "本次跳过子系统 : ${disabled_list[*]}"
+                    fi
+                '''
             }
         }
 
@@ -107,7 +260,7 @@ pipeline {
                 script {
                     def repoUrl = (env.GIT_REPO_URL ?: '').trim()
                     if (!repoUrl || repoUrl.contains('your-org') || repoUrl.contains('CHANGE_ME')) {
-                        error('cicd.env 未配置有效的 GIT_REPO_URL！请补充仓库地址（支持 SSH / HTTP / HTTPS）后重跑 install-cicd.sh。')
+                        error('config-info.env 未配置有效的 GIT_REPO_URL！请补充仓库地址（支持 SSH / HTTP / HTTPS）后重跑 install-cicd.sh。')
                     }
                     def targetBranch = (env.BUILD_BRANCH ?: '').trim()
                     if (!targetBranch) {
@@ -181,24 +334,23 @@ pipeline {
                 script {
                     withEnv(["SKIP_TESTS_FLAG=${params.SKIP_TESTS ? '-DskipTests' : ''}"]) {
                         sh composeShellLib() + '''
-                            set -e
                             use_cn="$(read_cicd_env USE_CN_MIRRORS)"
-                            [ -n "${use_cn}" ] || use_cn="${USE_CN_MIRRORS:-true}"
+                            [[ -n "${use_cn}" ]] || use_cn="${USE_CN_MIRRORS:-true}"
                             mirror_flags=""
-                            if [ "${use_cn}" = "true" ]; then
+                            if [[ "${use_cn}" == "true" ]]; then
                                 mirror_flags="-DnodeDownloadRoot=https://npmmirror.com/mirrors/node/ -DnpmDownloadRoot=https://registry.npmmirror.com/npm/-/"
                                 export NPM_CONFIG_REGISTRY="https://registry.npmmirror.com"
                             fi
 
                             mvn -B -s /opt/maven/conf/settings.xml clean verify ${SKIP_TESTS_FLAG} ${mirror_flags}
 
-                            ls -lh baosys-manager/baosys-manager-service/target/baosys-manager.jar
-                            ls -lh baosys-manager-web/target/baosys-manager-web.jar
-                            enable_ai="$(read_cicd_env ENABLE_AI)"
-                            if [ "${enable_ai:-false}" = "true" ]; then
-                                ls -lh baosys-ai/baosys-ai-service/target/baosys-ai.jar
-                                ls -lh baosys-ai-web/target/baosys-ai-web.jar
-                            fi
+                            while IFS='|' read -r _ord name dir; do
+                                [[ -n "${dir}" ]] || continue
+                                load_app_env "${dir}"
+                                while IFS= read -r jar_path; do
+                                    ls -lh "${jar_path}"
+                                done < <(split_csv_lines "${MAVEN_JARS}")
+                            done < <(list_apps_by_state "on")
                         '''
                     }
                 }
@@ -211,46 +363,33 @@ pipeline {
             }
             steps {
                 sh composeShellLib() + '''
-                    set -e
                     base_jre="$(read_cicd_env BASE_JRE_IMAGE)"
-                    [ -n "${base_jre}" ] || base_jre="eclipse-temurin:25-jre"
+                    [[ -n "${base_jre}" ]] || base_jre="eclipse-temurin:25-jre"
                     use_cn="$(read_cicd_env USE_CN_MIRRORS)"
-                    [ -n "${use_cn}" ] || use_cn="${USE_CN_MIRRORS:-true}"
-                    enable_ai="$(read_cicd_env ENABLE_AI)"
+                    [[ -n "${use_cn}" ]] || use_cn="${USE_CN_MIRRORS:-true}"
 
-                    build_java_image() {
-                        local name="${EFFECTIVE_IMAGE_PREFIX}-$1"
-                        local ctx="$2"
-                        echo ">>> 构建镜像 ${name}:${APP_VERSION}"
-                        docker build \
-                            --build-arg "BASE_IMAGE=${base_jre}" \
-                            --label "org.opencontainers.image.version=${APP_VERSION}" \
-                            --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
-                            --label "baosys.namespace=${EFFECTIVE_NAMESPACE}" \
-                            --label "baosys.branch=${BUILD_BRANCH}" \
-                            -t "${name}:${APP_VERSION}" \
-                            -t "${name}:latest" \
-                            "${ctx}"
-                    }
-
-                    build_java_image "manager" "baosys-manager/baosys-manager-service"
-                    build_java_image "manager-web" "baosys-manager-web"
-
-                    if [ "${enable_ai:-false}" = "true" ]; then
-                        build_java_image "ai" "baosys-ai/baosys-ai-service"
-                        build_java_image "ai-web" "baosys-ai-web"
-
-                        echo ">>> 构建 Python LangGraph 执行面镜像 ${EFFECTIVE_IMAGE_PREFIX}-ai-runtime:${APP_VERSION}"
-                        docker build \
-                            --build-arg "USE_CN_MIRRORS=${use_cn}" \
-                            --label "org.opencontainers.image.version=${APP_VERSION}" \
-                            --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
-                            --label "baosys.namespace=${EFFECTIVE_NAMESPACE}" \
-                            --label "baosys.branch=${BUILD_BRANCH}" \
-                            -t "${EFFECTIVE_IMAGE_PREFIX}-ai-runtime:${APP_VERSION}" \
-                            -t "${EFFECTIVE_IMAGE_PREFIX}-ai-runtime:latest" \
-                            "baosys-ai-runtime"
-                    fi
+                    while IFS='|' read -r _ord app_name app_dir; do
+                        [[ -n "${app_dir}" ]] || continue
+                        load_app_env "${app_dir}"
+                        while IFS= read -r spec; do
+                            IFS=':' read -r suffix ctx kind <<< "${spec}"
+                            kind="${kind:-java}"
+                            img="${EFFECTIVE_IMAGE_PREFIX}-${suffix}"
+                            build_arg="USE_CN_MIRRORS=${use_cn}"
+                            [[ "${kind}" == "java" ]] && build_arg="BASE_IMAGE=${base_jre}"
+                            echo ">>> [${app_name}] 构建镜像 ${img}:${APP_VERSION} (类型: ${kind})"
+                            docker build \
+                                --build-arg "${build_arg}" \
+                                --label "org.opencontainers.image.version=${APP_VERSION}" \
+                                --label "org.opencontainers.image.revision=${GIT_SHORT_SHA}" \
+                                --label "baosys.namespace=${EFFECTIVE_NAMESPACE}" \
+                                --label "baosys.branch=${BUILD_BRANCH}" \
+                                --label "baosys.app=${app_name}" \
+                                -t "${img}:${APP_VERSION}" \
+                                -t "${img}:latest" \
+                                "${ctx}"
+                        done < <(split_csv_lines "${DOCKER_IMAGES}")
+                    done < <(list_apps_by_state "on")
                 '''
             }
         }
@@ -267,18 +406,19 @@ pipeline {
                     }
                     env.APP_VERSION = ver
                     currentBuild.displayName = "#${env.BUILD_NUMBER} ROLLBACK -> ${ver}"
-                    sh composeShellLib() + """
-                        set -e
-                        enable_ai="\$(read_cicd_env ENABLE_AI)"
-                        SUFFIXES="manager manager-web"
-                        if [ "\${enable_ai:-false}" = "true" ]; then
-                            SUFFIXES="\${SUFFIXES} ai ai-web ai-runtime"
-                        fi
-                        for suffix in \${SUFFIXES}; do
-                            docker image inspect "\${EFFECTIVE_IMAGE_PREFIX}-\${suffix}:${ver}" >/dev/null
-                        done
-                        echo "已确认命名空间 [${env.EFFECTIVE_NAMESPACE}] 下的历史镜像均存在，准备回滚至版本: ${ver}"
-                    """
+                    sh composeShellLib() + '''
+                        checked=0
+                        while IFS='|' read -r _ord app_name app_dir; do
+                            [[ -n "${app_dir}" ]] || continue
+                            load_app_env "${app_dir}"
+                            while IFS= read -r spec; do
+                                IFS=':' read -r suffix _ctx _kind <<< "${spec}"
+                                docker image inspect "${EFFECTIVE_IMAGE_PREFIX}-${suffix}:${APP_VERSION}" >/dev/null
+                                checked=$((checked + 1))
+                            done < <(split_csv_lines "${DOCKER_IMAGES}")
+                        done < <(list_apps_by_state "on")
+                        echo "已确认命名空间 [${EFFECTIVE_NAMESPACE}] 下当前启用子系统的 ${checked} 个历史镜像均存在，准备回滚至版本: ${APP_VERSION}"
+                    '''
                 }
             }
         }
@@ -289,55 +429,63 @@ pipeline {
             }
             steps {
                 sh composeShellLib() + '''
-                    set -e
+                    all_services=()
+                    while IFS='|' read -r _ord app_name app_dir; do
+                        [[ -n "${app_dir}" ]] || continue
+                        load_app_env "${app_dir}"
+                        while IFS= read -r req_key; do
+                            req_val="$(read_kv "${app_dir}/config-info.env" "${req_key}")"
+                            [[ -n "${req_val}" ]] || req_val="$(read_cicd_env "${req_key}")"
+                            if [[ -z "${req_val}" ]]; then
+                                echo "ERROR: 启用子系统 [${app_name}] 缺少必需配置 ${req_key}。请先在宿主机执行一次 sudo bash cicd/install-cicd.sh 完成初始化。"
+                                exit 1
+                            fi
+                        done < <(split_csv_lines "${REQUIRED_ENV_VARS}")
+
+                        while IFS= read -r svc; do
+                            all_services+=("${svc}")
+                        done < <(split_csv_lines "${SERVICES}")
+                    done < <(list_apps_by_state "on")
+
+                    if [[ ${#all_services[@]} -eq 0 ]]; then
+                        echo "ERROR: 当前启用的子系统中未声明任何 SERVICES！"
+                        exit 1
+                    fi
+
                     mkdir -p /opt/baosys-cicd/state
                     printf 'APP_VERSION=%s\\n' "${APP_VERSION}" > /opt/baosys-cicd/state/release.env
 
-                    bundled_pg="$(read_cicd_env BUNDLED_POSTGRES)"
-                    [ -n "${bundled_pg}" ] || bundled_pg="true"
-                    if [ "${bundled_pg}" = "true" ]; then
-                        echo ">>> 确保内置 PostgreSQL 容器正常运行并就绪（不重建数据容器）"
-                        run_compose up -d --wait baosys-postgres
-                    fi
-
-                    enable_ai="$(read_cicd_env ENABLE_AI)"
-                    APP_SERVICES="baosys-manager baosys-manager-web"
-                    if [ "${enable_ai:-false}" = "true" ]; then
-                        if [ ! -f /opt/baosys-cicd/deploy/nginx/subsystems/20-baosys-ai.conf ]; then
-                            echo "ERROR: 已开启 ENABLE_AI=true，但未检测到 Nginx 路由 20-baosys-ai.conf。请先在宿主机重跑 sudo bash cicd/install-cicd.sh 以生成 AI 密钥并启用路由。"
-                            exit 1
-                        fi
-                        APP_SERVICES="${APP_SERVICES} baosys-ai-runtime baosys-ai baosys-ai-web"
-                    fi
+                    echo ">>> 同步当前启用子系统的 Nginx 路由配置..."
+                    sync_nginx_subsystems
 
                     nginx_was_running="false"
-                    if [ -n "$(run_compose ps -q --status running baosys-nginx 2>/dev/null || true)" ]; then
+                    if [[ -n "$(run_app_compose ps -q --status running baosys-nginx 2>/dev/null || true)" ]]; then
                         nginx_was_running="true"
                     fi
 
-                    echo ">>> 启动/更新应用服务 (命名空间: ${EFFECTIVE_NAMESPACE}-app，版本: ${APP_VERSION}): ${APP_SERVICES}"
-                    if ! run_compose up -d --force-recreate --remove-orphans ${APP_SERVICES}; then
+                    echo ">>> 启动/更新应用服务 (命名空间: ${EFFECTIVE_NAMESPACE}-app，版本: ${APP_VERSION}): ${all_services[*]}"
+                    if ! run_app_compose up -d --force-recreate --remove-orphans "${all_services[@]}"; then
                         echo "ERROR: 应用容器启动失败，输出最近日志："
-                        run_compose logs --tail 80 ${APP_SERVICES} || true
+                        run_app_compose logs --tail 80 "${all_services[@]}" || true
                         exit 1
                     fi
 
                     echo ">>> 启动并校验 Nginx 统一路由入口"
-                    run_compose up -d baosys-nginx
+                    run_app_compose up -d baosys-nginx
 
                     elapsed=0
-                    while [ ${elapsed} -lt 15 ]; do
-                        if run_compose exec -T baosys-nginx test -s /var/run/nginx.pid 2>/dev/null; then
+                    while [[ ${elapsed} -lt 15 ]]; do
+                        if run_app_compose exec -T baosys-nginx test -s /var/run/nginx.pid 2>/dev/null; then
                             break
                         fi
                         sleep 1
                         elapsed=$((elapsed + 1))
                     done
 
-                    run_compose exec -T baosys-nginx nginx -t
-                    if [ "${nginx_was_running}" = "true" ]; then
+                    run_app_compose exec -T baosys-nginx nginx -t
+                    if [[ "${nginx_was_running}" == "true" ]]; then
                         echo ">>> Nginx 已在运行，执行热重载以刷新配置..."
-                        run_compose exec -T baosys-nginx nginx -s reload
+                        run_app_compose exec -T baosys-nginx nginx -s reload
                     fi
                 '''
             }
@@ -349,18 +497,16 @@ pipeline {
             }
             steps {
                 sh composeShellLib() + '''
-                    set -e
-                    enable_ai="$(read_cicd_env ENABLE_AI)"
                     max_wait="$(read_cicd_env HEALTHCHECK_TIMEOUT)"
-                    [ -n "${max_wait}" ] || max_wait=90
+                    [[ -n "${max_wait}" ]] || max_wait=90
 
                     wait_health() {
                         local service="$1"
                         local url="$2"
                         local elapsed=0
                         echo ">>> 等待 ${service} 就绪 (${url}，超时: ${max_wait}s)..."
-                        while [ ${elapsed} -lt ${max_wait} ]; do
-                            if run_compose exec -T baosys-nginx wget -qO- -T 3 "${url}" 2>/dev/null | grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"'; then
+                        while [[ ${elapsed} -lt ${max_wait} ]]; do
+                            if run_app_compose exec -T baosys-nginx wget -qO- -T 3 "${url}" 2>/dev/null | grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"'; then
                                 echo ">>> ${service} 已就绪 (${elapsed}s)"
                                 return 0
                             fi
@@ -368,53 +514,61 @@ pipeline {
                             elapsed=$((elapsed + 3))
                         done
                         echo "ERROR: ${service} 在 ${max_wait}s 内未就绪，输出最近日志："
-                        run_compose logs --tail 80 "${service}" || true
+                        run_app_compose logs --tail 80 "${service}" || true
                         return 1
                     }
 
-                    wait_health "baosys-manager" "http://baosys-manager:9090/baosys-manager/actuator/health/readiness"
-                    wait_health "baosys-manager-web" "http://baosys-manager-web:8080/actuator/health/readiness"
-                    if [ "${enable_ai:-false}" = "true" ]; then
-                        wait_health "baosys-ai-runtime" "http://baosys-ai-runtime:9093/health"
-                        wait_health "baosys-ai" "http://baosys-ai:9092/baosys-ai/actuator/health/readiness"
-                        wait_health "baosys-ai-web" "http://baosys-ai-web:8082/actuator/health/readiness"
-                    fi
+                    summary_routes=()
+                    while IFS='|' read -r _ord app_name app_dir; do
+                        [[ -n "${app_dir}" ]] || continue
+                        load_app_env "${app_dir}"
+                        while IFS= read -r hc_line; do
+                            svc="${hc_line%%|*}"
+                            url="${hc_line#*|}"
+                            wait_health "${svc}" "${url}"
+                        done < <(split_csv_lines "${HEALTH_CHECKS}")
+                    done < <(list_apps_by_state "on")
 
-                    echo ">>> 验证 Nginx 统一入口路由..."
-                    run_compose exec -T baosys-nginx wget -qO- -T 5 http://127.0.0.1:8080/nginx-health | grep -q 'ok'
-                    entry_headers="$(run_compose exec -T baosys-nginx wget -qS --spider -T 5 http://127.0.0.1:8080/baosys-manager/ 2>&1)"
-                    printf '%s\\n' "${entry_headers}" | head -n 5
-                    printf '%s\\n' "${entry_headers}" | grep -Eq 'HTTP/1[.][01] 200'
+                    echo ">>> 验证 Nginx 自身健康端点..."
+                    run_app_compose exec -T baosys-nginx wget -qO- -T 5 http://127.0.0.1:8080/nginx-health | grep -q 'ok'
 
-                    if [ "${enable_ai:-false}" = "true" ]; then
-                        echo ">>> 验证 AI 中台入口路由..."
-                        ai_headers="$(run_compose exec -T baosys-nginx wget -qS --spider -T 5 http://127.0.0.1:8080/baosys-ai/ 2>&1)"
-                        printf '%s\\n' "${ai_headers}" | head -n 5
-                        printf '%s\\n' "${ai_headers}" | grep -Eq 'HTTP/1[.][01] 200'
-                    fi
+                    while IFS='|' read -r _ord app_name app_dir; do
+                        [[ -n "${app_dir}" ]] || continue
+                        load_app_env "${app_dir}"
+                        while IFS= read -r route_line; do
+                            r_label="${route_line%%|*}"
+                            r_path="${route_line#*|}"
+                            echo ">>> 验证入口路由 [${r_label}] (${r_path})..."
+                            headers="$(run_app_compose exec -T baosys-nginx wget -qS --spider -T 5 "http://127.0.0.1:8080${r_path}" 2>&1)"
+                            printf '%s\\n' "${headers}" | head -n 5 || true
+                            printf '%s\\n' "${headers}" | grep -Eq 'HTTP/1[.][01] 200'
+                            summary_routes+=("${r_label}|${r_path}")
+                        done < <(split_csv_lines "${ENTRY_ROUTES}")
 
-                    echo ">>> 验证 OIDC Discovery 路由..."
-                    oidc_body="$(run_compose exec -T baosys-nginx wget -qO- -T 5 http://127.0.0.1:8080/baosys-manager/.well-known/openid-configuration)"
-                    printf '%s' "${oidc_body}" | grep -q '"issuer"'
-                    printf '%s\\n' "${oidc_body}" | head -c 200
-                    echo ""
+                        if [[ -n "${OIDC_DISCOVERY_PATH:-}" ]]; then
+                            echo ">>> 验证 OIDC Discovery 路由 (${OIDC_DISCOVERY_PATH})..."
+                            oidc_body="$(run_app_compose exec -T baosys-nginx wget -qO- -T 5 "http://127.0.0.1:8080${OIDC_DISCOVERY_PATH}")"
+                            printf '%s' "${oidc_body}" | grep -q '"issuer"'
+                            printf '%s\\n' "${oidc_body:0:200}"
+                        fi
+                    done < <(list_apps_by_state "on")
 
                     # 全部健康检查通过后再写入发布历史与防重状态
                     printf '%s | build=#%s | ns=%s | source=%s | action=%s | branch=%s | version=%s\\n' \
                         "$(date '+%Y-%m-%d %H:%M:%S')" "${BUILD_NUMBER}" "${EFFECTIVE_NAMESPACE}" \
                         "${TRIGGER_SOURCE}" "${DEPLOY_ACTION}" "${BUILD_BRANCH}" "${APP_VERSION}" \
                         >> /opt/baosys-cicd/state/releases.log
-                    if [ "${DEPLOY_ACTION}" = "build-and-deploy" ] && [ -n "${GIT_FULL_SHA:-}" ]; then
+                    if [[ "${DEPLOY_ACTION}" == "build-and-deploy" && -n "${GIT_FULL_SHA:-}" ]]; then
                         printf '%s:%s\\n' "${BUILD_BRANCH}" "${GIT_FULL_SHA}" > /opt/baosys-cicd/state/last-deployed.state
                     fi
 
                     public_origin="$(read_cicd_env APP_PUBLIC_ORIGIN)"
-                    if [ -z "${public_origin}" ]; then
+                    if [[ -z "${public_origin}" ]]; then
                         host_val="$(read_cicd_env SERVER_HOST)"
-                        port_val="$(read_cicd_env APP_HTTP_PORT)"
-                        [ -n "${host_val}" ] || host_val="${SERVER_HOST}"
-                        [ -n "${port_val}" ] || port_val="${APP_HTTP_PORT:-8080}"
-                        if [ "${port_val}" = "80" ]; then
+                        port_val="$(read_kv /opt/baosys-cicd/gateway/config-info.env APP_HTTP_PORT)"
+                        [[ -n "${host_val}" ]] || host_val="${SERVER_HOST}"
+                        [[ -n "${port_val}" ]] || port_val="${APP_HTTP_PORT:-8080}"
+                        if [[ "${port_val}" == "80" ]]; then
                             public_origin="http://${host_val}"
                         else
                             public_origin="http://${host_val}:${port_val}"
@@ -423,10 +577,11 @@ pipeline {
 
                     echo "============================================================"
                     echo "部署成功！命名空间：${EFFECTIVE_NAMESPACE} | 版本：${APP_VERSION}"
-                    echo "Manager 入口：${public_origin}/baosys-manager/"
-                    if [ "${enable_ai:-false}" = "true" ]; then
-                        echo "AI 中台入口 ：${public_origin}/baosys-ai/"
-                    fi
+                    for r_item in "${summary_routes[@]}"; do
+                        r_label="${r_item%%|*}"
+                        r_path="${r_item#*|}"
+                        printf '%-14s：%s%s\\n' "${r_label}" "${public_origin}" "${r_path}"
+                    done
                     echo "============================================================"
                 '''
             }
@@ -438,35 +593,35 @@ pipeline {
             }
             steps {
                 sh composeShellLib() + '''
-                    set +e
+                    set +e +o pipefail
                     keep_val="$(read_cicd_env KEEP_IMAGE_VERSIONS)"
-                    [ -n "${keep_val}" ] || keep_val="${KEEP_IMAGE_VERSIONS:-5}"
+                    [[ -n "${keep_val}" ]] || keep_val="${KEEP_IMAGE_VERSIONS:-5}"
                     case "${keep_val}" in
                         ''|*[!0-9]*) keep_val=5 ;;
                     esac
-                    [ "${keep_val}" -lt 1 ] && keep_val=1
+                    [[ "${keep_val}" -lt 1 ]] && keep_val=1
 
                     # 仅清理当前命名空间的悬空镜像，避免误伤宿主机其他项目
                     docker image prune -f --filter "label=baosys.namespace=${EFFECTIVE_NAMESPACE}" >/dev/null 2>&1
 
                     keep_others=$((keep_val - 1))
-                    enable_ai="$(read_cicd_env ENABLE_AI)"
-                    SUFFIXES="manager manager-web"
-                    if [ "${enable_ai:-false}" = "true" ]; then
-                        SUFFIXES="${SUFFIXES} ai ai-web ai-runtime"
-                    fi
-                    for suffix in ${SUFFIXES}; do
-                        repo="${EFFECTIVE_IMAGE_PREFIX}-${suffix}"
-                        old_tags=$(docker images --format '{{.Tag}}' "${repo}" \
-                            | grep -Fxv 'latest' \
-                            | grep -Fxv '<none>' \
-                            | grep -Fxv "${APP_VERSION}" \
-                            | tail -n +$((keep_others + 1)))
-                        for tag in ${old_tags}; do
-                            echo "清理旧镜像: ${repo}:${tag}"
-                            docker rmi "${repo}:${tag}" >/dev/null 2>&1 || true
-                        done
-                    done
+                    while IFS='|' read -r _ord _name app_dir; do
+                        [[ -n "${app_dir}" ]] || continue
+                        load_app_env "${app_dir}"
+                        while IFS= read -r spec; do
+                            IFS=':' read -r suffix _ctx _kind <<< "${spec}"
+                            repo="${EFFECTIVE_IMAGE_PREFIX}-${suffix}"
+                            old_tags=$(docker images --format '{{.Tag}}' "${repo}" \
+                                | grep -Fxv 'latest' \
+                                | grep -Fxv '<none>' \
+                                | grep -Fxv "${APP_VERSION}" \
+                                | tail -n +$((keep_others + 1)))
+                            for tag in ${old_tags}; do
+                                echo "清理旧镜像: ${repo}:${tag}"
+                                docker rmi "${repo}:${tag}" >/dev/null 2>&1 || true
+                            done
+                        done < <(split_csv_lines "${DOCKER_IMAGES}")
+                    done < <(list_apps_by_state "on")
                 '''
             }
         }

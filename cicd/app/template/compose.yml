@@ -1,0 +1,70 @@
+# ==============================================================================
+# 新增业务子系统 Docker Compose 模板
+# 复制目录后替换 <slug>、<UPPER_SLUG>、<service_port>、<web_port>
+# ==============================================================================
+services:
+  baosys-<slug>:
+    image: ${IMAGE_PREFIX:-baosys-cicd}-<slug>:${APP_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      baosys-manager:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: "-Xms512m -Xmx1024m -XX:+ExitOnOutOfMemoryError"
+      <UPPER_SLUG>_PORT: "<service_port>"
+      <UPPER_SLUG>_CONTEXT_PATH: "/baosys-<slug>"
+      <UPPER_SLUG>_FORWARD_HEADERS_STRATEGY: "framework"
+      DB_URL: "jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}"
+      DB_USERNAME: "${DB_USERNAME}"
+      DB_PASSWORD: "${DB_PASSWORD}"
+      <UPPER_SLUG>_DB_SCHEMA: "${<UPPER_SLUG>_DB_SCHEMA:-<slug>}"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
+      JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
+      LOGGING_FILE_PATH: "/logs"
+    volumes:
+      - ${CICD_DIR}/runtime/logs/baosys-<slug>:/logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/<service_port> && printf 'GET /baosys-<slug>/actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
+    networks:
+      - baosys-net
+
+  baosys-<slug>-web:
+    image: ${IMAGE_PREFIX:-baosys-cicd}-<slug>-web:${APP_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      baosys-manager:
+        condition: service_healthy
+      baosys-<slug>:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: "-Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+      <UPPER_SLUG>_GATEWAY_PORT: "<web_port>"
+      GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES}"
+      CSRF_ENABLED: "${CSRF_ENABLED:-false}"
+      <UPPER_SLUG>_SERVICE_URL: "http://baosys-<slug>:<service_port>"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
+      JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
+      LOGGING_FILE_PATH: "/logs"
+    volumes:
+      - ${CICD_DIR}/runtime/logs/baosys-<slug>-web:/logs
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/<web_port> && printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - baosys-net
+
+networks:
+  baosys-net:
+    name: ${DOCKER_NETWORK_NAME:-baosys-cicd-net}
+    external: true

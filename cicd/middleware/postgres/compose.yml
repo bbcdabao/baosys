@@ -1,0 +1,25 @@
+services:
+  # 内置 PostgreSQL 17 + pgvector（端口默认仅容器内网可见，需要宿主机直连时自动叠加 compose.port.yml）
+  baosys-postgres:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg17}
+    restart: unless-stopped
+    shm_size: 256m
+    environment:
+      TZ: Asia/Shanghai
+      POSTGRES_DB: "${DB_NAME:-baosys_db}"
+      POSTGRES_USER: "${DB_USERNAME:-baosys}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD}"
+    volumes:
+      - ${CICD_DIR}/runtime/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - baosys-net
+
+networks:
+  baosys-net:
+    name: ${DOCKER_NETWORK_NAME:-baosys-cicd-net}
+    external: true

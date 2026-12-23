@@ -1,0 +1,4 @@
+services:
+  baosys-redis:
+    ports:
+      - "${REDIS_BIND_IP:-0.0.0.0}:${REDIS_HOST_PORT:-6379}:6379"

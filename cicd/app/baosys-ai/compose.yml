@@ -1,0 +1,106 @@
+services:
+  # Python LangGraph 执行面（仅在内部 baosys-net 监听 9093，不对外映射宿主机端口，强校验 X-Internal-Token）
+  baosys-ai-runtime:
+    image: ${IMAGE_PREFIX:-baosys-cicd}-ai-runtime:${APP_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      AI_RUNTIME_HOST: "0.0.0.0"
+      AI_RUNTIME_PORT: "9093"
+      AI_RUNTIME_INTERNAL_TOKEN: "${AI_RUNTIME_INTERNAL_TOKEN}"
+      AI_RUNTIME_ALLOW_INSECURE_DEV: "false"
+      AI_RUNTIME_CHECKPOINTER_BACKEND: "postgres"
+      AI_RUNTIME_DATABASE_URL: "postgresql://${DB_USERNAME}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}"
+      AI_RUNTIME_CHECKPOINT_SCHEMA: "${AI_RUNTIME_CHECKPOINT_SCHEMA:-ai_runtime}"
+      AI_RUNTIME_JAVA_CALLBACK_URL: "http://baosys-ai:9092/baosys-ai"
+      AI_RUNTIME_DEFAULT_RECURSION_LIMIT: "${AI_RUNTIME_DEFAULT_RECURSION_LIMIT:-25}"
+      AI_RUNTIME_MAX_WORKFLOW_STEPS: "${AI_RUNTIME_MAX_WORKFLOW_STEPS:-30}"
+      AI_RUNTIME_WORKFLOW_TIMEOUT_SECONDS: "${AI_RUNTIME_WORKFLOW_TIMEOUT_SECONDS:-90}"
+      AI_RUNTIME_NODE_TIMEOUT_SECONDS: "${AI_RUNTIME_NODE_TIMEOUT_SECONDS:-45}"
+      AI_RUNTIME_ROUTER_SHORTLIST_THRESHOLD: "${AI_RUNTIME_ROUTER_SHORTLIST_THRESHOLD:-12}"
+      AI_RUNTIME_ROUTER_SHORTLIST_TOP_K: "${AI_RUNTIME_ROUTER_SHORTLIST_TOP_K:-8}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9093/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    networks:
+      - baosys-net
+
+  baosys-ai:
+    image: ${IMAGE_PREFIX:-baosys-cicd}-ai:${APP_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      baosys-manager:
+        condition: service_healthy
+      baosys-ai-runtime:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: "-Xms512m -Xmx1024m -XX:+ExitOnOutOfMemoryError"
+      AI_PORT: "9092"
+      AI_CONTEXT_PATH: "/baosys-ai"
+      AI_FORWARD_HEADERS_STRATEGY: "framework"
+      DB_URL: "jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}"
+      DB_USERNAME: "${DB_USERNAME}"
+      DB_PASSWORD: "${DB_PASSWORD}"
+      AI_DB_SCHEMA: "${AI_DB_SCHEMA:-ai}"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
+      JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
+      AI_CRYPTO_MASTER_KEY: "${AI_CRYPTO_MASTER_KEY:-}"
+      AI_RUNTIME_ENABLED: "${AI_RUNTIME_ENABLED:-true}"
+      AI_RUNTIME_BASE_URL: "http://baosys-ai-runtime:9093"
+      AI_RUNTIME_INTERNAL_TOKEN: "${AI_RUNTIME_INTERNAL_TOKEN:-}"
+      AI_KB_STORAGE_DIR: "/data/kb-docs"
+      LOGGING_FILE_PATH: "/logs"
+    volumes:
+      - ${CICD_DIR}/runtime/data/ai-kb:/data/kb-docs
+      - ${CICD_DIR}/runtime/logs/baosys-ai:/logs
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9092 && printf 'GET /baosys-ai/actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
+    networks:
+      - baosys-net
+
+  baosys-ai-web:
+    image: ${IMAGE_PREFIX:-baosys-cicd}-ai-web:${APP_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      baosys-manager:
+        condition: service_healthy
+      baosys-ai:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      JAVA_OPTS: "-Xms256m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+      AI_GATEWAY_PORT: "8082"
+      GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES}"
+      CSRF_ENABLED: "${CSRF_ENABLED:-false}"
+      MANAGER_SERVICE_URL: "http://baosys-manager:9090"
+      AI_SERVICE_URL: "http://baosys-ai:9092"
+      JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
+      JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
+      LOGGING_FILE_PATH: "/logs"
+    volumes:
+      - ${CICD_DIR}/runtime/logs/baosys-ai-web:/logs
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8082 && printf 'GET /actuator/health/readiness HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    networks:
+      - baosys-net
+
+networks:
+  baosys-net:
+    name: ${DOCKER_NETWORK_NAME:-baosys-cicd-net}
+    external: true

@@ -1,0 +1,23 @@
+services:
+  # 内置 Redis 7（默认仅容器内网 baosys-redis:6379 可见，EXPOSE_PORT=true 时自动叠加 compose.port.yml）
+  baosys-redis:
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      TZ: Asia/Shanghai
+      REDIS_PASSWORD: "${REDIS_PASSWORD}"
+    volumes:
+      - ${CICD_DIR}/runtime/data/redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - baosys-net
+
+networks:
+  baosys-net:
+    name: ${DOCKER_NETWORK_NAME:-baosys-cicd-net}
+    external: true

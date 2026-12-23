@@ -17,7 +17,8 @@ services:
     group_add:
       - "${DOCKER_GID:-999}"
     env_file:
-      - ${CICD_DIR:-..}/cicd.env
+      - ${CICD_DIR:-..}/config-info.env
+      - ${CICD_DIR:-..}/gateway/config-info.env
     environment:
       TZ: Asia/Shanghai
       CASC_JENKINS_CONFIG: /var/jenkins_home/casc_configs/casc.yaml
@@ -31,11 +32,14 @@ services:
       - ${HOST_HOME:-/root}/.config/git:/var/jenkins_home/.config/git:ro
       - ${CICD_DIR:-..}/runtime/cache/m2:/opt/baosys-cicd/cache/m2
       - ${CICD_DIR:-..}/runtime/cache/npm:/opt/baosys-cicd/cache/npm
-      - ${CICD_DIR:-..}/deploy:/opt/baosys-cicd/deploy:ro
+      - ${CICD_DIR:-..}/gateway:/opt/baosys-cicd/gateway:ro
+      - ${CICD_DIR:-..}/middleware:/opt/baosys-cicd/middleware:ro
+      - ${CICD_DIR:-..}/app:/opt/baosys-cicd/app:ro
+      - ${CICD_DIR:-..}/runtime/nginx:/opt/baosys-cicd/runtime/nginx
       - ${CICD_DIR:-..}/runtime/state:/opt/baosys-cicd/state
       - ${CICD_DIR:-..}/pipeline:/opt/baosys-cicd/pipeline:ro
       - ${CICD_DIR:-..}/jenkins/casc.yaml:/var/jenkins_home/casc_configs/casc.yaml:ro
-      - ${CICD_DIR:-..}/cicd.env:/opt/baosys-cicd/cicd.env:ro
+      - ${CICD_DIR:-..}/config-info.env:/opt/baosys-cicd/config-info.env:ro
       - /var/run/docker.sock:/var/run/docker.sock
     extra_hosts:
       - "host.docker.internal:host-gateway"

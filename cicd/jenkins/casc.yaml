@@ -22,34 +22,14 @@ jenkins:
             value: "${SERVER_HOST}"
           - key: "APP_HTTP_PORT"
             value: "${APP_HTTP_PORT:-8080}"
-          - key: "APP_PUBLIC_ORIGIN"
-            value: "${APP_PUBLIC_ORIGIN:-}"
           - key: "GIT_REPO_URL"
             value: "${GIT_REPO_URL:-}"
           - key: "WATCH_BRANCH"
             value: "${WATCH_BRANCH:-}"
           - key: "TRIGGER_MODE"
             value: "${TRIGGER_MODE:-manual}"
-          - key: "POLL_SCM_CRON"
-            value: "${POLL_SCM_CRON:-H/30 * * * *}"
-          - key: "BUNDLED_POSTGRES"
-            value: "${BUNDLED_POSTGRES:-true}"
-          - key: "EXPOSE_POSTGRES_PORT"
-            value: "${EXPOSE_POSTGRES_PORT:-false}"
-          - key: "POSTGRES_HOST_PORT"
-            value: "${POSTGRES_HOST_PORT:-5432}"
-          - key: "ENABLE_AI"
-            value: "${ENABLE_AI:-false}"
           - key: "USE_CN_MIRRORS"
             value: "${USE_CN_MIRRORS:-true}"
-          - key: "DEPLOY_DIR"
-            value: "/opt/baosys-cicd/deploy"
-          - key: "STATE_DIR"
-            value: "/opt/baosys-cicd/state"
-          - key: "CICD_ROOT"
-            value: "/opt/baosys-cicd"
-          - key: "JAVA_25_HOME"
-            value: "/opt/jdk-25"
           - key: "KEEP_IMAGE_VERSIONS"
             value: "${KEEP_IMAGE_VERSIONS:-5}"
 
@@ -75,16 +55,16 @@ jobs:
       boolean enableWebhook = hasGitConfig && (triggerMode == 'both' || triggerMode == 'webhook')
       boolean enablePoll = hasGitConfig && (triggerMode == 'both' || triggerMode == 'poll')
 
-      // 1. 主构建与部署流水线（支持 SSH / HTTP / HTTPS 拉取、Webhook 推送、定时轮询与一键回滚）
+      // 1. 主构建与部署流水线（自动按 app/*/config-info.env 扫描启用子系统）
       pipelineJob('baosys-deploy') {
         displayName('BaoSys 系统构建与部署流水线')
-        description('监控分支 [' + (watchBranch ?: '未配置') + ']（触发模式: ' + triggerMode + '）：Git 拉取代码 -> 版本化构建(JDK25+前端) -> 打包 Docker 镜像 -> 本机 Compose 部署与 Nginx 路由探活。')
+        description('监控分支 [' + (watchBranch ?: '未配置') + ']（触发模式: ' + triggerMode + '）：自动扫描 app/*/config-info.env 中 STATE=on 的子系统 -> Git 拉取 -> 构建打包 -> 本机 Compose 部署与 Nginx 路由探活。')
         logRotator {
           numToKeep(30)
           daysToKeep(30)
         }
         parameters {
-          stringParam('TARGET_BRANCH', watchBranch, '要构建部署的 Git 分支（默认取 cicd.env 中的 WATCH_BRANCH）')
+          stringParam('TARGET_BRANCH', watchBranch, '要构建部署的 Git 分支（默认取 config-info.env 中的 WATCH_BRANCH）')
           choiceParam('ACTION', ['build-and-deploy', 'rollback-only'], 'build-and-deploy: 构建并部署；rollback-only: 直接使用历史镜像秒级回滚')
           stringParam('ROLLBACK_VERSION', '', '仅当 ACTION=rollback-only 时必填，如 1.0.0-main-b1-9d346be')
           booleanParam('SKIP_TESTS', true, '是否跳过 Maven 单元测试（默认跳过加快发版）')

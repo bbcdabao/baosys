@@ -2,7 +2,7 @@
 # ==============================================================================
 # BaoSys 单机 CI/CD 与应用运行环境一键卸载脚本
 # 职责：停止并删除当前实例的所有 Docker 容器、本地构建镜像、隔离网络及 runtime/ 数据目录；
-#       保留 cicd.env 配置文件，不影响宿主机 Docker 服务、公共基础镜像及其他实例。
+#       保留所有 config-info.env 配置文件，不影响宿主机 Docker 服务、公共基础镜像及其他实例。
 # 用法：sudo bash cicd/uninstall-cicd.sh [-y|--yes]
 # ==============================================================================
 set -Eeuo pipefail
@@ -10,7 +10,7 @@ set -Eeuo pipefail
 CICD_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 DEFAULT_REPO_ROOT="$(cd -- "${CICD_DIR}/.." && pwd -P)"
 RUNTIME_DIR="${CICD_DIR}/runtime"
-ENV_FILE="${CICD_DIR}/cicd.env"
+ENV_FILE="${CICD_DIR}/config-info.env"
 AUTO_CONFIRM="false"
 
 log()  { echo -e "\033[1;32m[BAOSYS-CICD]\033[0m $*"; }
@@ -32,11 +32,11 @@ BaoSys 单机 CI/CD 与应用运行环境一键卸载脚本
   sudo bash cicd/uninstall-cicd.sh -y       # 跳过交互确认直接卸载
 
 清理范围（仅限当前实例命名空间，不误伤宿主机其他项目）：
-  1. 停止并删除当前实例的 Jenkins 与应用容器（含内置 PostgreSQL 与 Nginx）
+  1. 停止并删除当前实例的应用、中间件与 Jenkins 容器（${NAMESPACE}-app / ${NAMESPACE}-mw / ${NAMESPACE}-jenkins）
   2. 删除当前实例本地构建产生的所有镜像（${IMAGE_PREFIX}-*）
   3. 删除当前实例的 Docker 隔离网络（${DOCKER_NETWORK_NAME}）
   4. 彻底删除 cicd/runtime/（含数据库数据、Jenkins 历史、密钥与缓存）
-  *  保留 cicd/cicd.env 配置文件，不卸载宿主机 Docker 及公共基础镜像
+  *  保留 cicd/config-info.env 及各子模块 config-info.env，不卸载宿主机 Docker 及公共基础镜像
 EOF
             exit 0
             ;;
@@ -92,14 +92,14 @@ confirm_uninstall() {
     cat <<EOF
 
 ================================================================================
-  即将完全卸载当前 BaoSys CI/CD 实例（保留 cicd.env，不影响宿主机其他项目）
+  即将完全卸载当前 BaoSys CI/CD 实例（保留 config-info.env，不影响宿主机其他项目）
 ================================================================================
   CI/CD 目录     : ${CICD_DIR}
-  容器命名空间   : ${NAMESPACE}-jenkins / ${NAMESPACE}-app
+  容器命名空间   : ${NAMESPACE}-jenkins / ${NAMESPACE}-mw / ${NAMESPACE}-app
   删除本地镜像   : ${IMAGE_PREFIX}-*
   删除隔离网络   : ${DOCKER_NETWORK_NAME}
   彻底删除目录   : ${RUNTIME_DIR}（含数据库数据、Jenkins 历史、JWT 密钥与缓存）
-  保留配置文件   : ${ENV_FILE}
+  保留配置文件   : ${ENV_FILE} 及各子模块 config-info.env
 ================================================================================
 EOF
     if [[ "${AUTO_CONFIRM}" == "true" ]]; then
@@ -121,7 +121,7 @@ cleanup_docker_resources() {
 
     # 1. 停止并删除当前实例全部容器（按 Compose 项目标签精准匹配）
     local proj="" cids=() vols=()
-    for proj in "${NAMESPACE}-app" "${NAMESPACE}-jenkins"; do
+    for proj in "${NAMESPACE}-app" "${NAMESPACE}-mw" "${NAMESPACE}-jenkins"; do
         mapfile -t cids < <(${SUDO} docker ps -aq --filter "label=com.docker.compose.project=${proj}" 2>/dev/null || true)
         if [[ ${#cids[@]} -gt 0 ]]; then
             log "停止并删除容器 [${proj}]（共 ${#cids[@]} 个）..."
@@ -173,7 +173,7 @@ main() {
     confirm_uninstall
     cleanup_docker_resources
     cleanup_runtime_dir
-    log "卸载完成！配置文件已保留: ${ENV_FILE}（如需重新部署，直接执行 sudo bash ${CICD_DIR}/install-cicd.sh）。"
+    log "卸载完成！配置文件已保留: ${ENV_FILE} 及各子模块 config-info.env（如需重新部署，直接执行 sudo bash ${CICD_DIR}/install-cicd.sh）。"
 }
 
 main "$@"

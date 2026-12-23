@@ -1,0 +1,4 @@
+services:
+  baosys-postgres:
+    ports:
+      - "${POSTGRES_BIND_IP:-0.0.0.0}:${POSTGRES_HOST_PORT:-5432}:5432"

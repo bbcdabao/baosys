@@ -20,6 +20,8 @@ logs/
 .codex-run/
 .run/
 cicd/cicd.env
+cicd/config-info.env
+cicd/**/config-info.env
 cicd/runtime/
 baosys-ai-runtime/.env
 **/.venv/
