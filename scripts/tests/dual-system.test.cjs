@@ -127,9 +127,9 @@ function cookiePair(setCookies, name) {
 }
 
 async function loginApi(username, password) {
-    const csrfRes = await request('/api/baosys-manager/csrf');
+    const csrfRes = await request('/api/baosys-manager/v1/browser-auth/csrf');
     const csrfBody = json(csrfRes);
-    const csrfCookie = cookiePair(csrfRes.headers['set-cookie'], 'BAOSYS-MGR-XSRF-TOKEN');
+    const csrfCookie = cookiePair(csrfRes.headers['set-cookie'], 'BAOSYS-XSRF-TOKEN');
     const res = await request('/api/baosys-manager/v1/browser-auth/login', {
         method: 'POST',
         headers: {
@@ -309,7 +309,9 @@ http {
 
     await until(async () => (await request(`${issuer}/.well-known/openid-configuration`)).status === 200, 'Manager Service');
     await until(async () => (await request('/baosys-manager/')).status === 200, 'Manager Web');
-    await until(async () => (await request('/api/baosys-notes/csrf')).status === 200, 'Notes Web');
+    await until(async () => (await request('/api/baosys-manager/v1/browser-auth/csrf')).status === 200, 'Manager CSRF');
+    await until(async () => (await request(`http://127.0.0.1:${notesServicePort}/baosys-notes/actuator/health/readiness`)).status === 200, 'Notes Service');
+    await until(async () => (await request(`http://127.0.0.1:${notesWebPort}/actuator/health/readiness`)).status === 200, 'Notes Web');
     await until(async () => (await request('/baosys-notes/')).status === 200, 'Notes SPA');
 
     const admin = await loginApi('admin', adminPassword);
@@ -375,10 +377,9 @@ test('unauthenticated DEMO visit redirects to Manager login, returns to DEMO, cr
         const traceId = (await page.getByTestId('note-error-trace-id').textContent()).trim();
         assert.ok(traceId.length > 0, 'Expected non-empty traceId in UI error banner');
 
-        // Verify distinct CSRF cookies from Manager and Notes gateways coexist without clobbering.
+        // Verify the shared CSRF cookie issued by Manager protects writes across both gateways.
         const cookies = await context.cookies(origin);
-        assert.ok(cookies.some(c => c.name === 'BAOSYS-MGR-XSRF-TOKEN'), 'Missing Manager CSRF cookie');
-        assert.ok(cookies.some(c => c.name === 'BAOSYS-NOTES-XSRF-TOKEN'), 'Missing Notes CSRF cookie');
+        assert.ok(cookies.some(c => c.name === 'BAOSYS-XSRF-TOKEN'), 'Missing shared CSRF cookie');
     } finally {
         await context.close();
     }
@@ -412,7 +413,7 @@ test('missing DEMO:note:create hides UI creation and returns 403 at Notes API; m
         await expect(page.getByTestId('note-create-submit')).toHaveCount(0);
 
         const statuses = await page.evaluate(async () => {
-            const csrf = await (await fetch('/api/baosys-notes/csrf', { credentials: 'include' })).json();
+            const csrf = await (await fetch('/api/baosys-manager/v1/browser-auth/csrf', { credentials: 'include' })).json();
             const postNote = await fetch('/api/baosys-notes/v1/notes', {
                 method: 'POST',
                 credentials: 'include',
@@ -450,7 +451,7 @@ test('same-origin multi-tab concurrent refresh uses Manager CSRF once, account s
         context.on('request', req => {
             const p = new URL(req.url()).pathname;
             if (p === '/api/baosys-manager/v1/browser-auth/refresh' && req.method() === 'POST') refreshCalls++;
-            if (p === '/api/baosys-manager/csrf' && req.method() === 'GET') managerCsrfCalls++;
+            if (p === '/api/baosys-manager/v1/browser-auth/csrf' && req.method() === 'GET') managerCsrfCalls++;
         });
         await context.addCookies([{
             name: 'BAOSYS_ACCESS_TOKEN',

@@ -20,8 +20,8 @@ examples/notes/
 | --- | --- |
 | `baosys-notes/baosys-notes-api/` | 业务接口契约与 DTO（`module/contract`、`module/payloads`、`module/responses`），仅依赖 `baosys-common-api` |
 | `baosys-notes/baosys-notes-service/` | Servlet 资源服务（`@EnableResourceSecurity`），独立 PostgreSQL schema `notes` 与表 `demo_note`，按稳定 `JwtAccountId.require(jwt)` 隔离归属，声明 `DEMO:note:list` / `DEMO:note:create` 与业务错误 `NOTE_409_001` |
-| `baosys-notes-web/` | WebFlux 网关与 SPA 托管（`@EnableGatewaySecurity`），入口规则要求 `DEMO` 权限，使用独立 CSRF 端点 `/api/baosys-notes/csrf` 与独立 Cookie `BAOSYS-NOTES-XSRF-TOKEN`；若使用外部 Nginx 直接托管前端静态产物与代理 API，该模块可选 |
-| `baosys-notes-ui/` | Vue 3 + TypeScript SPA，复用 `@baosys/common-ui`（布局、请求/错误契约、跨标签认证协调、已授权系统页）；业务写请求使用 `/api/baosys-notes/csrf`，刷新令牌使用 `authCsrfPath: '/api/baosys-manager/csrf'` |
+| `baosys-notes-web/` | WebFlux 网关与 SPA 托管（`@EnableGatewaySecurity`），入口规则要求 `DEMO` 权限，无状态校验 Manager 统一签发的共享 CSRF Cookie `BAOSYS-XSRF-TOKEN`；若使用外部 Nginx 直接托管前端静态产物与代理 API，该模块可选 |
+| `baosys-notes-ui/` | Vue 3 + TypeScript SPA，复用 `@baosys/common-ui`（布局、请求/错误契约、跨标签认证协调、已授权系统页）；默认共享 Manager 统一 CSRF 端点 `/api/baosys-manager/v1/browser-auth/csrf` |
 
 ### 复制到根目录开发新子系统
 
