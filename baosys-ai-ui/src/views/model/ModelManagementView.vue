@@ -223,52 +223,19 @@
         <div class="preset-label">{{ t('model.quickPresets') }}</div>
         <a-space wrap>
           <a-button
+            v-for="preset in modelPresets"
+            :key="preset.key"
             size="mini"
-            @click="applyPreset('qwen-llm')"
+            class="preset-btn"
+            @click="applyPreset(preset.key)"
           >
-            {{ t('model.presetQwenLlm') }}
-          </a-button>
-          <a-button
-            size="mini"
-            @click="applyPreset('qwen-asr')"
-          >
-            {{ t('model.presetQwenAsr') }}
-          </a-button>
-          <a-button
-            size="mini"
-            @click="applyPreset('qwen-tts')"
-          >
-            {{ t('model.presetQwenTts') }}
-          </a-button>
-          <a-button
-            size="mini"
-            @click="applyPreset('deepseek')"
-          >
-            {{ t('model.presetDeepSeek') }}
-          </a-button>
-          <a-button
-            size="mini"
-            @click="applyPreset('ollama')"
-          >
-            {{ t('model.presetOllama') }}
-          </a-button>
-          <a-button
-            size="mini"
-            @click="applyPreset('qwen-embedding')"
-          >
-            {{ t('model.presetQwenEmbedding') }}
-          </a-button>
-          <a-button
-            size="mini"
-            @click="applyPreset('qwen-rerank')"
-          >
-            {{ t('model.presetQwenRerank') }}
-          </a-button>
-          <a-button
-            size="mini"
-            @click="applyPreset('browser-tts')"
-          >
-            {{ t('model.presetBrowserVoice') }}
+            <template #icon>
+              <ModelBrandIcon
+                :brand="preset.brand"
+                :size="14"
+              />
+            </template>
+            {{ t(preset.labelKey) }}
           </a-button>
         </a-space>
       </div>
@@ -459,6 +426,8 @@ import {
   testModelConnection,
   updateModel
 } from '@/api/model'
+import ModelBrandIcon from '@/components/ModelBrandIcon.vue'
+import type { ModelBrand } from '@/components/ModelBrandIcon.vue'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useVoicePlayer } from '@/composables/useVoicePlayer'
 import { useAuthStore } from '@/store/auth'
@@ -585,17 +554,34 @@ const handleModelTypeChange = (): void => {
   }
 }
 
-const applyPreset = (
-  preset:
-    | 'qwen-llm'
-    | 'qwen-asr'
-    | 'qwen-tts'
-    | 'qwen-embedding'
-    | 'qwen-rerank'
-    | 'deepseek'
-    | 'ollama'
-    | 'browser-tts'
-): void => {
+type ModelPresetKey =
+  | 'qwen-llm'
+  | 'qwen-asr'
+  | 'qwen-tts'
+  | 'deepseek'
+  | 'zhipu-llm'
+  | 'ollama'
+  | 'qwen-embedding'
+  | 'qwen-rerank'
+  | 'browser-tts'
+
+const modelPresets: ReadonlyArray<{
+  key: ModelPresetKey
+  brand: ModelBrand
+  labelKey: string
+}> = [
+  { key: 'qwen-llm', brand: 'qwen', labelKey: 'model.presetQwenLlm' },
+  { key: 'qwen-asr', brand: 'qwen', labelKey: 'model.presetQwenAsr' },
+  { key: 'qwen-tts', brand: 'qwen', labelKey: 'model.presetQwenTts' },
+  { key: 'deepseek', brand: 'deepseek', labelKey: 'model.presetDeepSeek' },
+  { key: 'zhipu-llm', brand: 'zhipu', labelKey: 'model.presetZhipuLlm' },
+  { key: 'ollama', brand: 'ollama', labelKey: 'model.presetOllama' },
+  { key: 'qwen-embedding', brand: 'qwen', labelKey: 'model.presetQwenEmbedding' },
+  { key: 'qwen-rerank', brand: 'qwen', labelKey: 'model.presetQwenRerank' },
+  { key: 'browser-tts', brand: 'browser-voice', labelKey: 'model.presetBrowserVoice' }
+]
+
+const applyPreset = (preset: ModelPresetKey): void => {
   if (preset === 'qwen-llm') {
     form.providerCode = 'qwen-plus-default'
     form.name = '通义千问 Plus（阿里云百炼）'
@@ -642,6 +628,14 @@ const applyPreset = (
     form.protocol = 'OPENAI_COMPATIBLE'
     form.baseUrl = 'https://api.deepseek.com/v1'
     form.modelName = 'deepseek-chat'
+    form.supportsToolCalling = true
+  } else if (preset === 'zhipu-llm') {
+    form.providerCode = 'zhipu-glm-default'
+    form.name = '智谱 GLM-4 Plus（智谱 AI）'
+    form.modelType = 'LLM'
+    form.protocol = 'OPENAI_COMPATIBLE'
+    form.baseUrl = 'https://open.bigmodel.cn/api/paas/v4'
+    form.modelName = 'glm-4-plus'
     form.supportsToolCalling = true
   } else if (preset === 'ollama') {
     form.providerCode = 'ollama-local'
@@ -865,5 +859,10 @@ onMounted(loadList)
   margin-bottom: 8px;
   font-size: 12px;
   color: var(--color-text-2);
+}
+
+.preset-btn {
+  display: inline-flex;
+  align-items: center;
 }
 </style>

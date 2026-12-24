@@ -70,6 +70,7 @@ export default {
     presetQwenEmbedding: '阿里百炼 · Embedding v3',
     presetQwenRerank: '阿里百炼 · GTE Rerank',
     presetDeepSeek: 'DeepSeek OpenAI 兼容',
+    presetZhipuLlm: '智谱 AI · GLM LLM',
     presetOllama: '本地 Ollama',
     presetBrowserVoice: '浏览器原生语音兜底',
     providerCode: '模型编码',

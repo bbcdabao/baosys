@@ -71,6 +71,7 @@ export default {
     presetQwenEmbedding: 'Alibaba DashScope · Embedding v3',
     presetQwenRerank: 'Alibaba DashScope · GTE Rerank',
     presetDeepSeek: 'DeepSeek OpenAI-Compatible',
+    presetZhipuLlm: 'Zhipu AI · GLM LLM',
     presetOllama: 'Local Ollama',
     presetBrowserVoice: 'Browser Web Speech Fallback',
     providerCode: 'Provider Code',
