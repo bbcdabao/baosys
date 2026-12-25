@@ -89,6 +89,21 @@ class HttpJavaExecutorClient:
         self._base_url = base_url.strip().rstrip("/")
         self._internal_token = internal_token.strip()
         self._timeout = timeout_seconds
+        self._client: httpx.AsyncClient | None = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=self._timeout,
+                limits=httpx.Limits(max_connections=40, max_keepalive_connections=20),
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        """Close the shared HTTP connection pool gracefully."""
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+        self._client = None
 
     def _headers(self, bearer_token: str, trace_id: str) -> dict[str, str]:
         headers = {
@@ -233,21 +248,21 @@ class HttpJavaExecutorClient:
         trace_id: str,
     ) -> Any:
         url = f"{self._base_url}{path}"
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.post(
-                url,
-                json=payload,
-                headers=self._headers(bearer_token, trace_id),
+        client = self._get_client()
+        response = await client.post(
+            url,
+            json=payload,
+            headers=self._headers(bearer_token, trace_id),
+        )
+        if response.status_code >= 400:
+            logger.warning(
+                "Java executor callback failed path=%s status=%s trace_id=%s",
+                path,
+                response.status_code,
+                trace_id,
             )
-            if response.status_code >= 400:
-                logger.warning(
-                    "Java executor callback failed path=%s status=%s trace_id=%s",
-                    path,
-                    response.status_code,
-                    trace_id,
-                )
-                raise RuntimeError(f"Java executor callback returned HTTP {response.status_code}")
-            body = response.json()
-            if isinstance(body, dict) and "data" in body:
-                return body["data"]
-            return body
+            raise RuntimeError(f"Java executor callback returned HTTP {response.status_code}")
+        body = response.json()
+        if isinstance(body, dict) and "data" in body:
+            return body["data"]
+        return body

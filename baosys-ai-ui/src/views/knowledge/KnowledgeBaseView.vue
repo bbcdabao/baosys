@@ -561,7 +561,7 @@
 
 <script setup lang="ts">
 import { Message } from '@arco-design/web-vue'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { PageCard, PageContainer, PageHeader } from '@baosys/common-ui/components'
 import { formatErrorMessage } from '@baosys/common-ui/i18n'
@@ -705,10 +705,44 @@ const loadKnowledgeBases = async (): Promise<void> => {
   }
 }
 
+let docsPollTimer: ReturnType<typeof setTimeout> | null = null
+
+const stopDocsPolling = (): void => {
+  if (docsPollTimer !== null) {
+    clearTimeout(docsPollTimer)
+    docsPollTimer = null
+  }
+}
+
+const scheduleDocsPollingIfNeeded = (kbId: number): void => {
+  stopDocsPolling()
+  const hasInFlight = documents.value.some(
+    (d) => d.status === 'INDEXING' || d.status === 'PENDING'
+  )
+  if (!hasInFlight) return
+  docsPollTimer = setTimeout(async () => {
+    if (selectedKbId.value !== kbId) return
+    try {
+      const refreshed = await listKnowledgeDocuments(kbId)
+      if (selectedKbId.value !== kbId) return
+      documents.value = refreshed
+      if (refreshed.some((d) => d.status === 'INDEXING' || d.status === 'PENDING')) {
+        scheduleDocsPollingIfNeeded(kbId)
+      } else {
+        void loadKnowledgeBases()
+      }
+    } catch {
+      // Non-fatal: stop polling on transient failure; user can manually refresh.
+    }
+  }, 2500)
+}
+
 const loadDocuments = async (kbId: number): Promise<void> => {
+  stopDocsPolling()
   loadingDocs.value = true
   try {
     documents.value = await listKnowledgeDocuments(kbId)
+    scheduleDocsPollingIfNeeded(kbId)
   } catch (error) {
     Message.error(formatErr(error))
   } finally {
@@ -844,8 +878,12 @@ const handleFileSelected = async (event: Event): Promise<void> => {
 
   uploadingFile.value = true
   try {
-    await uploadKnowledgeDocumentFile(selectedKbId.value, file)
-    Message.success(t('kb.uploadSuccess'))
+    const uploaded = await uploadKnowledgeDocumentFile(selectedKbId.value, file)
+    if (uploaded.status === 'INDEXING' || uploaded.status === 'PENDING') {
+      Message.info('文件已上传，后台正在异步切分与向量化索引，列表将自动刷新...')
+    } else {
+      Message.success(t('kb.uploadSuccess'))
+    }
     await Promise.all([loadDocuments(selectedKbId.value), loadKnowledgeBases()])
   } catch (error) {
     Message.error(formatErr(error))
@@ -858,8 +896,12 @@ const handleReindex = async (docId: number): Promise<void> => {
   if (!selectedKbId.value) return
   reindexingId.value = docId
   try {
-    await reindexKnowledgeDocument(selectedKbId.value, docId)
-    Message.success(t('kb.reindexSuccess'))
+    const updated = await reindexKnowledgeDocument(selectedKbId.value, docId)
+    if (updated.status === 'INDEXING' || updated.status === 'PENDING') {
+      Message.info('已提交后台异步重建索引，状态将自动刷新...')
+    } else {
+      Message.success(t('kb.reindexSuccess'))
+    }
     await Promise.all([loadDocuments(selectedKbId.value), loadKnowledgeBases()])
   } catch (error) {
     Message.error(formatErr(error))
@@ -914,6 +956,10 @@ const handleSearchTest = async (): Promise<void> => {
 onMounted(() => {
   void loadKnowledgeBases()
   void loadModelsForSelect()
+})
+
+onBeforeUnmount(() => {
+  stopDocsPolling()
 })
 </script>
 

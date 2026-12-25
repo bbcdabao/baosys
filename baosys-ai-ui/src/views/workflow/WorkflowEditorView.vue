@@ -1,6 +1,6 @@
 <template>
   <div class="wf-editor-shell">
-    <!-- Top action bar -->
+    <!-- Top Action Bar -->
     <div class="editor-topbar">
       <div class="topbar-left">
         <a-button
@@ -15,8 +15,9 @@
           <a-tag
             size="small"
             color="arcoblue"
-            >{{ detail?.workflowCode }}</a-tag
           >
+            {{ detail?.workflowCode }}
+          </a-tag>
           <a-tag
             v-if="detail?.publishedVersion"
             size="small"
@@ -28,8 +29,9 @@
             v-else
             size="small"
             color="gray"
-            >{{ t('workflow.unpublished') }}</a-tag
           >
+            {{ t('workflow.unpublished') }}
+          </a-tag>
           <a-tag
             size="small"
             :color="effectiveMode === 'TOOL' ? 'green' : 'purple'"
@@ -39,13 +41,38 @@
         </div>
       </div>
 
-      <a-space>
+      <a-space size="small">
+        <a-button-group size="small">
+          <a-tooltip :content="`${t('workflow.undo')} (Ctrl+Z)`">
+            <a-button
+              :disabled="!canUndo"
+              @click="undo"
+            >
+              <template #icon><icon-undo /></template>
+            </a-button>
+          </a-tooltip>
+          <a-tooltip :content="`${t('workflow.redo')} (Ctrl+Y)`">
+            <a-button
+              :disabled="!canRedo"
+              @click="redo"
+            >
+              <template #icon><icon-redo /></template>
+            </a-button>
+          </a-tooltip>
+        </a-button-group>
+
         <a-button
           size="small"
-          @click="autoLayout"
+          @click="handleAutoLayout"
         >
           <template #icon><icon-apps /></template>
           {{ t('workflow.autoLayout') }}
+        </a-button>
+        <a-button
+          size="small"
+          @click="handleFitView"
+        >
+          {{ t('workflow.fitView') }}
         </a-button>
         <a-button
           size="small"
@@ -58,7 +85,7 @@
         <a-button
           v-if="canTest"
           size="small"
-          @click="openDryRun"
+          @click="dryRunVisible = true"
         >
           <template #icon><icon-play-arrow /></template>
           {{ t('workflow.dryRun') }}
@@ -71,10 +98,10 @@
           {{ t('workflow.runsButton') }}
         </a-button>
         <a-button
-          v-if="replayedRunId"
+          v-if="replayedRunId || liveDryRunResult"
           size="small"
           status="warning"
-          @click="clearReplay"
+          @click="clearOverlayTraces"
         >
           {{ t('workflow.runsClearReplay') }}
         </a-button>
@@ -109,9 +136,9 @@
         closable
         @close="validationErrors = []"
       >
-        <template #title>{{
-          t('workflow.validateFailed', { count: validationErrors.length })
-        }}</template>
+        <template #title>
+          {{ t('workflow.validateFailed', { count: validationErrors.length }) }}
+        </template>
         <ul class="err-list">
           <li
             v-for="(err, idx) in validationErrors"
@@ -123,13 +150,13 @@
       </a-alert>
     </div>
 
-    <!-- Main 3-pane studio -->
+    <!-- Main 3-Pane Studio -->
     <a-spin
       :loading="loading"
       class="studio-spin"
     >
       <div class="studio-body">
-        <!-- Left Palette -->
+        <!-- Left Node Palette (Drag or Click) -->
         <aside class="node-palette">
           <div class="panel-heading">{{ t('workflow.paletteTitle') }}</div>
           <div class="palette-list">
@@ -138,13 +165,17 @@
               :key="item.type"
               class="palette-item"
               :style="{ borderLeftColor: item.color }"
+              draggable="true"
+              @dragstart="onPaletteDragStart($event, item.type)"
               @click="addNode(item.type)"
             >
               <div class="palette-item-title">
                 <span
-                  class="type-dot"
+                  class="type-pill"
                   :style="{ background: item.color }"
-                />
+                >
+                  {{ item.badge }}
+                </span>
                 <span>{{ t(`workflow.nodeTypes.${item.type}`) }}</span>
               </div>
               <div class="palette-item-sub">{{ item.type }}</div>
@@ -153,571 +184,73 @@
           <div class="palette-tip">{{ t('workflow.canvasHint') }}</div>
         </aside>
 
-        <!-- Center Interactive DAG Canvas -->
+        <!-- Center Vue Flow Canvas -->
         <section
-          ref="canvasViewportRef"
-          class="dag-canvas-viewport"
-          @click="clearSelection"
-          @mousemove="onCanvasMouseMove"
-          @mouseup="onCanvasMouseUp"
-          @mouseleave="onCanvasMouseUp"
+          class="vf-canvas-viewport"
+          @dragover.prevent="onCanvasDragOver"
+          @drop="onCanvasDrop"
         >
-          <div
-            class="canvas-controls"
-            @click.stop
+          <VueFlow
+            :id="flowInstanceId"
+            :nodes="flowNodes"
+            :edges="flowEdges"
+            :min-zoom="0.35"
+            :max-zoom="1.8"
+            :default-viewport="{ x: 40, y: 40, zoom: 0.95 }"
+            :snap-to-grid="true"
+            :snap-grid="[16, 16]"
+            :delete-key-code="null"
+            class="baosys-vue-flow"
+            @connect="onConnect"
+            @node-drag-stop="onNodeDragStop"
+            @node-click="onNodeClick"
+            @edge-click="onEdgeClick"
+            @pane-click="clearSelection"
           >
-            <a-button-group size="mini">
-              <a-button @click="adjustZoom(-0.1)">-</a-button>
-              <a-button @click="zoom = 1">{{ Math.round(zoom * 100) }}%</a-button>
-              <a-button @click="adjustZoom(0.1)">+</a-button>
-            </a-button-group>
-          </div>
+            <Background
+              :gap="20"
+              :size="1.2"
+              pattern-color="var(--color-border-3)"
+            />
+            <Controls position="top-left" />
+            <MiniMap
+              position="bottom-right"
+              :pannable="true"
+              :zoomable="true"
+              :node-color="minimapNodeColor"
+            />
 
-          <div
-            v-if="connectingFromId"
-            class="connecting-banner"
-            @click.stop="connectingFromId = null"
-          >
-            {{ t('workflow.connectCancel', { node: findNodeLabel(connectingFromId) }) }}
-          </div>
-
-          <div
-            class="dag-stage"
-            :style="{
-              width: `${stageSize.width}px`,
-              height: `${stageSize.height}px`,
-              transform: `scale(${zoom})`,
-              transformOrigin: '0 0'
-            }"
-          >
-            <!-- SVG edges -->
-            <svg
-              class="dag-svg"
-              :width="stageSize.width"
-              :height="stageSize.height"
-            >
-              <defs>
-                <marker
-                  id="wf-arrow"
-                  markerWidth="10"
-                  markerHeight="8"
-                  refX="8"
-                  refY="4"
-                  orient="auto"
-                >
-                  <polygon
-                    points="0 0, 10 4, 0 8"
-                    fill="#86909c"
-                  />
-                </marker>
-                <marker
-                  id="wf-arrow-active"
-                  markerWidth="10"
-                  markerHeight="8"
-                  refX="8"
-                  refY="4"
-                  orient="auto"
-                >
-                  <polygon
-                    points="0 0, 10 4, 0 8"
-                    fill="#165dff"
-                  />
-                </marker>
-              </defs>
-
-              <g
-                v-for="edge in edgeGeometries"
-                :key="edge.id"
-                class="svg-edge-group"
-                @click.stop="selectEdge(edge.id)"
-              >
-                <path
-                  :d="edge.path"
-                  class="edge-hit-area"
-                />
-                <path
-                  :d="edge.path"
-                  class="edge-line"
-                  :class="{ selected: selectedEdgeId === edge.id }"
-                  :marker-end="
-                    selectedEdgeId === edge.id ? 'url(#wf-arrow-active)' : 'url(#wf-arrow)'
-                  "
-                />
-                <g
-                  v-if="edge.badgeText"
-                  :transform="`translate(${edge.midX}, ${edge.midY})`"
-                  class="edge-label-group"
-                >
-                  <rect
-                    :x="-edge.badgeWidth / 2"
-                    y="-11"
-                    :width="edge.badgeWidth"
-                    height="22"
-                    rx="11"
-                    :fill="selectedEdgeId === edge.id ? '#e8f3ff' : '#ffffff'"
-                    :stroke="selectedEdgeId === edge.id ? '#165dff' : '#c9cdd4'"
-                  />
-                  <text
-                    text-anchor="middle"
-                    y="4"
-                    class="edge-label-text"
-                  >
-                    {{ edge.badgeText }}
-                  </text>
-                </g>
-              </g>
-            </svg>
-
-            <!-- Nodes -->
-            <div
-              v-for="node in dsl.nodes"
-              :key="node.id"
-              class="dag-node"
-              :class="{
-                selected: selectedNodeId === node.id,
-                'connect-source': connectingFromId === node.id,
-                'connect-target': Boolean(connectingFromId && connectingFromId !== node.id)
-              }"
-              :style="{
-                left: `${node.position?.x ?? 80}px`,
-                top: `${node.position?.y ?? 120}px`,
-                borderTopColor: nodeColor(node.type)
-              }"
-              @mousedown.stop="onNodeMouseDown($event, node)"
-              @click.stop="onNodeClick(node)"
-            >
-              <div class="node-head">
-                <span
-                  class="node-type-badge"
-                  :style="{ background: nodeColor(node.type) }"
-                >
-                  {{ t(`workflow.nodeTypes.${node.type}`) }}
-                </span>
-                <span class="node-id">{{ node.id }}</span>
-              </div>
-              <div class="node-title">{{ node.label || node.id }}</div>
-              <div class="node-summary">{{ summarizeNode(node) }}</div>
-
-              <!-- Dry-run trace overlay badge -->
-              <div
-                v-if="traceByNodeId[node.id]"
-                class="node-trace-badge"
-              >
-                <a-tag
-                  size="small"
-                  :color="traceColor(traceByNodeId[node.id].state)"
-                >
-                  {{ traceByNodeId[node.id].state }} · {{ traceByNodeId[node.id].latencyMs }}ms
-                </a-tag>
-              </div>
-
-              <!-- Input anchor -->
-              <span
-                v-if="node.type !== 'start'"
-                class="handle handle-in"
-                title="入口"
+            <template #node-workflowNode="nodeProps">
+              <WorkflowNodeCard
+                :data="nodeProps.data"
+                :selected="nodeProps.selected"
               />
-              <!-- Output connect handle -->
-              <span
-                v-if="node.type !== 'end'"
-                class="handle handle-out"
-                title="点击连线至下游节点"
-                @mousedown.stop
-                @click.stop="startConnect(node.id)"
-              />
-            </div>
-          </div>
+            </template>
+          </VueFlow>
         </section>
 
         <!-- Right Property Inspector -->
-        <aside class="inspector-panel">
-          <a-tabs
-            v-model:active-key="inspectorTab"
-            size="small"
-          >
-            <a-tab-pane
-              key="props"
-              :title="t('workflow.nodePropsTab')"
-            >
-              <!-- Selected Node Inspector -->
-              <div
-                v-if="selectedNode"
-                class="inspector-body"
-              >
-                <div class="inspector-head-row">
-                  <a-tag :color="nodeColor(selectedNode.type)">
-                    {{ t(`workflow.nodeTypes.${selectedNode.type}`) }}
-                  </a-tag>
-                  <a-button
-                    v-if="selectedNode.type !== 'start'"
-                    size="mini"
-                    status="danger"
-                    @click="removeNode(selectedNode.id)"
-                  >
-                    {{ t('workflow.deleteNode') }}
-                  </a-button>
-                </div>
-
-                <a-form
-                  :model="selectedNode"
-                  layout="vertical"
-                  size="small"
-                >
-                  <a-form-item label="Node ID">
-                    <a-input
-                      :model-value="selectedNode.id"
-                      disabled
-                    />
-                  </a-form-item>
-                  <a-form-item :label="t('workflow.name')">
-                    <a-input v-model="selectedNode.label" />
-                  </a-form-item>
-
-                  <!-- Upstream Variable Chips -->
-                  <div
-                    v-if="upstreamVariableChips.length > 0"
-                    class="var-chips-box"
-                  >
-                    <div class="var-chips-title">{{ t('workflow.upstreamVars') }}</div>
-                    <div class="var-chips-list">
-                      <a-tag
-                        v-for="chip in upstreamVariableChips"
-                        :key="chip"
-                        size="small"
-                        color="arcoblue"
-                        class="var-chip"
-                        @click="copyOrInsertVariable(chip)"
-                      >
-                        {{ chip }}
-                      </a-tag>
-                    </div>
-                  </div>
-
-                  <!-- LLM node config -->
-                  <template v-if="selectedNode.type === 'llm'">
-                    <a-form-item label="模型角色 (modelRole)">
-                      <a-select
-                        :model-value="strCfg(selectedNode, 'modelRole', 'DEFAULT')"
-                        @change="(v) => setCfg(selectedNode!, 'modelRole', v)"
-                      >
-                        <a-option value="DEFAULT">DEFAULT (主推理模型)</a-option>
-                        <a-option value="FAST">FAST (高速轻量模型)</a-option>
-                      </a-select>
-                    </a-form-item>
-                    <a-form-item label="结构化 JSON 输出 (jsonMode)">
-                      <a-switch
-                        :model-value="boolCfg(selectedNode, 'jsonMode', false)"
-                        @change="(v) => setCfg(selectedNode!, 'jsonMode', Boolean(v))"
-                      />
-                    </a-form-item>
-                    <a-form-item label="System Prompt（可选）">
-                      <a-textarea
-                        :model-value="strCfg(selectedNode, 'systemPrompt', '')"
-                        :auto-size="{ minRows: 2, maxRows: 4 }"
-                        @input="(v) => setCfg(selectedNode!, 'systemPrompt', v)"
-                      />
-                    </a-form-item>
-                    <a-form-item label="Prompt 模板（支持 {{节点ID.字段}}）">
-                      <a-textarea
-                        :model-value="strCfg(selectedNode, 'prompt', '')"
-                        :auto-size="{ minRows: 4, maxRows: 8 }"
-                        @input="(v) => setCfg(selectedNode!, 'prompt', v)"
-                      />
-                    </a-form-item>
-                  </template>
-
-                  <!-- Knowledge Retrieval config -->
-                  <template v-else-if="selectedNode.type === 'knowledge_retrieval'">
-                    <a-form-item label="检索词模板 (queryTemplate)">
-                      <a-textarea
-                        :model-value="
-                          strCfg(selectedNode, 'queryTemplate', '{{n_start.userQuery}}')
-                        "
-                        :auto-size="{ minRows: 2, maxRows: 4 }"
-                        @input="(v) => setCfg(selectedNode!, 'queryTemplate', v)"
-                      />
-                    </a-form-item>
-                    <a-form-item label="限定知识库 ID（逗号分隔，留空搜全部有权知识库）">
-                      <a-input
-                        :model-value="numListCfg(selectedNode, 'knowledgeBaseIds')"
-                        placeholder="如 1,2"
-                        @input="(v) => setNumListCfg(selectedNode!, 'knowledgeBaseIds', v)"
-                      />
-                    </a-form-item>
-                    <a-row :gutter="8">
-                      <a-col :span="12">
-                        <a-form-item label="Top-K">
-                          <a-input-number
-                            :model-value="numCfg(selectedNode, 'topK', 4)"
-                            :min="1"
-                            :max="12"
-                            @change="(v) => setCfg(selectedNode!, 'topK', Number(v || 4))"
-                          />
-                        </a-form-item>
-                      </a-col>
-                      <a-col :span="12">
-                        <a-form-item label="启用 Rerank">
-                          <a-switch
-                            :model-value="boolCfg(selectedNode, 'useRerank', true)"
-                            @change="(v) => setCfg(selectedNode!, 'useRerank', Boolean(v))"
-                          />
-                        </a-form-item>
-                      </a-col>
-                    </a-row>
-                  </template>
-
-                  <!-- Human Input (HITL) config -->
-                  <template v-else-if="selectedNode.type === 'human_input'">
-                    <a-form-item label="交互组件类型 (widgetType)">
-                      <a-select
-                        :model-value="strCfg(selectedNode, 'widgetType', 'TEXT')"
-                        @change="(v) => onWidgetTypeChange(selectedNode!, String(v))"
-                      >
-                        <a-option value="PASSWORD">PASSWORD（安全密码保险箱）</a-option>
-                        <a-option value="CONFIRM_CARD">CONFIRM_CARD（高危操作二次确认卡）</a-option>
-                        <a-option value="TEXT">TEXT（普通文本反问）</a-option>
-                      </a-select>
-                    </a-form-item>
-                    <template v-if="strCfg(selectedNode, 'widgetType', 'TEXT') !== 'CONFIRM_CARD'">
-                      <a-form-item label="槽位键名 (slotKey)">
-                        <a-input
-                          :model-value="strCfg(selectedNode, 'slotKey', 'userInput')"
-                          @input="(v) => setCfg(selectedNode!, 'slotKey', v)"
-                        />
-                      </a-form-item>
-                      <a-form-item label="展示标签 (label)">
-                        <a-input
-                          :model-value="strCfg(selectedNode, 'label', '参数')"
-                          @input="(v) => setCfg(selectedNode!, 'label', v)"
-                        />
-                      </a-form-item>
-                      <a-form-item label="引导提示语 (prompt)">
-                        <a-textarea
-                          :model-value="strCfg(selectedNode, 'prompt', '')"
-                          :auto-size="{ minRows: 2, maxRows: 4 }"
-                          @input="(v) => setCfg(selectedNode!, 'prompt', v)"
-                        />
-                      </a-form-item>
-                    </template>
-                    <template v-else>
-                      <a-form-item label="风险级别 (riskLevel)">
-                        <a-select
-                          :model-value="strCfg(selectedNode, 'riskLevel', 'WRITE')"
-                          @change="(v) => setCfg(selectedNode!, 'riskLevel', v)"
-                        >
-                          <a-option value="WRITE">WRITE（普通写操作）</a-option>
-                          <a-option value="DANGEROUS">DANGEROUS（高危变更）</a-option>
-                        </a-select>
-                      </a-form-item>
-                      <a-form-item label="二次确认播报文案 (promptTemplate)">
-                        <a-textarea
-                          :model-value="strCfg(selectedNode, 'promptTemplate', '')"
-                          :auto-size="{ minRows: 3, maxRows: 6 }"
-                          @input="(v) => setCfg(selectedNode!, 'promptTemplate', v)"
-                        />
-                      </a-form-item>
-                    </template>
-                  </template>
-
-                  <!-- HTTP API config -->
-                  <template v-else-if="selectedNode.type === 'http_api'">
-                    <a-row :gutter="8">
-                      <a-col :span="12">
-                        <a-form-item label="白名单服务码">
-                          <a-input
-                            :model-value="strCfg(selectedNode, 'targetServiceCode', 'MGR')"
-                            @input="(v) => setCfg(selectedNode!, 'targetServiceCode', v)"
-                          />
-                        </a-form-item>
-                      </a-col>
-                      <a-col :span="12">
-                        <a-form-item label="HTTP 方法">
-                          <a-select
-                            :model-value="strCfg(selectedNode, 'method', 'GET')"
-                            @change="(v) => setCfg(selectedNode!, 'method', v)"
-                          >
-                            <a-option value="GET">GET</a-option>
-                            <a-option value="POST">POST</a-option>
-                            <a-option value="PUT">PUT</a-option>
-                            <a-option value="PATCH">PATCH</a-option>
-                            <a-option value="DELETE">DELETE</a-option>
-                          </a-select>
-                        </a-form-item>
-                      </a-col>
-                    </a-row>
-                    <a-form-item label="请求路径 (path)">
-                      <a-input
-                        :model-value="strCfg(selectedNode, 'path', '/api/baosys-manager/v1/users')"
-                        @input="(v) => setCfg(selectedNode!, 'path', v)"
-                      />
-                    </a-form-item>
-                    <a-form-item label="敏感字段名（逗号分隔，自动脱敏）">
-                      <a-input
-                        :model-value="strListCfg(selectedNode, 'sensitiveKeys')"
-                        placeholder="password,token"
-                        @input="(v) => setStrListCfg(selectedNode!, 'sensitiveKeys', v)"
-                      />
-                    </a-form-item>
-                    <a-form-item label="Body JSON 模板">
-                      <a-textarea
-                        v-model="httpBodyJsonText"
-                        :auto-size="{ minRows: 4, maxRows: 8 }"
-                        placeholder='{"username": "{{n_extract.username}}"}'
-                        @blur="syncHttpBodyJson"
-                      />
-                    </a-form-item>
-                  </template>
-
-                  <!-- Sub-Workflow config -->
-                  <template v-else-if="selectedNode.type === 'sub_workflow'">
-                    <a-form-item label="子工作流编码 (subWorkflowCode)">
-                      <a-input
-                        :model-value="strCfg(selectedNode, 'subWorkflowCode', '')"
-                        placeholder="wf_session_inspection"
-                        @input="(v) => setCfg(selectedNode!, 'subWorkflowCode', v)"
-                      />
-                    </a-form-item>
-                    <a-form-item label="传递话术模板 (queryTemplate)">
-                      <a-input
-                        :model-value="
-                          strCfg(selectedNode, 'queryTemplate', '{{n_start.userQuery}}')
-                        "
-                        @input="(v) => setCfg(selectedNode!, 'queryTemplate', v)"
-                      />
-                    </a-form-item>
-                  </template>
-
-                  <!-- End node config -->
-                  <template v-else-if="selectedNode.type === 'end'">
-                    <a-form-item label="最终回复模板 (replyTemplate)">
-                      <a-textarea
-                        :model-value="strCfg(selectedNode, 'replyTemplate', '')"
-                        :auto-size="{ minRows: 4, maxRows: 8 }"
-                        placeholder="支持变量如 {{n_llm.text}}"
-                        @input="(v) => setCfg(selectedNode!, 'replyTemplate', v)"
-                      />
-                    </a-form-item>
-                  </template>
-
-                  <!-- Condition / Start info -->
-                  <template v-else-if="selectedNode.type === 'condition'">
-                    <a-alert type="info">
-                      请在画布中点击从本节点发出的各条连线，在右侧配置每条分支的安全条件表达式；留空连线将作为默认兜底分支。
-                    </a-alert>
-                  </template>
-                </a-form>
-              </div>
-
-              <!-- Selected Edge Inspector -->
-              <div
-                v-else-if="selectedEdge"
-                class="inspector-body"
-              >
-                <div class="inspector-head-row">
-                  <a-tag color="arcoblue">
-                    {{ selectedEdge.source }} → {{ selectedEdge.target }}
-                  </a-tag>
-                  <a-button
-                    size="mini"
-                    status="danger"
-                    @click="removeEdge(selectedEdge.id)"
-                  >
-                    {{ t('workflow.deleteEdge') }}
-                  </a-button>
-                </div>
-
-                <a-form
-                  :model="selectedEdge"
-                  layout="vertical"
-                  size="small"
-                >
-                  <a-form-item :label="t('workflow.edgeLabel')">
-                    <a-input
-                      v-model="selectedEdge.label"
-                      placeholder="如：用户确认 / 取消"
-                    />
-                  </a-form-item>
-                  <a-form-item :label="t('workflow.edgeCondition')">
-                    <a-textarea
-                      v-model="selectedEdge.condition"
-                      :auto-size="{ minRows: 3, maxRows: 5 }"
-                      :placeholder="t('workflow.edgeConditionPlaceholder')"
-                    />
-                  </a-form-item>
-                </a-form>
-              </div>
-
-              <a-empty
-                v-else
-                :description="t('workflow.canvasHint')"
-              />
-            </a-tab-pane>
-
-            <a-tab-pane
-              key="meta"
-              :title="t('workflow.workflowMetaTab')"
-            >
-              <div class="inspector-body">
-                <a-form
-                  :model="metaForm"
-                  layout="vertical"
-                  size="small"
-                >
-                  <a-form-item
-                    :label="t('workflow.name')"
-                    required
-                  >
-                    <a-input v-model="metaForm.name" />
-                  </a-form-item>
-                  <a-form-item :label="t('workflow.desc')">
-                    <a-textarea
-                      v-model="metaForm.description"
-                      :auto-size="{ minRows: 2, maxRows: 4 }"
-                    />
-                  </a-form-item>
-                  <a-form-item :label="t('workflow.targetSystem')">
-                    <a-input v-model="metaForm.targetSystemCode" />
-                  </a-form-item>
-                  <a-form-item :label="t('workflow.exposureMode')">
-                    <a-select v-model="metaForm.exposureMode">
-                      <a-option value="AUTO">{{ t('workflow.exposureAuto') }}</a-option>
-                      <a-option value="TOOL">{{ t('workflow.exposureTool') }}</a-option>
-                      <a-option value="SUBGRAPH">{{ t('workflow.exposureSubgraph') }}</a-option>
-                    </a-select>
-                  </a-form-item>
-                  <a-form-item :label="t('workflow.requiredPermission')">
-                    <a-input
-                      v-model="metaForm.requiredPermission"
-                      placeholder="留空表示所有 AI 用户可用"
-                    />
-                  </a-form-item>
-                  <a-form-item :label="t('workflow.samples')">
-                    <a-textarea
-                      v-model="samplesText"
-                      :auto-size="{ minRows: 3, maxRows: 5 }"
-                    />
-                  </a-form-item>
-                  <a-row :gutter="8">
-                    <a-col :span="12">
-                      <a-form-item label="最大步数 (recursionLimit)">
-                        <a-input-number
-                          v-model="recursionLimit"
-                          :min="5"
-                          :max="100"
-                        />
-                      </a-form-item>
-                    </a-col>
-                    <a-col :span="12">
-                      <a-form-item :label="t('common.status')">
-                        <a-switch v-model="metaForm.enabled" />
-                      </a-form-item>
-                    </a-col>
-                  </a-row>
-                </a-form>
-              </div>
-            </a-tab-pane>
-          </a-tabs>
-        </aside>
+        <NodeInspectorPanel
+          v-model:active-tab="inspectorTab"
+          v-model:samples-text="samplesText"
+          v-model:recursion-limit="recursionLimit"
+          :selected-node="selectedNode"
+          :selected-edge="selectedEdge"
+          :all-nodes="dsl.nodes"
+          :all-edges="dsl.edges"
+          :current-workflow-id="workflowId"
+          :knowledge-bases="knowledgeBases"
+          :target-services="targetServices"
+          :api-templates="apiTemplates"
+          :workflows="allWorkflows"
+          :meta-form="metaForm"
+          @remove-node="removeNode"
+          @remove-edge="removeEdge"
+          @patch-node-label="patchNodeLabel"
+          @patch-node-config="patchNodeConfig"
+          @patch-edge="patchEdge"
+          @patch-meta="patchMeta"
+        />
       </div>
     </a-spin>
 
@@ -735,108 +268,14 @@
       />
     </a-modal>
 
-    <!-- Dry-Run Sandbox Drawer -->
-    <a-drawer
+    <!-- Interactive Dry-Run Sandbox Drawer -->
+    <WorkflowDryRunDrawer
       v-model:visible="dryRunVisible"
-      :title="t('workflow.dryRunTitle')"
-      width="560px"
-      :footer="false"
-    >
-      <a-form
-        :model="dryRunFormModel"
-        layout="vertical"
-        size="small"
-      >
-        <a-form-item
-          :label="t('workflow.dryRunQuery')"
-          required
-        >
-          <a-textarea
-            v-model="dryRunQuery"
-            :auto-size="{ minRows: 2, maxRows: 4 }"
-            :placeholder="t('workflow.dryRunQueryPlaceholder')"
-          />
-        </a-form-item>
-        <a-form-item :label="t('workflow.dryRunInputs')">
-          <a-textarea
-            v-model="dryRunInputsText"
-            :auto-size="{ minRows: 2, maxRows: 4 }"
-            placeholder="{}"
-          />
-        </a-form-item>
-        <a-form-item>
-          <a-checkbox v-model="dryRunExecuteHttp">{{ t('workflow.dryRunExecuteHttp') }}</a-checkbox>
-        </a-form-item>
-        <a-button
-          type="primary"
-          long
-          :loading="dryRunning"
-          @click="handleDryRun"
-        >
-          <template #icon><icon-play-arrow /></template>
-          {{ t('workflow.dryRunStart') }}
-        </a-button>
-      </a-form>
-
-      <div
-        v-if="dryRunResult"
-        class="dryrun-result"
-      >
-        <a-divider />
-        <a-alert
-          :type="
-            dryRunResult.success ? (dryRunResult.interrupted ? 'warning' : 'success') : 'error'
-          "
-        >
-          <template #title>
-            {{
-              !dryRunResult.success
-                ? dryRunResult.errorMessage
-                : dryRunResult.interrupted
-                  ? t('workflow.dryRunInterrupted')
-                  : t('workflow.dryRunCompleted')
-            }}
-          </template>
-          <div class="dryrun-reply">{{ dryRunResult.replyText || '-' }}</div>
-          <div class="dryrun-engine">Engine: {{ dryRunResult.engine }}</div>
-        </a-alert>
-
-        <div class="traces-heading">
-          {{
-            t('workflow.dryRunTraces', {
-              count: dryRunResult.nodeTraces.length,
-              ms: dryRunResult.totalLatencyMs
-            })
-          }}
-        </div>
-        <a-timeline>
-          <a-timeline-item
-            v-for="tr in dryRunResult.nodeTraces"
-            :key="`${tr.nodeId}-${tr.latencyMs}`"
-            :dot-color="tr.state === 'ERROR' ? '#f53f3f' : '#165dff'"
-          >
-            <div class="trace-item">
-              <div class="trace-head">
-                <strong>{{ tr.label }}</strong>
-                <a-space size="mini">
-                  <a-tag
-                    size="small"
-                    :color="traceColor(tr.state)"
-                    >{{ tr.state }}</a-tag
-                  >
-                  <span class="trace-ms">{{ tr.latencyMs }}ms</span>
-                </a-space>
-              </div>
-              <pre
-                v-if="tr.outputPreview"
-                class="trace-json"
-                >{{ JSON.stringify(tr.outputPreview, null, 2) }}</pre
-              >
-            </div>
-          </a-timeline-item>
-        </a-timeline>
-      </div>
-    </a-drawer>
+      :workflow-id="workflowId"
+      :default-sample-query="detail?.sampleUtterances?.[0] || ''"
+      :build-dsl="buildCurrentDslPayload"
+      @result-change="onDryRunResultChange"
+    />
 
     <!-- Execution Runs & Canvas Replay Drawer -->
     <a-drawer
@@ -876,8 +315,9 @@
                 <a-tag
                   size="small"
                   :color="traceColor(run.status)"
-                  >{{ run.status }}</a-tag
                 >
+                  {{ run.status }}
+                </a-tag>
                 <a-tag size="small">v{{ run.workflowVersion }}</a-tag>
               </a-space>
               <span class="trace-ms">{{ run.latencyMs }}ms</span>
@@ -924,8 +364,9 @@
                     <a-tag
                       size="small"
                       :color="traceColor(nr.status)"
-                      >{{ nr.status }}</a-tag
                     >
+                      {{ nr.status }}
+                    </a-tag>
                     <span class="trace-ms">{{ nr.latencyMs }}ms</span>
                   </a-space>
                 </div>
@@ -944,16 +385,27 @@
 </template>
 
 <script setup lang="ts">
+import '@vue-flow/controls/dist/style.css'
+import '@vue-flow/core/dist/style.css'
+import '@vue-flow/core/dist/theme-default.css'
+import '@vue-flow/minimap/dist/style.css'
+
+import { listKnowledgeBases } from '@/api/knowledge'
+import { listTargetServices } from '@/api/targetService'
+import { listTemplates } from '@/api/template'
 import {
-  dryRunWorkflow,
   getWorkflow,
   getWorkflowRunDetail,
   listWorkflowRuns,
+  listWorkflows,
   publishWorkflow,
   updateWorkflowDraft,
   validateWorkflow
 } from '@/api/workflow'
 import { useAuthStore } from '@/store/auth'
+import type { KnowledgeBaseItem } from '@/types/knowledge'
+import type { TargetService } from '@/types/targetService'
+import type { ApiTemplateSummary } from '@/types/template'
 import type {
   WorkflowDetailItem,
   WorkflowDsl,
@@ -963,8 +415,18 @@ import type {
   WorkflowNode,
   WorkflowNodeType,
   WorkflowRunDetailItem,
-  WorkflowRunSummaryItem
+  WorkflowRunSummaryItem,
+  WorkflowSummaryItem
 } from '@/types/workflow'
+import NodeInspectorPanel from '@/views/workflow/components/NodeInspectorPanel.vue'
+import WorkflowDryRunDrawer from '@/views/workflow/components/WorkflowDryRunDrawer.vue'
+import WorkflowNodeCard from '@/views/workflow/components/WorkflowNodeCard.vue'
+import {
+  NODE_PALETTE,
+  computeDagreLayout,
+  createDefaultNodeConfig,
+  getNodeColor
+} from '@/views/workflow/nodeRegistry'
 import { Message } from '@arco-design/web-vue'
 import {
   IconApps,
@@ -972,26 +434,31 @@ import {
   IconHistory,
   IconLeft,
   IconPlayArrow,
+  IconRedo,
   IconSave,
-  IconSend
+  IconSend,
+  IconUndo
 } from '@arco-design/web-vue/es/icon'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { Background } from '@vue-flow/background'
+import { Controls } from '@vue-flow/controls'
+import {
+  MarkerType,
+  VueFlow,
+  useVueFlow,
+  type Connection,
+  type Edge,
+  type EdgeMouseEvent,
+  type GraphNode,
+  type Node,
+  type NodeDragEvent,
+  type NodeMouseEvent
+} from '@vue-flow/core'
+import { MiniMap } from '@vue-flow/minimap'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
-const NODE_WIDTH = 210
-const NODE_HEIGHT = 86
-
-const NODE_PALETTE: Array<{ type: WorkflowNodeType; color: string }> = [
-  { type: 'start', color: '#00b42a' },
-  { type: 'llm', color: '#165dff' },
-  { type: 'knowledge_retrieval', color: '#0fc6c2' },
-  { type: 'condition', color: '#ff7d00' },
-  { type: 'human_input', color: '#722ed1' },
-  { type: 'http_api', color: '#f5319d' },
-  { type: 'sub_workflow', color: '#3491fa' },
-  { type: 'end', color: '#4e5969' }
-]
+const MAX_HISTORY = 40
 
 const { t } = useI18n()
 const route = useRoute()
@@ -999,6 +466,9 @@ const router = useRouter()
 const authStore = useAuthStore()
 
 const workflowId = computed(() => Number(route.params.id))
+const flowInstanceId = computed(() => `baosys-wf-${workflowId.value}`)
+const { fitView, screenToFlowCoordinate } = useVueFlow(flowInstanceId.value)
+
 const hasPerm = (perm: string) => authStore.currentUser?.permissions.includes(perm) === true
 const canUpdate = computed(() => hasPerm('AI:workflow:update'))
 const canPublish = computed(() => hasPerm('AI:workflow:publish'))
@@ -1008,7 +478,6 @@ const loading = ref(false)
 const saving = ref(false)
 const validating = ref(false)
 const publishing = ref(false)
-const dryRunning = ref(false)
 
 const detail = ref<WorkflowDetailItem | null>(null)
 const dsl = reactive<WorkflowDsl>({
@@ -1037,27 +506,30 @@ const metaForm = reactive<{
 const samplesText = ref('')
 const recursionLimit = ref(25)
 
-const zoom = ref(1)
+// Metadata catalogs for zero-handwriting inspector dropdowns
+const knowledgeBases = ref<KnowledgeBaseItem[]>([])
+const targetServices = ref<TargetService[]>([])
+const apiTemplates = ref<ApiTemplateSummary[]>([])
+const allWorkflows = ref<WorkflowSummaryItem[]>([])
+
+const kbNameById = computed(() => {
+  const map = new Map<number, string>()
+  for (const kb of knowledgeBases.value) {
+    map.set(kb.id, kb.name)
+  }
+  return map
+})
+
 const inspectorTab = ref('props')
 const selectedNodeId = ref<string | null>(null)
 const selectedEdgeId = ref<string | null>(null)
-const connectingFromId = ref<string | null>(null)
 const validationErrors = ref<string[]>([])
-const httpBodyJsonText = ref('{}')
 
 const publishVisible = ref(false)
 const publishSummary = ref('')
 
 const dryRunVisible = ref(false)
-const dryRunQuery = ref('')
-const dryRunInputsText = ref('{}')
-const dryRunExecuteHttp = ref(false)
-const dryRunResult = ref<WorkflowDryRunResult | null>(null)
-const dryRunFormModel = computed(() => ({
-  userQuery: dryRunQuery.value,
-  inputs: dryRunInputsText.value,
-  executeHttp: dryRunExecuteHttp.value
-}))
+const liveDryRunResult = ref<WorkflowDryRunResult | null>(null)
 
 const runsVisible = ref(false)
 const runsLoading = ref(false)
@@ -1066,10 +538,60 @@ const selectedRunDetail = ref<WorkflowRunDetailItem | null>(null)
 const replayedRunId = ref<number | null>(null)
 const replayedTraces = ref<WorkflowDryRunNodeTrace[]>([])
 
-// Drag state
-const draggingNodeId = ref<string | null>(null)
-const dragOffset = reactive({ x: 0, y: 0 })
-const canvasViewportRef = ref<HTMLElement | null>(null)
+// Undo / Redo snapshot stack
+const historyStack = ref<string[]>([])
+const historyIndex = ref(-1)
+let historyTimer: ReturnType<typeof setTimeout> | null = null
+
+const canUndo = computed(() => historyIndex.value > 0)
+const canRedo = computed(
+  () => historyIndex.value >= 0 && historyIndex.value < historyStack.value.length - 1
+)
+
+const pushHistorySnapshot = () => {
+  const serialized = JSON.stringify({ nodes: dsl.nodes, edges: dsl.edges })
+  if (historyStack.value[historyIndex.value] === serialized) return
+  if (historyIndex.value < historyStack.value.length - 1) {
+    historyStack.value = historyStack.value.slice(0, historyIndex.value + 1)
+  }
+  historyStack.value.push(serialized)
+  if (historyStack.value.length > MAX_HISTORY) {
+    historyStack.value.shift()
+  }
+  historyIndex.value = historyStack.value.length - 1
+}
+
+const recordHistoryDebounced = () => {
+  if (historyTimer) clearTimeout(historyTimer)
+  historyTimer = setTimeout(() => {
+    pushHistorySnapshot()
+  }, 320)
+}
+
+const restoreSnapshot = (idx: number) => {
+  const raw = historyStack.value[idx]
+  if (!raw) return
+  const parsed = JSON.parse(raw) as { nodes: WorkflowNode[]; edges: WorkflowDsl['edges'] }
+  dsl.nodes = parsed.nodes
+  dsl.edges = parsed.edges
+  historyIndex.value = idx
+  if (selectedNodeId.value && !dsl.nodes.some((n) => n.id === selectedNodeId.value)) {
+    selectedNodeId.value = null
+  }
+  if (selectedEdgeId.value && !dsl.edges.some((e) => e.id === selectedEdgeId.value)) {
+    selectedEdgeId.value = null
+  }
+}
+
+const undo = () => {
+  if (!canUndo.value) return
+  restoreSnapshot(historyIndex.value - 1)
+}
+
+const redo = () => {
+  if (!canRedo.value) return
+  restoreSnapshot(historyIndex.value + 1)
+}
 
 const selectedNode = computed(() => dsl.nodes.find((n) => n.id === selectedNodeId.value) ?? null)
 const selectedEdge = computed(() => dsl.edges.find((e) => e.id === selectedEdgeId.value) ?? null)
@@ -1082,186 +604,141 @@ const effectiveMode = computed(() => {
 const traceByNodeId = computed<Record<string, WorkflowDryRunNodeTrace>>(() => {
   const map: Record<string, WorkflowDryRunNodeTrace> = {}
   const active =
-    replayedTraces.value.length > 0 ? replayedTraces.value : (dryRunResult.value?.nodeTraces ?? [])
+    replayedTraces.value.length > 0 ? replayedTraces.value : (liveDryRunResult.value?.nodeTraces ?? [])
   for (const tr of active) {
     map[tr.nodeId] = tr
   }
   return map
 })
 
-const stageSize = computed(() => {
-  let maxX = 1200
-  let maxY = 680
-  for (const n of dsl.nodes) {
-    maxX = Math.max(maxX, (n.position?.x ?? 0) + NODE_WIDTH + 220)
-    maxY = Math.max(maxY, (n.position?.y ?? 0) + NODE_HEIGHT + 220)
-  }
-  return { width: maxX, height: maxY }
+const interruptedNodeId = computed<string | null>(() => {
+  if (replayedTraces.value.length > 0) return null
+  if (!liveDryRunResult.value?.interrupted) return null
+  const nid = liveDryRunResult.value.interruptPayload?.nodeId
+  return typeof nid === 'string' && nid ? nid : null
 })
 
-const edgeGeometries = computed(() => {
-  const nodeMap = new Map(dsl.nodes.map((n) => [n.id, n]))
-  return dsl.edges
-    .map((e) => {
-      const src = nodeMap.get(e.source)
-      const tgt = nodeMap.get(e.target)
-      if (!src || !tgt) return null
-      const x1 = (src.position?.x ?? 80) + NODE_WIDTH
-      const y1 = (src.position?.y ?? 120) + NODE_HEIGHT / 2
-      const x2 = tgt.position?.x ?? 80
-      const y2 = (tgt.position?.y ?? 120) + NODE_HEIGHT / 2
-      const dx = Math.max(60, Math.abs(x2 - x1) * 0.45)
-      const path = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`
-      const badgeRaw = e.label?.trim() || e.condition?.trim() || ''
-      const badgeText = badgeRaw.length > 22 ? `${badgeRaw.slice(0, 20)}…` : badgeRaw
-      return {
-        id: e.id,
-        path,
-        midX: (x1 + x2) / 2,
-        midY: (y1 + y2) / 2,
-        badgeText,
-        badgeWidth: Math.max(56, badgeText.length * 8 + 18)
-      }
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null)
-})
-
-const upstreamVariableChips = computed(() => {
-  if (!selectedNode.value) return []
-  const chips: string[] = []
-  for (const n of dsl.nodes) {
-    if (n.id === selectedNode.value.id) continue
-    if (n.type === 'start') {
-      chips.push(`{{${n.id}.userQuery}}`)
-    } else if (n.type === 'llm') {
-      chips.push(`{{${n.id}.text}}`)
-    } else if (n.type === 'knowledge_retrieval') {
-      chips.push(`{{${n.id}.context}}`)
-    } else if (n.type === 'human_input') {
-      const wt = String(n.config?.widgetType || 'TEXT')
-      if (wt === 'PASSWORD') chips.push(`{{${n.id}.ticket}}`)
-      else if (wt === 'CONFIRM_CARD') chips.push(`{{${n.id}.confirmed}}`)
-      else chips.push(`{{${n.id}.value}}`)
-    } else if (n.type === 'http_api') {
-      chips.push(`{{${n.id}.data}}`, `{{${n.id}.success}}`)
-    } else if (n.type === 'sub_workflow') {
-      chips.push(`{{${n.id}.replyText}}`)
+const flowNodes = computed<Node[]>(() =>
+  dsl.nodes.map((n) => ({
+    id: n.id,
+    type: 'workflowNode',
+    position: {
+      x: n.position?.x ?? 80,
+      y: n.position?.y ?? 160
+    },
+    selected: selectedNodeId.value === n.id,
+    data: {
+      node: n,
+      trace: traceByNodeId.value[n.id] ?? null,
+      interruptedNodeId: interruptedNodeId.value,
+      kbNameById: kbNameById.value
     }
-  }
-  return chips
-})
+  }))
+)
 
-watch(selectedNode, (node) => {
-  if (node && node.type === 'http_api') {
-    const body = node.config?.bodyTemplate
-    httpBodyJsonText.value = body ? JSON.stringify(body, null, 2) : '{}'
-  }
-})
+const flowEdges = computed<Edge[]>(() =>
+  dsl.edges.map((e) => {
+    const isSelected = selectedEdgeId.value === e.id
+    const isTraversed = Boolean(traceByNodeId.value[e.source] && traceByNodeId.value[e.target])
+    const labelText =
+      e.label?.trim() || (e.isDefault ? 'ELSE (默认)' : e.condition?.trim() || '')
+    const displayLabel = labelText.length > 26 ? `${labelText.slice(0, 24)}…` : labelText
+    const strokeColor = isSelected ? '#165dff' : isTraversed ? '#00b42a' : '#86909c'
 
-const nodeColor = (type: WorkflowNodeType) =>
-  NODE_PALETTE.find((p) => p.type === type)?.color ?? '#165dff'
+    return {
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      type: 'smoothstep',
+      selected: isSelected,
+      animated: isTraversed,
+      label: displayLabel || undefined,
+      labelStyle: {
+        fontSize: '11px',
+        fontWeight: isSelected ? 600 : 500,
+        fill: isSelected ? '#165dff' : '#1d2129'
+      },
+      labelBgStyle: {
+        fill: isSelected ? '#e8f3ff' : '#ffffff',
+        stroke: isSelected ? '#165dff' : '#c9cdd4',
+        strokeWidth: 1
+      },
+      labelBgPadding: [6, 4],
+      labelBgBorderRadius: 10,
+      style: {
+        stroke: strokeColor,
+        strokeWidth: isSelected ? 3 : isTraversed ? 2.5 : 2
+      },
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: strokeColor,
+        width: 18,
+        height: 18
+      }
+    }
+  })
+)
+
+const minimapNodeColor = (n: GraphNode): string => {
+  const wfNode = (n.data as { node?: WorkflowNode } | undefined)?.node
+  return wfNode ? getNodeColor(wfNode.type) : '#165dff'
+}
 
 const traceColor = (state: string) => {
   const upper = (state || '').toUpperCase()
   if (upper === 'DONE' || upper === 'COMPLETED') return 'green'
-  if (upper === 'INTERRUPTED') return 'orange'
-  if (upper === 'ERROR' || upper === 'FAILED') return 'red'
+  if (upper === 'INTERRUPTED' || upper === 'DRY_RUN_PREVIEW') return 'orange'
+  if (upper === 'ERROR' || upper === 'FAILED' || upper === 'CANCELLED') return 'red'
   return 'arcoblue'
 }
 
-const findNodeLabel = (id: string) => dsl.nodes.find((n) => n.id === id)?.label ?? id
-
-const summarizeNode = (node: WorkflowNode): string => {
-  const cfg = node.config || {}
-  if (node.type === 'llm')
-    return `${cfg.modelRole || 'DEFAULT'} · ${cfg.jsonMode ? 'JSON' : 'Text'}`
-  if (node.type === 'knowledge_retrieval')
-    return `Top-${cfg.topK ?? 4} · ${cfg.useRerank ? 'Rerank' : 'Hybrid'}`
-  if (node.type === 'human_input') return String(cfg.widgetType || 'TEXT')
-  if (node.type === 'http_api') return `${cfg.method || 'GET'} ${cfg.targetServiceCode || ''}`
-  if (node.type === 'sub_workflow') return String(cfg.subWorkflowCode || '未指定子流程')
-  if (node.type === 'condition') return '条件分支路由'
-  if (node.type === 'start') return '接收对话输入'
-  return '汇总最终回复'
-}
-
-const strCfg = (node: WorkflowNode, key: string, fallback = ''): string => {
-  const val = node.config?.[key]
-  return typeof val === 'string' ? val : fallback
-}
-
-const boolCfg = (node: WorkflowNode, key: string, fallback = false): boolean => {
-  const val = node.config?.[key]
-  return typeof val === 'boolean' ? val : fallback
-}
-
-const numCfg = (node: WorkflowNode, key: string, fallback = 4): number => {
-  const val = node.config?.[key]
-  return typeof val === 'number' ? val : fallback
-}
-
-const numListCfg = (node: WorkflowNode, key: string): string => {
-  const val = node.config?.[key]
-  return Array.isArray(val) ? val.join(',') : ''
-}
-
-const strListCfg = (node: WorkflowNode, key: string): string => {
-  const val = node.config?.[key]
-  return Array.isArray(val) ? val.join(',') : ''
-}
-
-const setCfg = (node: WorkflowNode, key: string, value: unknown) => {
-  if (!node.config) node.config = {}
-  node.config[key] = value
-}
-
-const setNumListCfg = (node: WorkflowNode, key: string, raw: string) => {
-  const nums = raw
-    .split(',')
-    .map((s) => Number(s.trim()))
-    .filter((n) => Number.isFinite(n) && n > 0)
-  setCfg(node, key, nums)
-}
-
-const setStrListCfg = (node: WorkflowNode, key: string, raw: string) => {
-  const items = raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-  setCfg(node, key, items)
-}
-
-const onWidgetTypeChange = (node: WorkflowNode, widgetType: string) => {
-  setCfg(node, 'widgetType', widgetType)
-  if (widgetType === 'PASSWORD') {
-    setCfg(node, 'sensitive', true)
-  } else {
-    setCfg(node, 'sensitive', false)
+const loadMetadataCatalogs = async () => {
+  const tasks: Array<Promise<void>> = []
+  if (hasPerm('AI:kb:list')) {
+    tasks.push(
+      listKnowledgeBases()
+        .then((res) => {
+          knowledgeBases.value = res
+        })
+        .catch(() => {
+          knowledgeBases.value = []
+        })
+    )
   }
-}
-
-const syncHttpBodyJson = () => {
-  if (!selectedNode.value || selectedNode.value.type !== 'http_api') return
-  const raw = httpBodyJsonText.value.trim()
-  if (!raw) {
-    setCfg(selectedNode.value, 'bodyTemplate', {})
-    return
+  if (hasPerm('AI:service:list')) {
+    tasks.push(
+      listTargetServices({ enabled: true, page: 0, size: 100 })
+        .then((res) => {
+          targetServices.value = res.items ?? []
+        })
+        .catch(() => {
+          targetServices.value = []
+        })
+    )
   }
-  try {
-    const parsed = JSON.parse(raw)
-    setCfg(selectedNode.value, 'bodyTemplate', parsed)
-  } catch {
-    Message.warning('Body 模板不是合法的 JSON 格式')
+  if (hasPerm('AI:template:list')) {
+    tasks.push(
+      listTemplates({ enabled: true, page: 0, size: 100 })
+        .then((res) => {
+          apiTemplates.value = res.items ?? []
+        })
+        .catch(() => {
+          apiTemplates.value = []
+        })
+    )
   }
-}
-
-const copyOrInsertVariable = async (chip: string) => {
-  try {
-    await navigator.clipboard.writeText(chip)
-    Message.success(`已复制变量引用 ${chip}`)
-  } catch {
-    Message.info(chip)
+  if (hasPerm('AI:workflow:list')) {
+    tasks.push(
+      listWorkflows()
+        .then((res) => {
+          allWorkflows.value = res
+        })
+        .catch(() => {
+          allWorkflows.value = []
+        })
+    )
   }
+  await Promise.all(tasks)
 }
 
 const loadDetail = async () => {
@@ -1286,191 +763,200 @@ const loadDetail = async () => {
     }
     dsl.nodes = (incoming.nodes || []).map((n, idx) => ({
       ...n,
-      position: n.position ?? { x: 80 + idx * 250, y: 180 },
+      position: n.position ?? { x: 80 + idx * 280, y: 180 },
       config: { ...(n.config || {}) }
     }))
     dsl.edges = (incoming.edges || []).map((e) => ({ ...e }))
 
+    historyStack.value = []
+    historyIndex.value = -1
+    pushHistorySnapshot()
+
     if (dsl.nodes.length > 0 && !selectedNodeId.value) {
       selectedNodeId.value = dsl.nodes[0].id
     }
+    await nextTick()
+    void fitView({ padding: 0.22, duration: 200 })
   } finally {
     loading.value = false
   }
 }
 
-const addNode = (type: WorkflowNodeType) => {
+const generateNodeId = (type: WorkflowNodeType): string => {
+  const prefix = `n_${type.split('_')[0]}`
+  let seq = dsl.nodes.length + 1
+  while (dsl.nodes.some((n) => n.id === `${prefix}_${seq}`)) {
+    seq += 1
+  }
+  return `${prefix}_${seq}`
+}
+
+const addNode = (type: WorkflowNodeType, explicitPos?: { x: number; y: number }) => {
   if (type === 'start' && dsl.nodes.some((n) => n.type === 'start')) {
     Message.warning('工作流只能包含一个开始节点')
     return
   }
-  const seq = dsl.nodes.length + 1
-  const id = `n_${type.split('_')[0]}_${seq}`
+  const id = generateNodeId(type)
   const last = dsl.nodes[dsl.nodes.length - 1]
-  const pos = last?.position ? { x: last.position.x + 250, y: last.position.y } : { x: 80, y: 180 }
-
-  const defaultConfigs: Record<WorkflowNodeType, Record<string, unknown>> = {
-    start: {},
-    llm: { modelRole: 'DEFAULT', jsonMode: false, prompt: '{{n_start.userQuery}}' },
-    knowledge_retrieval: {
-      knowledgeBaseIds: [],
-      queryTemplate: '{{n_start.userQuery}}',
-      topK: 4,
-      useRerank: true
-    },
-    condition: {},
-    human_input: {
-      widgetType: 'CONFIRM_CARD',
-      riskLevel: 'WRITE',
-      promptTemplate: '请确认是否继续执行当前操作？'
-    },
-    http_api: {
-      targetServiceCode: 'MGR',
-      method: 'GET',
-      path: '/api/baosys-manager/v1/users',
-      sensitiveKeys: [],
-      bodyTemplate: {}
-    },
-    sub_workflow: { subWorkflowCode: '', queryTemplate: '{{n_start.userQuery}}' },
-    end: { replyTemplate: '' }
-  }
+  const pos = explicitPos ?? (last?.position ? { x: last.position.x + 280, y: last.position.y } : { x: 80, y: 180 })
 
   dsl.nodes.push({
     id,
     type,
     label: t(`workflow.nodeTypes.${type}`),
-    position: pos,
-    config: defaultConfigs[type]
+    position: { x: Math.round(pos.x), y: Math.round(pos.y) },
+    config: createDefaultNodeConfig(type)
   })
   selectedNodeId.value = id
   selectedEdgeId.value = null
   inspectorTab.value = 'props'
+  pushHistorySnapshot()
 }
 
-const removeNode = (id: string) => {
-  dsl.nodes = dsl.nodes.filter((n) => n.id !== id)
-  dsl.edges = dsl.edges.filter((e) => e.source !== id && e.target !== id)
-  if (selectedNodeId.value === id) selectedNodeId.value = null
-  if (connectingFromId.value === id) connectingFromId.value = null
+const onPaletteDragStart = (event: DragEvent, type: WorkflowNodeType) => {
+  if (!event.dataTransfer) return
+  event.dataTransfer.setData('application/baosys-node-type', type)
+  event.dataTransfer.effectAllowed = 'move'
 }
 
-const removeEdge = (id: string) => {
-  dsl.edges = dsl.edges.filter((e) => e.id !== id)
-  if (selectedEdgeId.value === id) selectedEdgeId.value = null
+const onCanvasDragOver = (event: DragEvent) => {
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = 'move'
+  }
 }
 
-const startConnect = (sourceId: string) => {
-  connectingFromId.value = connectingFromId.value === sourceId ? null : sourceId
+const onCanvasDrop = (event: DragEvent) => {
+  const rawType = event.dataTransfer?.getData('application/baosys-node-type') as
+    | WorkflowNodeType
+    | ''
+  if (!rawType) return
+  const pos = screenToFlowCoordinate({ x: event.clientX, y: event.clientY })
+  addNode(rawType, { x: pos.x - 118, y: pos.y - 46 })
 }
 
-const onNodeClick = (node: WorkflowNode) => {
-  if (connectingFromId.value && connectingFromId.value !== node.id) {
-    if (node.type === 'start') {
-      Message.warning('开始节点不能作为连线目标')
-      connectingFromId.value = null
-      return
-    }
-    const exists = dsl.edges.some(
-      (e) => e.source === connectingFromId.value && e.target === node.id
-    )
-    if (!exists) {
-      const edgeId = `e_${Date.now().toString(36)}`
-      dsl.edges.push({
-        id: edgeId,
-        source: connectingFromId.value,
-        target: node.id
-      })
-      selectedEdgeId.value = edgeId
-      selectedNodeId.value = null
-    }
-    connectingFromId.value = null
-    inspectorTab.value = 'props'
+const onConnect = (conn: Connection) => {
+  if (!conn.source || !conn.target) return
+  if (conn.source === conn.target) {
+    Message.warning('禁止节点自环连线')
     return
   }
-  selectedNodeId.value = node.id
+  const targetNode = dsl.nodes.find((n) => n.id === conn.target)
+  if (targetNode?.type === 'start') {
+    Message.warning('开始节点不能作为连线目标')
+    return
+  }
+  const exists = dsl.edges.some((e) => e.source === conn.source && e.target === conn.target)
+  if (exists) {
+    Message.info('这两个节点之间已存在连线')
+    return
+  }
+  const edgeId = `e_${Date.now().toString(36)}`
+  dsl.edges.push({
+    id: edgeId,
+    source: conn.source,
+    target: conn.target
+  })
+  selectedEdgeId.value = edgeId
+  selectedNodeId.value = null
+  inspectorTab.value = 'props'
+  pushHistorySnapshot()
+}
+
+const onNodeDragStop = (event: NodeDragEvent) => {
+  const dragged = dsl.nodes.find((n) => n.id === event.node.id)
+  if (!dragged) return
+  dragged.position = {
+    x: Math.round(event.node.position.x),
+    y: Math.round(event.node.position.y)
+  }
+  pushHistorySnapshot()
+}
+
+const onNodeClick = (event: NodeMouseEvent) => {
+  selectedNodeId.value = event.node.id
   selectedEdgeId.value = null
   inspectorTab.value = 'props'
 }
 
-const selectEdge = (edgeId: string) => {
-  connectingFromId.value = null
-  selectedEdgeId.value = edgeId
+const onEdgeClick = (event: EdgeMouseEvent) => {
+  selectedEdgeId.value = event.edge.id
   selectedNodeId.value = null
   inspectorTab.value = 'props'
 }
 
 const clearSelection = () => {
-  connectingFromId.value = null
   selectedNodeId.value = null
   selectedEdgeId.value = null
 }
 
-const onNodeMouseDown = (event: MouseEvent, node: WorkflowNode) => {
-  if (event.button !== 0 || connectingFromId.value) return
-  const viewport = canvasViewportRef.value
-  if (!viewport) return
-  const rect = viewport.getBoundingClientRect()
-  const pointerX = (event.clientX - rect.left + viewport.scrollLeft) / zoom.value
-  const pointerY = (event.clientY - rect.top + viewport.scrollTop) / zoom.value
-  draggingNodeId.value = node.id
-  dragOffset.x = pointerX - (node.position?.x ?? 80)
-  dragOffset.y = pointerY - (node.position?.y ?? 120)
-}
-
-const onCanvasMouseMove = (event: MouseEvent) => {
-  if (!draggingNodeId.value) return
-  const viewport = canvasViewportRef.value
-  if (!viewport) return
-  const node = dsl.nodes.find((n) => n.id === draggingNodeId.value)
-  if (!node) return
-  const rect = viewport.getBoundingClientRect()
-  const pointerX = (event.clientX - rect.left + viewport.scrollLeft) / zoom.value
-  const pointerY = (event.clientY - rect.top + viewport.scrollTop) / zoom.value
-  node.position = {
-    x: Math.max(24, Math.round(pointerX - dragOffset.x)),
-    y: Math.max(24, Math.round(pointerY - dragOffset.y))
+const removeNode = (id: string) => {
+  const target = dsl.nodes.find((n) => n.id === id)
+  if (target?.type === 'start') {
+    Message.warning('开始节点不可删除')
+    return
   }
+  dsl.nodes = dsl.nodes.filter((n) => n.id !== id)
+  dsl.edges = dsl.edges.filter((e) => e.source !== id && e.target !== id)
+  if (selectedNodeId.value === id) selectedNodeId.value = null
+  pushHistorySnapshot()
 }
 
-const onCanvasMouseUp = () => {
-  draggingNodeId.value = null
+const removeEdge = (id: string) => {
+  dsl.edges = dsl.edges.filter((e) => e.id !== id)
+  if (selectedEdgeId.value === id) selectedEdgeId.value = null
+  pushHistorySnapshot()
 }
 
-const adjustZoom = (delta: number) => {
-  zoom.value = Math.min(1.5, Math.max(0.6, Number((zoom.value + delta).toFixed(2))))
+const patchNodeLabel = (id: string, label: string) => {
+  const node = dsl.nodes.find((n) => n.id === id)
+  if (!node) return
+  node.label = label
+  recordHistoryDebounced()
 }
 
-const autoLayout = () => {
-  const startNode = dsl.nodes.find((n) => n.type === 'start') ?? dsl.nodes[0]
-  if (!startNode) return
-  const depth = new Map<string, number>()
-  const queue: string[] = [startNode.id]
-  depth.set(startNode.id, 0)
-  while (queue.length > 0) {
-    const curr = queue.shift()!
-    const d = depth.get(curr) ?? 0
-    for (const e of dsl.edges) {
-      if (e.source === curr && !depth.has(e.target)) {
-        depth.set(e.target, d + 1)
-        queue.push(e.target)
-      }
+const patchNodeConfig = (id: string, key: string, value: unknown) => {
+  const node = dsl.nodes.find((n) => n.id === id)
+  if (!node) return
+  if (!node.config) node.config = {}
+  node.config[key] = value
+  recordHistoryDebounced()
+}
+
+const patchEdge = (id: string, patch: Partial<WorkflowDsl['edges'][number]>) => {
+  const edge = dsl.edges.find((e) => e.id === id)
+  if (!edge) return
+  Object.assign(edge, patch)
+  recordHistoryDebounced()
+}
+
+const patchMeta = (
+  patch: Partial<{
+    name: string
+    description: string
+    targetSystemCode: string
+    exposureMode: WorkflowExposureMode
+    requiredPermission: string
+    enabled: boolean
+  }>
+) => {
+  Object.assign(metaForm, patch)
+}
+
+const handleAutoLayout = async () => {
+  if (dsl.nodes.length === 0) return
+  const positions = computeDagreLayout(dsl.nodes, dsl.edges)
+  for (const n of dsl.nodes) {
+    if (positions[n.id]) {
+      n.position = positions[n.id]
     }
   }
-  const columns = new Map<number, WorkflowNode[]>()
-  for (const n of dsl.nodes) {
-    const col = depth.get(n.id) ?? 0
-    const list = columns.get(col) ?? []
-    list.push(n)
-    columns.set(col, list)
-  }
-  for (const [col, list] of columns.entries()) {
-    list.forEach((node, idx) => {
-      node.position = {
-        x: 60 + col * 260,
-        y: 100 + idx * 140
-      }
-    })
-  }
+  pushHistorySnapshot()
+  await nextTick()
+  void fitView({ padding: 0.22, duration: 240 })
+}
+
+const handleFitView = () => {
+  void fitView({ padding: 0.22, duration: 240 })
 }
 
 const buildCurrentDslPayload = (): WorkflowDsl => ({
@@ -1491,7 +977,8 @@ const buildCurrentDslPayload = (): WorkflowDsl => ({
     source: e.source,
     target: e.target,
     ...(e.condition?.trim() ? { condition: e.condition.trim() } : {}),
-    ...(e.label?.trim() ? { label: e.label.trim() } : {})
+    ...(e.label?.trim() ? { label: e.label.trim() } : {}),
+    ...(e.isDefault ? { isDefault: true } : {})
   }))
 })
 
@@ -1571,40 +1058,10 @@ const handlePublish = async () => {
   }
 }
 
-const openDryRun = () => {
-  if (!dryRunQuery.value) {
-    dryRunQuery.value = detail.value?.sampleUtterances?.[0] || ''
-  }
-  dryRunVisible.value = true
-}
-
-const handleDryRun = async () => {
-  if (!dryRunQuery.value.trim()) {
-    Message.warning(t('kb.requiredFieldsHint'))
-    return
-  }
-  let parsedInputs: Record<string, unknown> = {}
-  if (dryRunInputsText.value.trim()) {
-    try {
-      parsedInputs = JSON.parse(dryRunInputsText.value.trim())
-    } catch {
-      Message.warning('初始输入 JSON 格式不正确')
-      return
-    }
-  }
-  dryRunning.value = true
-  try {
-    replayedRunId.value = null
-    replayedTraces.value = []
-    dryRunResult.value = await dryRunWorkflow(workflowId.value, {
-      userQuery: dryRunQuery.value.trim(),
-      inputs: parsedInputs,
-      draftDslOverride: buildCurrentDslPayload(),
-      executeHttp: dryRunExecuteHttp.value
-    })
-  } finally {
-    dryRunning.value = false
-  }
+const onDryRunResultChange = (res: WorkflowDryRunResult | null) => {
+  replayedRunId.value = null
+  replayedTraces.value = []
+  liveDryRunResult.value = res
 }
 
 const openRunsDrawer = async () => {
@@ -1627,6 +1084,7 @@ const inspectRun = async (runId: number) => {
 }
 
 const replayRunOnCanvas = (run: WorkflowRunDetailItem) => {
+  liveDryRunResult.value = null
   replayedRunId.value = run.id
   replayedTraces.value = run.nodeRuns.map((nr) => ({
     nodeId: nr.nodeId,
@@ -1641,9 +1099,51 @@ const replayRunOnCanvas = (run: WorkflowRunDetailItem) => {
   Message.success(t('workflow.runsReplayingHint', { id: run.id }))
 }
 
-const clearReplay = () => {
+const clearOverlayTraces = () => {
   replayedRunId.value = null
   replayedTraces.value = []
+  liveDryRunResult.value = null
+}
+
+const onGlobalKeyDown = (event: KeyboardEvent) => {
+  const target = event.target as HTMLElement | null
+  const isEditingInput =
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    Boolean(target?.isContentEditable)
+
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    if (canUpdate.value && !saving.value) {
+      void handleSave()
+    }
+    return
+  }
+
+  if (isEditingInput) return
+
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    event.preventDefault()
+    if (event.shiftKey) redo()
+    else undo()
+    return
+  }
+
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+    event.preventDefault()
+    redo()
+    return
+  }
+
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    if (selectedEdgeId.value) {
+      event.preventDefault()
+      removeEdge(selectedEdgeId.value)
+    } else if (selectedNodeId.value) {
+      event.preventDefault()
+      removeNode(selectedNodeId.value)
+    }
+  }
 }
 
 const goBack = () => {
@@ -1651,7 +1151,13 @@ const goBack = () => {
 }
 
 onMounted(() => {
-  loadDetail()
+  window.addEventListener('keydown', onGlobalKeyDown)
+  void Promise.all([loadDetail(), loadMetadataCatalogs()])
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onGlobalKeyDown)
+  if (historyTimer) clearTimeout(historyTimer)
 })
 </script>
 
@@ -1671,6 +1177,8 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--color-border-2);
   background: var(--color-bg-2);
@@ -1719,7 +1227,7 @@ onMounted(() => {
 }
 
 .node-palette {
-  width: 210px;
+  width: 214px;
   flex-shrink: 0;
   border-right: 1px solid var(--color-border-2);
   padding: 12px;
@@ -1744,17 +1252,21 @@ onMounted(() => {
 
 .palette-item {
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: 7px;
   border: 1px solid var(--color-border-2);
   border-left: 4px solid #165dff;
   background: var(--color-bg-1);
-  cursor: pointer;
+  cursor: grab;
   transition: all 0.15s ease;
 }
 
 .palette-item:hover {
   border-color: #165dff;
   transform: translateX(2px);
+}
+
+.palette-item:active {
+  cursor: grabbing;
 }
 
 .palette-item-title {
@@ -1765,10 +1277,12 @@ onMounted(() => {
   font-weight: 500;
 }
 
-.type-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.type-pill {
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 
 .palette-item-sub {
@@ -1786,245 +1300,28 @@ onMounted(() => {
   color: var(--color-text-3);
 }
 
-.dag-canvas-viewport {
+.vf-canvas-viewport {
   flex: 1;
-  position: relative;
-  overflow: auto;
+  min-width: 0;
+  height: 100%;
   background-color: var(--color-fill-1);
-  background-image: radial-gradient(var(--color-border-3) 1px, transparent 1px);
-  background-size: 20px 20px;
 }
 
-.canvas-controls {
-  position: sticky;
-  top: 10px;
-  left: 12px;
-  z-index: 20;
-  display: inline-block;
+.baosys-vue-flow {
+  width: 100%;
+  height: 100%;
 }
 
-.connecting-banner {
-  position: sticky;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 25;
-  display: inline-block;
-  background: #165dff;
-  color: #ffffff;
-  padding: 6px 14px;
-  border-radius: 16px;
-  font-size: 12px;
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(22, 93, 255, 0.3);
-}
-
-.dag-stage {
-  position: relative;
-}
-
-.dag-svg {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-}
-
-.svg-edge-group {
-  pointer-events: auto;
-  cursor: pointer;
-}
-
-.edge-hit-area {
-  fill: none;
-  stroke: transparent;
-  stroke-width: 14;
-}
-
-.edge-line {
-  fill: none;
-  stroke: #86909c;
-  stroke-width: 2;
-  transition: stroke 0.15s ease;
-}
-
-.edge-line.selected {
-  stroke: #165dff;
-  stroke-width: 3;
-}
-
-.edge-label-text {
-  font-size: 11px;
-  fill: #1d2129;
-}
-
-.dag-node {
-  position: absolute;
-  width: 210px;
-  min-height: 86px;
-  padding: 8px 10px;
-  border-radius: 8px;
+.baosys-vue-flow :deep(.vue-flow__minimap) {
   background: var(--color-bg-2);
   border: 1px solid var(--color-border-2);
-  border-top: 4px solid #165dff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  cursor: grab;
-  user-select: none;
-  transition:
-    box-shadow 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.dag-node:active {
-  cursor: grabbing;
-}
-
-.dag-node.selected {
-  border-color: #165dff;
-  box-shadow: 0 0 0 2px rgba(22, 93, 255, 0.25);
-}
-
-.dag-node.connect-source {
-  box-shadow: 0 0 0 3px rgba(22, 93, 255, 0.4);
-}
-
-.dag-node.connect-target:hover {
-  border-color: #00b42a;
-  box-shadow: 0 0 0 3px rgba(0, 180, 42, 0.3);
-}
-
-.node-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.node-type-badge {
-  color: #ffffff;
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 4px;
-}
-
-.node-id {
-  font-size: 11px;
-  color: var(--color-text-3);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.node-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.node-summary {
-  margin-top: 3px;
-  font-size: 11px;
-  color: var(--color-text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.node-trace-badge {
-  margin-top: 6px;
-}
-
-.handle {
-  position: absolute;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  transform: translateY(-50%);
-  border: 2px solid #ffffff;
-}
-
-.handle-in {
-  left: -7px;
-  background: #86909c;
-}
-
-.handle-out {
-  right: -7px;
-  background: #165dff;
-  cursor: crosshair;
-}
-
-.handle-out:hover {
-  transform: translateY(-50%) scale(1.25);
-}
-
-.inspector-panel {
-  width: 340px;
-  flex-shrink: 0;
-  border-left: 1px solid var(--color-border-2);
-  background: var(--color-bg-2);
-  overflow-y: auto;
-  padding: 6px 12px 16px;
-}
-
-.inspector-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.inspector-head-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.var-chips-box {
-  margin-bottom: 10px;
-  padding: 8px;
   border-radius: 6px;
-  background: var(--color-fill-1);
 }
 
-.var-chips-title {
-  font-size: 11px;
-  color: var(--color-text-3);
-  margin-bottom: 6px;
-}
-
-.var-chips-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.var-chip {
-  cursor: pointer;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.dryrun-result {
-  margin-top: 8px;
-}
-
-.dryrun-reply {
-  white-space: pre-wrap;
-  margin-top: 4px;
-}
-
-.dryrun-engine {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--color-text-3);
-}
-
-.traces-heading {
-  margin: 14px 0 10px;
-  font-weight: 600;
-  font-size: 13px;
+.baosys-vue-flow :deep(.vue-flow__controls) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  border-radius: 6px;
+  overflow: hidden;
 }
 
 .trace-item {

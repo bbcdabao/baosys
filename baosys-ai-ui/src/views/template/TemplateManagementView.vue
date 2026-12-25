@@ -180,11 +180,20 @@
 
           <a-table-column
             :title="t('common.actions')"
-            :width="240"
+            :width="310"
             fixed="right"
           >
             <template #cell="{ record }">
               <a-space size="mini">
+                <a-button
+                  v-if="canCreateWorkflow"
+                  size="small"
+                  type="text"
+                  :loading="generatingWfId === record.id"
+                  @click="handleGenerateWorkflow(record)"
+                >
+                  生成工作流
+                </a-button>
                 <a-button
                   v-if="canTest"
                   size="small"
@@ -243,6 +252,7 @@
 import { Message, Modal } from '@arco-design/web-vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
 import {
   FilterToolbar,
   PageCard,
@@ -260,6 +270,7 @@ import {
   listTemplates,
   setTemplateEnabled
 } from '@/api/template'
+import { createWorkflowFromTemplate } from '@/api/workflow'
 import { useLatestRequest } from '@/composables/useLatestRequest'
 import { MANAGER_TEMPLATE_PRESETS } from '@/constants/managerTemplatePresets'
 import { useAuthStore } from '@/store/auth'
@@ -275,6 +286,7 @@ import TemplateDryRunDrawer from './TemplateDryRunDrawer.vue'
 import TemplateEditorDrawer from './TemplateEditorDrawer.vue'
 
 const { t } = useI18n()
+const router = useRouter()
 const auth = useAuthStore()
 const latest = useLatestRequest()
 
@@ -283,6 +295,9 @@ const canCreate = computed(() => hasPerm('AI:template:create'))
 const canUpdate = computed(() => hasPerm('AI:template:update'))
 const canDelete = computed(() => hasPerm('AI:template:delete'))
 const canTest = computed(() => hasPerm('AI:template:test'))
+const canCreateWorkflow = computed(() => hasPerm('AI:workflow:create'))
+
+const generatingWfId = ref<number | null>(null)
 
 const filterModel = reactive({
   targetSystemCode: '',
@@ -426,6 +441,20 @@ const handleClone = async (record: ApiTemplateSummary): Promise<void> => {
     void loadList()
   } catch (error) {
     if (latest.isAlive()) Message.error(formatActionError(error))
+  }
+}
+
+const handleGenerateWorkflow = async (record: ApiTemplateSummary): Promise<void> => {
+  generatingWfId.value = record.id
+  try {
+    const wf = await createWorkflowFromTemplate(record.id, false)
+    if (!latest.isAlive()) return
+    Message.success(`已就绪工作流「${wf.name}」，正在打开可视化编排器`)
+    void router.push({ name: 'workflow-editor', params: { id: wf.id } })
+  } catch (error) {
+    if (latest.isAlive()) Message.error(formatActionError(error))
+  } finally {
+    if (latest.isAlive()) generatingWfId.value = null
   }
 }
 

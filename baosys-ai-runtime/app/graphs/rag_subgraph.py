@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -11,12 +12,35 @@ from app.core.llm import ModelBuilder, build_chat_model
 from app.rag.store import RagService
 from app.schemas.chat import RuntimeModelConfig
 
+_FOLLOWUP_HINT_RE = re.compile(
+    r"(它|这个|那个|这些|那些|刚才|前面|上面|上述|其|呢$|吗$|怎么申请|怎么办|多少钱|有效期|限制|规则)"
+)
+
+
+def _expand_followup_query(user_text: str, recent_history: list[tuple[str, str]]) -> str:
+    """Enrich short/anaphoric follow-up questions with the most recent user turn for higher recall."""
+    cleaned = (user_text or "").strip()
+    if not cleaned or not recent_history:
+        return cleaned
+    should_expand = len(cleaned) <= 22 or bool(_FOLLOWUP_HINT_RE.search(cleaned))
+    if not should_expand:
+        return cleaned
+
+    prev_user_turns = [text.strip() for role, text in recent_history if role == "USER" and text.strip()]
+    if not prev_user_turns:
+        return cleaned
+    anchor = prev_user_turns[-1][:120]
+    if anchor in cleaned:
+        return cleaned
+    return f"{anchor} {cleaned}"
+
 
 async def execute_rag_qa(
     *,
     user_text: str,
     matched_kb_ids: list[int],
     config: RunnableConfig,
+    recent_history: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Retrieve authorized knowledge snippets and generate a grounded streaming answer with citations."""
     cfg = dict(config.get("configurable") or {})
@@ -35,8 +59,11 @@ async def execute_rag_qa(
             "model_used": primary_model.model_name,
         }
 
+    history = list(recent_history or [])
+    retrieval_query = _expand_followup_query(user_text, history)
+
     search_result = await rag_service.search(
-        query=user_text,
+        query=retrieval_query,
         account_id=int(cfg["account_id"]),
         permissions=list(cfg.get("permissions") or []),
         knowledge_base_ids=matched_kb_ids,
@@ -71,11 +98,21 @@ async def execute_rag_qa(
     if voice_reply:
         system_prompt += "\n4. 当前为语音播报模式，请尽量组织为自然简洁的口语段落，避免冗长表格。"
 
+    history_block = ""
+    if history:
+        recent_lines = [
+            f"{'用户' if role == 'USER' else '助手'}：{text[:160]}"
+            for role, text in history[-4:]
+            if text.strip()
+        ]
+        if recent_lines:
+            history_block = "最近对话上下文：\n" + "\n".join(recent_lines) + "\n\n"
+
     model = builder(primary_model, timeout)
     ai_message = await model.ainvoke(
         [
             SystemMessage(content=system_prompt),
-            HumanMessage(content=f"参考资料：\n{context_text}\n\n用户问题：{user_text}"),
+            HumanMessage(content=f"{history_block}参考资料：\n{context_text}\n\n用户问题：{user_text}"),
         ],
         config=config,
     )

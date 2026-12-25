@@ -54,7 +54,7 @@ class SseMdcPropagationTest {
     void langGraphStreamPropagatesMdcTraceIdToVirtualThread() throws InterruptedException {
         AtomicReference<String> capturedTraceId = new AtomicReference<>();
         CountDownLatch latch = new CountDownLatch(1);
-        LangGraphChatGateway stubGateway = new LangGraphChatGateway(null, null, null, null, null, null) {
+        LangGraphChatGateway stubGateway = new LangGraphChatGateway(null, null, null, null, null) {
             @Override
             public void streamTurn(
                 long accountId,

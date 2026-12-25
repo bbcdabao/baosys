@@ -58,6 +58,12 @@ export const dryRunWorkflow = (
 export const importPresetWorkflows = (): Promise<WorkflowSummaryItem[]> =>
   post(`${AI_API_PREFIX}/workflows/presets/import`, {})
 
+export const createWorkflowFromTemplate = (
+  templateId: number,
+  autoPublish = false
+): Promise<WorkflowDetailItem> =>
+  post(`${AI_API_PREFIX}/workflows/from-template/${templateId}?autoPublish=${autoPublish}`, {})
+
 export const listWorkflowRuns = (params?: {
   workflowId?: number
   workflowCode?: string

@@ -102,8 +102,16 @@ def _eval_single_clause(clause: str, context: dict[str, Any]) -> bool:
         return True
     match = _COMPARISON_RE.match(cleaned)
     if not match:
-        val = _eval_operand(cleaned, context)
-        return _is_truthy(val)
+        exact = _EXACT_PLACEHOLDER_RE.match(cleaned)
+        if exact:
+            return _is_truthy(resolve_path(exact.group(1), context))
+        low = cleaned.lower()
+        if low == "true":
+            return True
+        if low == "false":
+            return False
+        # Reject arbitrary unparsed strings / invalid expressions rather than treating them truthy.
+        return False
 
     left_raw, op, right_raw = match.group(1), match.group(2).lower(), match.group(3)
     left = _eval_operand(left_raw, context)

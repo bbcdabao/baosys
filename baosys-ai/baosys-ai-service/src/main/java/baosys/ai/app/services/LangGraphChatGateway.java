@@ -25,8 +25,6 @@ import baosys.ai.infra.runtime.RuntimeKnowledgeBasePayload;
 import baosys.ai.infra.runtime.RuntimeModelPayload;
 import baosys.ai.infra.runtime.RuntimeResumePayload;
 import baosys.ai.infra.runtime.RuntimeStreamEvent;
-import baosys.ai.infra.runtime.RuntimeTemplateCatalogAssembler;
-import baosys.ai.infra.runtime.RuntimeTemplatePayload;
 import baosys.ai.infra.runtime.RuntimeTurnResult;
 import baosys.ai.infra.runtime.RuntimeVisualWorkflowPayload;
 import baosys.ai.infra.workflow.SensitiveSlotVault;
@@ -64,7 +62,6 @@ public class LangGraphChatGateway {
     private final AiRuntimeClient runtimeClient;
     private final ConversationRepository conversationRepository;
     private final ModelRoutingService modelRoutingService;
-    private final RuntimeTemplateCatalogAssembler templateCatalogAssembler;
     private final SensitiveSlotVault sensitiveVault;
     private final KnowledgeBaseRepository knowledgeBaseRepository;
     private final VisualWorkflowAppService visualWorkflowAppService;
@@ -78,7 +75,6 @@ public class LangGraphChatGateway {
         AiRuntimeClient runtimeClient,
         ConversationRepository conversationRepository,
         ModelRoutingService modelRoutingService,
-        RuntimeTemplateCatalogAssembler templateCatalogAssembler,
         SensitiveSlotVault sensitiveVault,
         ObjectMapper objectMapper
     ) {
@@ -86,7 +82,6 @@ public class LangGraphChatGateway {
             runtimeClient,
             conversationRepository,
             modelRoutingService,
-            templateCatalogAssembler,
             sensitiveVault,
             null,
             null,
@@ -100,7 +95,6 @@ public class LangGraphChatGateway {
         AiRuntimeClient runtimeClient,
         ConversationRepository conversationRepository,
         ModelRoutingService modelRoutingService,
-        RuntimeTemplateCatalogAssembler templateCatalogAssembler,
         SensitiveSlotVault sensitiveVault,
         KnowledgeBaseRepository knowledgeBaseRepository,
         VisualWorkflowAppService visualWorkflowAppService,
@@ -110,7 +104,6 @@ public class LangGraphChatGateway {
         this.runtimeClient = runtimeClient;
         this.conversationRepository = conversationRepository;
         this.modelRoutingService = modelRoutingService;
-        this.templateCatalogAssembler = templateCatalogAssembler;
         this.sensitiveVault = sensitiveVault;
         this.knowledgeBaseRepository = knowledgeBaseRepository;
         this.visualWorkflowAppService = visualWorkflowAppService;
@@ -265,7 +258,12 @@ public class LangGraphChatGateway {
         String sessionUuid,
         SubmitSecureSlotRequest request
     ) {
-        ConversationEntity conv = requireLangGraphConversation(accountId, sessionUuid);
+        ConversationEntity conv = requireActiveWorkflowConversation(
+            accountId,
+            bearerToken,
+            permissions,
+            sessionUuid
+        );
         if (sensitiveVault == null) {
             throw new AiBusinessException(
                 HttpStatus.SERVICE_UNAVAILABLE,
@@ -308,7 +306,12 @@ public class LangGraphChatGateway {
         String sessionUuid,
         SubmitWidgetInputRequest request
     ) {
-        ConversationEntity conv = requireLangGraphConversation(accountId, sessionUuid);
+        ConversationEntity conv = requireActiveWorkflowConversation(
+            accountId,
+            bearerToken,
+            permissions,
+            sessionUuid
+        );
         Map<String, Object> safeValues = request.values() == null
             ? Map.of()
             : new LinkedHashMap<>(request.values());
@@ -370,7 +373,12 @@ public class LangGraphChatGateway {
         String sessionUuid,
         String slotKey
     ) {
-        ConversationEntity conv = requireLangGraphConversation(accountId, sessionUuid);
+        ConversationEntity conv = requireActiveWorkflowConversation(
+            accountId,
+            bearerToken,
+            permissions,
+            sessionUuid
+        );
         RuntimeResumePayload payload = buildResumePayload(
             accountId,
             bearerToken,
@@ -396,7 +404,12 @@ public class LangGraphChatGateway {
         Set<String> permissions,
         String sessionUuid
     ) {
-        ConversationEntity conv = requireLangGraphConversation(accountId, sessionUuid);
+        ConversationEntity conv = requireActiveWorkflowConversation(
+            accountId,
+            bearerToken,
+            permissions,
+            sessionUuid
+        );
         conversationRepository.insertMessage(conv.id(), "USER", InputMode.TEXT, "确认执行", "{}");
         RuntimeResumePayload payload = buildResumePayload(
             accountId,
@@ -472,6 +485,10 @@ public class LangGraphChatGateway {
             sourceSystem,
             userText
         );
+        boolean resetInterrupted = isWorkflowExpired(conv);
+        if (resetInterrupted) {
+            conv = expireStaleWorkflow(accountId, conv);
+        }
         conversationRepository.insertMessage(conv.id(), "USER", inputMode, userText, "{}");
 
         ResolvedModel primaryModel = modelRoutingService.requireModel(
@@ -479,8 +496,10 @@ public class LangGraphChatGateway {
             request.llmModelId(),
             null
         );
+        RuntimeModelPayload fastModel = modelRoutingService.findFastLlmModel(primaryModel.id())
+            .map(RuntimeModelPayload::from)
+            .orElse(null);
         String threadId = resolveThreadId(conv);
-        List<RuntimeTemplatePayload> authorizedTemplates = loadAuthorizedTemplates(permissions);
         List<RuntimeKnowledgeBasePayload> authorizedKbs = loadAuthorizedKnowledgeBases(accountId, permissions);
         List<RuntimeVisualWorkflowPayload> authorizedWorkflows = loadAuthorizedVisualWorkflows(
             permissions,
@@ -503,18 +522,51 @@ public class LangGraphChatGateway {
             userText,
             inputMode.name(),
             permissions == null ? List.of() : permissions.stream().sorted().toList(),
-            Map.of(),
+            sanitizePageContext(request.pageContext()),
             Boolean.TRUE.equals(request.voiceReply()),
             bearerToken == null ? "" : bearerToken,
             RuntimeModelPayload.from(primaryModel),
-            null,
-            authorizedTemplates,
+            fastModel,
             authorizedKbs,
             authorizedWorkflows,
             embeddingModel,
-            rerankModel
+            rerankModel,
+            resetInterrupted
         );
         return new PreparedTurn(conv, threadId, primaryModel, payload);
+    }
+
+    private static Map<String, Object> sanitizePageContext(Map<String, Object> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> sanitized = new LinkedHashMap<>();
+        int count = 0;
+        for (Map.Entry<String, Object> entry : raw.entrySet()) {
+            if (count >= 16) {
+                break;
+            }
+            String key = entry.getKey();
+            Object val = entry.getValue();
+            if (key == null || key.isBlank() || val == null) {
+                continue;
+            }
+            String cleanKey = key.trim();
+            if (cleanKey.length() > 64) {
+                cleanKey = cleanKey.substring(0, 64);
+            }
+            if (val instanceof String s) {
+                String trimmed = s.trim();
+                if (!trimmed.isEmpty()) {
+                    sanitized.put(cleanKey, trimmed.length() > 256 ? trimmed.substring(0, 256) : trimmed);
+                    count++;
+                }
+            } else if (val instanceof Number || val instanceof Boolean) {
+                sanitized.put(cleanKey, val);
+                count++;
+            }
+        }
+        return sanitized;
     }
 
     private RuntimeResumePayload buildResumePayload(
@@ -530,6 +582,9 @@ public class LangGraphChatGateway {
         Map<String, String> sensitiveTickets
     ) {
         ResolvedModel primaryModel = modelRoutingService.requireModel(ModelType.LLM, null, null);
+        RuntimeModelPayload fastModel = modelRoutingService.findFastLlmModel(primaryModel.id())
+            .map(RuntimeModelPayload::from)
+            .orElse(null);
         RuntimeModelPayload embeddingModel = modelRoutingService.findModel(ModelType.EMBEDDING, null, null)
             .map(RuntimeModelPayload::from)
             .orElse(null);
@@ -552,20 +607,12 @@ public class LangGraphChatGateway {
             false,
             bearerToken == null ? "" : bearerToken,
             RuntimeModelPayload.from(primaryModel),
-            null,
-            loadAuthorizedTemplates(permissions),
+            fastModel,
             loadAuthorizedKnowledgeBases(accountId, permissions),
             loadAuthorizedVisualWorkflows(permissions, conv.activeWorkflowId(), conv.activeWorkflowVersion()),
             embeddingModel,
             rerankModel
         );
-    }
-
-    private List<RuntimeTemplatePayload> loadAuthorizedTemplates(Set<String> permissions) {
-        if (templateCatalogAssembler == null) {
-            return List.of();
-        }
-        return templateCatalogAssembler.loadAuthorizedTemplates(permissions);
     }
 
     private List<RuntimeKnowledgeBasePayload> loadAuthorizedKnowledgeBases(
@@ -771,6 +818,85 @@ public class LangGraphChatGateway {
 
     private ConversationEntity requireLangGraphConversation(long accountId, String sessionUuid) {
         return requireConversation(accountId, sessionUuid);
+    }
+
+    private ConversationEntity requireActiveWorkflowConversation(
+        long accountId,
+        String bearerToken,
+        Set<String> permissions,
+        String sessionUuid
+    ) {
+        ConversationEntity conv = requireLangGraphConversation(accountId, sessionUuid);
+        if (isWorkflowExpired(conv)) {
+            ConversationEntity cleared = expireStaleWorkflow(accountId, conv);
+            cancelExpiredInterruptBestEffort(accountId, bearerToken, permissions, cleared);
+            throw new AiBusinessException(
+                HttpStatus.CONFLICT,
+                "AI_409_302",
+                "当前工作流已超时过期，请重新发起指令"
+            );
+        }
+        return conv;
+    }
+
+    private static boolean isWorkflowExpired(ConversationEntity conv) {
+        return conv.workflowStatus() != null
+            && conv.workflowStatus() != WorkflowStatus.IDLE
+            && conv.expiresAt() != null
+            && conv.expiresAt().isBefore(OffsetDateTime.now());
+    }
+
+    private ConversationEntity expireStaleWorkflow(long accountId, ConversationEntity conv) {
+        if (sensitiveVault != null) {
+            sensitiveVault.clearSession(accountId, conv.sessionUuid());
+        }
+        ConversationEntity updated = conversationRepository.updateWorkflowState(
+            conv.id(),
+            conv.title(),
+            WorkflowStatus.IDLE,
+            null,
+            "{}",
+            null
+        );
+        if (conv.activeWorkflowId() != null) {
+            updated = conversationRepository.updateEngineBinding(
+                conv.id(),
+                ConversationEntity.ENGINE_LANGGRAPH,
+                resolveThreadId(conv),
+                null,
+                null
+            );
+        }
+        return updated == null ? conv : updated;
+    }
+
+    private void cancelExpiredInterruptBestEffort(
+        long accountId,
+        String bearerToken,
+        Set<String> permissions,
+        ConversationEntity conv
+    ) {
+        try {
+            RuntimeResumePayload payload = buildResumePayload(
+                accountId,
+                bearerToken,
+                permissions,
+                conv,
+                "CANCEL",
+                null,
+                null,
+                null,
+                Map.of(),
+                Map.of()
+            );
+            runtimeClient.resumeChat(payload);
+        } catch (RuntimeException ex) {
+            LOG.debug(
+                "Best-effort cancel for expired workflow thread={} ignored: {}",
+                resolveThreadId(conv),
+                ex.getMessage()
+            );
+        }
     }
 
     private WorkflowStateView restoreWorkflowView(ConversationEntity conv) {

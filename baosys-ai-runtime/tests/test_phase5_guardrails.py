@@ -49,11 +49,10 @@ def test_two_stage_router_shortlists_120_workflows_accurately() -> None:
     )
     workflows.append(target)
 
-    short_wfs, short_tpls, meta = shortlist_candidates(
+    short_wfs, meta = shortlist_candidates(
         user_text="帮新来的外包同事开个账号并查一下有效期规范",
         source_system_code="MGR",
         workflows=workflows,
-        templates=[],
         threshold=12,
         top_k=8,
     )
@@ -61,7 +60,6 @@ def test_two_stage_router_shortlists_120_workflows_accurately() -> None:
     assert meta["routerStage"] == "two_stage"
     assert meta["totalCandidates"] == 120
     assert meta["shortlistedCount"] == 8
-    assert not short_tpls
     assert any(w.workflow_code == "wf_contractor_onboarding" for w in short_wfs)
     assert short_wfs[0].workflow_code == "wf_contractor_onboarding"
 

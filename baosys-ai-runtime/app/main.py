@@ -65,6 +65,8 @@ def create_app(
         try:
             yield
         finally:
+            if hasattr(resolved_executor, "aclose"):
+                await resolved_executor.aclose()
             if pg_kb_store is not None:
                 await pg_kb_store.stop()
             await manager.stop()

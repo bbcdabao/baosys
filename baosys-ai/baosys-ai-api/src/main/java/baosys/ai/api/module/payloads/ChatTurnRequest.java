@@ -2,6 +2,7 @@ package baosys.ai.api.module.payloads;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.Map;
 
 /**
  * 发起一轮自然语言对话请求。
@@ -21,5 +22,22 @@ public record ChatTurnRequest(
 
     Long llmModelId,
 
-    Boolean voiceReply
-) {}
+    Boolean voiceReply,
+
+    Map<String, Object> pageContext
+) {
+
+    /**
+     * 兼容未传页面上下文的旧构造签名。
+     */
+    public ChatTurnRequest(
+        String sessionUuid,
+        String sourceSystemCode,
+        String message,
+        InputMode inputMode,
+        Long llmModelId,
+        Boolean voiceReply
+    ) {
+        this(sessionUuid, sourceSystemCode, message, inputMode, llmModelId, voiceReply, null);
+    }
+}

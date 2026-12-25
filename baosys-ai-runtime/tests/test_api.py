@@ -131,3 +131,18 @@ async def test_sse_stream_emits_live_deltas_node_events_and_done() -> None:
             )
             assert after_del.status_code == 200
             assert "turn=1" in after_del.json()["replyText"]
+
+
+@pytest.mark.asyncio
+async def test_http_java_executor_client_reuses_pool_and_closes_cleanly() -> None:
+    from app.clients.java_executor import HttpJavaExecutorClient
+
+    client = HttpJavaExecutorClient(base_url="http://127.0.0.1:9092/baosys-ai", internal_token="tok")
+    c1 = client._get_client()
+    c2 = client._get_client()
+    assert c1 is c2
+    assert not c1.is_closed
+
+    await client.aclose()
+    assert c1.is_closed
+    assert client._client is None

@@ -79,6 +79,12 @@ public interface VisualWorkflowApi {
     @PostMapping("/presets/import")
     ApiResponse<List<WorkflowSummaryResponse>> importPresetWorkflows();
 
+    @PostMapping("/from-template/{templateId}")
+    ApiResponse<WorkflowDetailResponse> createFromApiTemplate(
+        @PathVariable("templateId") long templateId,
+        @RequestParam(name = "autoPublish", defaultValue = "false") boolean autoPublish
+    );
+
     @GetMapping("/runs")
     ApiResponse<List<WorkflowRunSummaryResponse>> listWorkflowRuns(
         @RequestParam(name = "workflowId", required = false) Long workflowId,

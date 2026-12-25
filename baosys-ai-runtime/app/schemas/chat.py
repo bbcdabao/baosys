@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class RuntimeModelConfig(BaseModel):
     """Per-request resolved model credentials (never persisted in runtime)."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
     id: int | None = None
     provider_code: str = Field(default="default", alias="providerCode")
@@ -19,65 +19,6 @@ class RuntimeModelConfig(BaseModel):
     model_name: str = Field(alias="modelName")
     api_key: str = Field(default="", alias="apiKey", repr=False)
     default_params: dict[str, Any] = Field(default_factory=dict, alias="defaultParams")
-
-
-class RuntimeTemplateSlot(BaseModel):
-    """Slot metadata for an authorized API template."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    slot_key: str = Field(alias="slotKey")
-    label: str
-    value_type: str = Field(default="STRING", alias="valueType")
-    required: bool = True
-    ask_order: int = Field(default=10, alias="askOrder")
-    extract_hint: str | None = Field(default=None, alias="extractHint")
-    prompt_question: str | None = Field(default=None, alias="promptQuestion")
-    validation: dict[str, Any] = Field(default_factory=dict)
-    default_value: Any = Field(default=None, alias="defaultValue")
-    sensitive: bool = False
-    has_lookup: bool = Field(default=False, alias="hasLookup")
-    widget_config: dict[str, Any] | None = Field(default=None, alias="widgetConfig")
-    can_group_in_mini_form: bool = Field(default=True, alias="canGroupInMiniForm")
-
-
-class RuntimeErrorRecoveryRule(BaseModel):
-    """Error recovery rule allowing single-slot rollback on business errors (e.g. HTTP 409)."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    http_status: int | None = Field(default=None, alias="httpStatus")
-    biz_code: str | None = Field(default=None, alias="bizCode")
-    message_regex: str | None = Field(default=None, alias="messageRegex")
-    target_slot_key: str = Field(alias="targetSlotKey")
-    retry_prompt: str = Field(alias="retryPrompt")
-
-
-class RuntimeTemplateSpec(BaseModel):
-    """Permission-filtered API template catalog entry exposed as Tool or Subgraph."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    id: int
-    template_code: str = Field(alias="templateCode")
-    name: str
-    target_system_code: str = Field(alias="targetSystemCode")
-    intent_description: str = Field(alias="intentDescription")
-    sample_utterances: list[str] = Field(default_factory=list, alias="sampleUtterances")
-    collection_strategy: str = Field(default="ONE_BY_ONE", alias="collectionStrategy")
-    risk_level: str = Field(default="READ", alias="riskLevel")
-    confirm_required: bool = Field(default=False, alias="confirmRequired")
-    confirm_prompt_template: str | None = Field(default=None, alias="confirmPromptTemplate")
-    reply_mode: str = Field(default="LLM_SUMMARY", alias="replyMode")
-    answer_prompt: str | None = Field(default=None, alias="answerPrompt")
-    direct_reply_template: str | None = Field(default=None, alias="directReplyTemplate")
-    exposure_mode: Literal["TOOL", "SUBGRAPH"] = Field(default="SUBGRAPH", alias="exposureMode")
-    step_names: list[str] = Field(default_factory=list, alias="stepNames")
-    slots: list[RuntimeTemplateSlot] = Field(default_factory=list)
-    error_recovery_rules: list[RuntimeErrorRecoveryRule] = Field(
-        default_factory=list,
-        alias="errorRecoveryRules",
-    )
 
 
 class RuntimeKnowledgeBaseSpec(BaseModel):
@@ -180,7 +121,7 @@ class RuntimeVisualWorkflowSpec(BaseModel):
 
 
 class RuntimeWorkflowDryRunRequest(BaseModel):
-    """Sandbox dry-run payload for testing draft or published visual workflows."""
+    """Sandbox dry-run payload for testing draft or published visual workflows (with interrupt resume)."""
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -190,7 +131,7 @@ class RuntimeWorkflowDryRunRequest(BaseModel):
     dsl: dict[str, Any]
     account_id: int = Field(alias="accountId")
     permissions: list[str] = Field(default_factory=list)
-    user_query: str = Field(min_length=1, max_length=4000, alias="userQuery")
+    user_query: str = Field(default="", max_length=4000, alias="userQuery")
     inputs: dict[str, Any] = Field(default_factory=dict)
     execute_http: bool = Field(default=False, alias="executeHttp")
     bearer_token: str = Field(default="", alias="bearerToken", repr=False)
@@ -201,6 +142,16 @@ class RuntimeWorkflowDryRunRequest(BaseModel):
     available_workflows: list[RuntimeVisualWorkflowSpec] = Field(
         default_factory=list,
         alias="availableWorkflows",
+    )
+    dry_run_id: str | None = Field(default=None, alias="dryRunId")
+    resume_action: str | None = Field(default=None, alias="resumeAction")
+    resume_message: str | None = Field(default=None, alias="resumeMessage")
+    resume_slot_key: str | None = Field(default=None, alias="resumeSlotKey")
+    resume_vault_ticket: str | None = Field(default=None, alias="resumeVaultTicket")
+    resume_values: dict[str, Any] = Field(default_factory=dict, alias="resumeValues")
+    resume_sensitive_tickets: dict[str, str] = Field(
+        default_factory=dict,
+        alias="resumeSensitiveTickets",
     )
 
 
@@ -225,6 +176,7 @@ class RuntimeWorkflowDryRunResponse(BaseModel):
 
     success: bool
     engine: str = "LANGGRAPH_DSL"
+    dry_run_id: str | None = Field(default=None, alias="dryRunId")
     interrupted: bool = False
     reply_text: str | None = Field(default=None, alias="replyText")
     interrupt_payload: dict[str, Any] | None = Field(default=None, alias="interruptPayload")
@@ -240,7 +192,7 @@ class RuntimeWorkflowDryRunResponse(BaseModel):
 class RuntimeChatRequest(BaseModel):
     """Single chat turn payload submitted by baosys-ai-service."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
     session_uuid: str = Field(min_length=1, max_length=64, alias="sessionUuid")
     thread_id: str = Field(min_length=1, max_length=128, alias="threadId")
@@ -255,10 +207,6 @@ class RuntimeChatRequest(BaseModel):
     bearer_token: str = Field(default="", alias="bearerToken", repr=False)
     primary_model: RuntimeModelConfig = Field(alias="primaryModel")
     fast_model: RuntimeModelConfig | None = Field(default=None, alias="fastModel")
-    available_templates: list[RuntimeTemplateSpec] = Field(
-        default_factory=list,
-        alias="availableTemplates",
-    )
     available_knowledge_bases: list[RuntimeKnowledgeBaseSpec] = Field(
         default_factory=list,
         alias="availableKnowledgeBases",
@@ -269,6 +217,7 @@ class RuntimeChatRequest(BaseModel):
     )
     embedding_model: RuntimeModelConfig | None = Field(default=None, alias="embeddingModel")
     rerank_model: RuntimeModelConfig | None = Field(default=None, alias="rerankModel")
+    reset_interrupted: bool = Field(default=False, alias="resetInterrupted")
 
 
 ResumeAction = Literal[
@@ -282,9 +231,9 @@ ResumeAction = Literal[
 
 
 class RuntimeResumeRequest(BaseModel):
-    """Resume payload submitted when an interrupted LangGraph subgraph receives user input."""
+    """Resume payload submitted when an interrupted LangGraph workflow receives user input."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
     session_uuid: str = Field(min_length=1, max_length=64, alias="sessionUuid")
     thread_id: str = Field(min_length=1, max_length=128, alias="threadId")
@@ -302,10 +251,6 @@ class RuntimeResumeRequest(BaseModel):
     bearer_token: str = Field(default="", alias="bearerToken", repr=False)
     primary_model: RuntimeModelConfig = Field(alias="primaryModel")
     fast_model: RuntimeModelConfig | None = Field(default=None, alias="fastModel")
-    available_templates: list[RuntimeTemplateSpec] = Field(
-        default_factory=list,
-        alias="availableTemplates",
-    )
     available_knowledge_bases: list[RuntimeKnowledgeBaseSpec] = Field(
         default_factory=list,
         alias="availableKnowledgeBases",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -15,6 +16,49 @@ from app.rag.parser import parse_document_text
 from app.schemas.chat import RuntimeModelConfig
 
 logger = logging.getLogger(__name__)
+
+_ASCII_TOKEN_RE = re.compile(r"[a-z0-9_.-]{2,}")
+_CJK_SEG_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
+_CJK_SPLIT_STOP_RE = re.compile(
+    r"(?:请问|请帮我|帮我|一下|是什么|有哪些|怎么|如何|多少|是否|可以|需要|为什么|哪里|的|了|吗|呢|吧|啊|和|与|及|在|对)"
+)
+
+
+def extract_search_tokens(query: str, max_tokens: int = 8) -> list[str]:
+    """Extract bilingual (ASCII + CJK phrase/bigram) search tokens for Chinese-friendly recall."""
+    cleaned = (query or "").strip().lower()
+    if not cleaned:
+        return []
+    tokens: list[str] = []
+    seen: set[str] = set()
+
+    def _add(tok: str) -> None:
+        t = tok.strip()
+        if len(t) >= 2 and t not in seen and len(tokens) < max_tokens:
+            seen.add(t)
+            tokens.append(t)
+
+    for word in _ASCII_TOKEN_RE.findall(cleaned):
+        _add(word)
+
+    for seg in _CJK_SEG_RE.findall(cleaned):
+        sub_phrases = [p for p in _CJK_SPLIT_STOP_RE.split(seg) if len(p) >= 2]
+        if not sub_phrases:
+            sub_phrases = [seg]
+        for phrase in sub_phrases:
+            if len(phrase) <= 4:
+                _add(phrase)
+            else:
+                _add(phrase[:4])
+                for i in range(0, len(phrase) - 1, 2):
+                    if i + 2 <= len(phrase):
+                        _add(phrase[i : i + 2])
+                if len(phrase) >= 2:
+                    _add(phrase[-2:])
+
+    if not tokens:
+        tokens.append(cleaned)
+    return tokens
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -91,6 +135,7 @@ class PostgresKnowledgeStore:
         self._ai_schema = ai_schema
         self._pool: Any = None
         self._has_pgvector_column: bool = False
+        self._has_pg_trgm: bool = False
 
     async def start(self) -> None:
         if not self._database_url.strip():
@@ -124,10 +169,16 @@ class PostgresKnowledgeStore:
                 )
                 row = await cur.fetchone()
                 self._has_pgvector_column = bool(row and row[0])
+                await cur.execute(
+                    "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm')"
+                )
+                trgm_row = await cur.fetchone()
+                self._has_pg_trgm = bool(trgm_row and trgm_row[0])
         logger.info(
-            "Initialized PostgresKnowledgeStore schema=%s pgvector=%s",
+            "Initialized PostgresKnowledgeStore schema=%s pgvector=%s pg_trgm=%s",
             self._ai_schema,
             self._has_pgvector_column,
+            self._has_pg_trgm,
         )
 
     async def stop(self) -> None:
@@ -148,66 +199,70 @@ class PostgresKnowledgeStore:
 
         dim = len(embeddings[0]) if embeddings and embeddings[0] else None
         async with self._pool.connection() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute("DELETE FROM ai_kb_chunk WHERE document_id = %s", (document_id,))
-                for i, chunk in enumerate(chunks):
-                    vec = embeddings[i] if embeddings and i < len(embeddings) else None
-                    vec_json = json.dumps(vec) if vec else None
-                    if self._has_pgvector_column and vec is not None:
-                        vec_literal = "[" + ",".join(f"{x:.6f}" for x in vec) + "]"
-                        await cur.execute(
-                            """
-                            INSERT INTO ai_kb_chunk (
-                                knowledge_base_id, document_id, chunk_index, section_title,
-                                content, token_estimate, metadata_json, embedding_dim,
-                                embedding_json, embedding_vec
-                            ) VALUES (%s, %s, %s, %s, %s, %s, '{}'::jsonb, %s, %s::jsonb, %s::vector)
-                            """,
-                            (
-                                knowledge_base_id,
-                                document_id,
-                                chunk.chunk_index,
-                                chunk.section_title,
-                                chunk.content,
-                                chunk.token_estimate,
-                                dim,
-                                vec_json,
-                                vec_literal,
-                            ),
-                        )
-                    else:
-                        await cur.execute(
-                            """
-                            INSERT INTO ai_kb_chunk (
-                                knowledge_base_id, document_id, chunk_index, section_title,
-                                content, token_estimate, metadata_json, embedding_dim, embedding_json
-                            ) VALUES (%s, %s, %s, %s, %s, %s, '{}'::jsonb, %s, %s::jsonb)
-                            """,
-                            (
-                                knowledge_base_id,
-                                document_id,
-                                chunk.chunk_index,
-                                chunk.section_title,
-                                chunk.content,
-                                chunk.token_estimate,
-                                dim,
-                                vec_json,
-                            ),
-                        )
-
-                await cur.execute(
-                    """
-                    UPDATE ai_kb_document
-                    SET status = 'READY', error_message = NULL, chunk_count = %s, updated_at = NOW()
-                    WHERE id = %s
-                    """,
-                    (len(chunks), document_id),
-                )
-                if dim is not None:
+            async with conn.transaction():
+                async with conn.cursor() as cur:
                     await cur.execute(
-                        "UPDATE ai_knowledge_base SET embedding_dim = %s, updated_at = NOW() WHERE id = %s",
-                        (dim, knowledge_base_id),
+                        "DELETE FROM ai_kb_chunk WHERE document_id = %s",
+                        (document_id,),
                     )
+                    for i, chunk in enumerate(chunks):
+                        vec = embeddings[i] if embeddings and i < len(embeddings) else None
+                        vec_json = json.dumps(vec) if vec else None
+                        if self._has_pgvector_column and vec is not None:
+                            vec_literal = "[" + ",".join(f"{x:.6f}" for x in vec) + "]"
+                            await cur.execute(
+                                """
+                                INSERT INTO ai_kb_chunk (
+                                    knowledge_base_id, document_id, chunk_index, section_title,
+                                    content, token_estimate, metadata_json, embedding_dim,
+                                    embedding_json, embedding_vec
+                                ) VALUES (%s, %s, %s, %s, %s, %s, '{}'::jsonb, %s, %s::jsonb, %s::vector)
+                                """,
+                                (
+                                    knowledge_base_id,
+                                    document_id,
+                                    chunk.chunk_index,
+                                    chunk.section_title,
+                                    chunk.content,
+                                    chunk.token_estimate,
+                                    dim,
+                                    vec_json,
+                                    vec_literal,
+                                ),
+                            )
+                        else:
+                            await cur.execute(
+                                """
+                                INSERT INTO ai_kb_chunk (
+                                    knowledge_base_id, document_id, chunk_index, section_title,
+                                    content, token_estimate, metadata_json, embedding_dim, embedding_json
+                                ) VALUES (%s, %s, %s, %s, %s, %s, '{}'::jsonb, %s, %s::jsonb)
+                                """,
+                                (
+                                    knowledge_base_id,
+                                    document_id,
+                                    chunk.chunk_index,
+                                    chunk.section_title,
+                                    chunk.content,
+                                    chunk.token_estimate,
+                                    dim,
+                                    vec_json,
+                                ),
+                            )
+
+                    await cur.execute(
+                        """
+                        UPDATE ai_kb_document
+                        SET status = 'READY', error_message = NULL, chunk_count = %s, updated_at = NOW()
+                        WHERE id = %s
+                        """,
+                        (len(chunks), document_id),
+                    )
+                    if dim is not None:
+                        await cur.execute(
+                            "UPDATE ai_knowledge_base SET embedding_dim = %s, updated_at = NOW() WHERE id = %s",
+                            (dim, knowledge_base_id),
+                        )
         return dim
 
     async def hybrid_search(
@@ -331,32 +386,84 @@ class PostgresKnowledgeStore:
                         scored.sort(key=lambda c: c.score, reverse=True)
                         vector_hits = scored[:limit]
 
-                # 2. Full-text + keyword recall
+                # 2. Full-text + bilingual token + optional pg_trgm Chinese recall
                 clean_q = query.strip()
-                like_q = f"%{clean_q.lower()}%"
-                fts_params: list[Any] = [clean_q, account_id, perm_list, account_id, perm_list]
-                if kb_filter:
-                    fts_params.append(kb_filter)
-                fts_params.extend([clean_q, like_q, like_q, limit])
-                await cur.execute(
-                    f"""
-                    SELECT c.id, kb.id, kb.name, d.id, d.title, c.chunk_index,
-                           c.section_title, c.content,
-                           ts_rank(c.content_tsv, plainto_tsquery('simple', %s)) AS fts_score
-                    FROM ai_kb_chunk c
-                    JOIN ai_kb_document d ON d.id = c.document_id
-                    JOIN ai_knowledge_base kb ON kb.id = c.knowledge_base_id
-                    WHERE {auth_where} {kb_clause}
-                      AND (
-                          c.content_tsv @@ plainto_tsquery('simple', %s)
-                          OR LOWER(c.content) LIKE %s
-                          OR LOWER(COALESCE(c.section_title, '')) LIKE %s
-                      )
-                    ORDER BY fts_score DESC, c.id ASC
-                    LIMIT %s
-                    """,
-                    fts_params,
+                tokens = extract_search_tokens(clean_q, max_tokens=8)
+                like_patterns = [f"%{tok}%" for tok in tokens]
+                token_match_clauses = " OR ".join(
+                    "(LOWER(c.content) LIKE %s OR LOWER(COALESCE(c.section_title, '')) LIKE %s)"
+                    for _ in like_patterns
                 )
+                token_hit_score = " + ".join(
+                    "CASE WHEN LOWER(c.content) LIKE %s OR LOWER(COALESCE(c.section_title, '')) LIKE %s THEN 0.35 ELSE 0.0 END"
+                    for _ in like_patterns
+                )
+                if self._has_pg_trgm:
+                    if engine == "PG_FTS":
+                        engine = "PG_TRGM_FTS"
+                    else:
+                        engine = f"{engine}_TRGM"
+                    fts_params: list[Any] = [clean_q, clean_q, clean_q]
+                    for pat in like_patterns:
+                        fts_params.extend([pat, pat])
+                    fts_params.extend([account_id, perm_list, account_id, perm_list])
+                    if kb_filter:
+                        fts_params.append(kb_filter)
+                    fts_params.extend([clean_q, clean_q])
+                    for pat in like_patterns:
+                        fts_params.extend([pat, pat])
+                    fts_params.append(limit)
+                    await cur.execute(
+                        f"""
+                        SELECT c.id, kb.id, kb.name, d.id, d.title, c.chunk_index,
+                               c.section_title, c.content,
+                               ts_rank(c.content_tsv, plainto_tsquery('simple', %s))
+                               + GREATEST(similarity(c.content, %s), word_similarity(%s, c.content)) * 1.5
+                               + ({token_hit_score}) AS fts_score
+                        FROM ai_kb_chunk c
+                        JOIN ai_kb_document d ON d.id = c.document_id
+                        JOIN ai_knowledge_base kb ON kb.id = c.knowledge_base_id
+                        WHERE {auth_where} {kb_clause}
+                          AND (
+                              c.content_tsv @@ plainto_tsquery('simple', %s)
+                              OR word_similarity(%s, c.content) >= 0.25
+                              OR {token_match_clauses}
+                          )
+                        ORDER BY fts_score DESC, c.id ASC
+                        LIMIT %s
+                        """,
+                        fts_params,
+                    )
+                else:
+                    fts_params = [clean_q]
+                    for pat in like_patterns:
+                        fts_params.extend([pat, pat])
+                    fts_params.extend([account_id, perm_list, account_id, perm_list])
+                    if kb_filter:
+                        fts_params.append(kb_filter)
+                    fts_params.append(clean_q)
+                    for pat in like_patterns:
+                        fts_params.extend([pat, pat])
+                    fts_params.append(limit)
+                    await cur.execute(
+                        f"""
+                        SELECT c.id, kb.id, kb.name, d.id, d.title, c.chunk_index,
+                               c.section_title, c.content,
+                               ts_rank(c.content_tsv, plainto_tsquery('simple', %s))
+                               + ({token_hit_score}) AS fts_score
+                        FROM ai_kb_chunk c
+                        JOIN ai_kb_document d ON d.id = c.document_id
+                        JOIN ai_knowledge_base kb ON kb.id = c.knowledge_base_id
+                        WHERE {auth_where} {kb_clause}
+                          AND (
+                              c.content_tsv @@ plainto_tsquery('simple', %s)
+                              OR {token_match_clauses}
+                          )
+                        ORDER BY fts_score DESC, c.id ASC
+                        LIMIT %s
+                        """,
+                        fts_params,
+                    )
                 for row in await cur.fetchall():
                     fts_hits.append(
                         CandidateChunk(
@@ -535,11 +642,7 @@ class InMemoryKnowledgeStore:
 
 
 def _tokenize_query(q_lower: str) -> list[str]:
-    tokens = [t for t in q_lower.split() if len(t) >= 2]
-    if not tokens and len(q_lower) >= 2:
-        # CJK bigrams for simple keyword recall in tests
-        tokens = [q_lower[i : i + 2] for i in range(len(q_lower) - 1)]
-    return tokens or [q_lower]
+    return extract_search_tokens(q_lower, max_tokens=10) or [q_lower]
 
 
 def _rrf_fuse(

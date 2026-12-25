@@ -3,12 +3,18 @@ package baosys.ai.app.services;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import baosys.ai.api.module.payloads.CollectionStrategy;
 import baosys.ai.api.module.payloads.CreateWorkflowRequest;
 import baosys.ai.api.module.payloads.DryRunWorkflowRequest;
+import baosys.ai.api.module.payloads.HttpMethodType;
 import baosys.ai.api.module.payloads.ModelProtocol;
 import baosys.ai.api.module.payloads.ModelType;
 import baosys.ai.api.module.payloads.PublishWorkflowRequest;
+import baosys.ai.api.module.payloads.ReplyMode;
+import baosys.ai.api.module.payloads.RiskLevel;
 import baosys.ai.api.module.payloads.RollbackWorkflowRequest;
+import baosys.ai.api.module.payloads.SlotValueType;
+import baosys.ai.api.module.payloads.TargetAuthMode;
 import baosys.ai.api.module.payloads.UpdateWorkflowDraftRequest;
 import baosys.ai.api.module.payloads.WorkflowExposureMode;
 import baosys.ai.api.module.payloads.WorkflowVersionStatus;
@@ -17,8 +23,13 @@ import baosys.ai.api.module.responses.WorkflowDryRunResponse;
 import baosys.ai.api.module.responses.WorkflowSummaryResponse;
 import baosys.ai.api.module.responses.WorkflowVersionResponse;
 import baosys.ai.app.error.AiBusinessException;
+import baosys.ai.infra.crypto.AesGcmCryptoService;
+import baosys.ai.infra.crypto.AiCryptoProperties;
 import baosys.ai.infra.model.ModelRoutingService;
 import baosys.ai.infra.model.ResolvedModel;
+import baosys.ai.infra.persistence.ApiTemplateEntity;
+import baosys.ai.infra.persistence.ApiTemplateRepository;
+import baosys.ai.infra.persistence.ApiTemplateSlotEntity;
 import baosys.ai.infra.persistence.VisualWorkflowEntity;
 import baosys.ai.infra.persistence.VisualWorkflowRepository;
 import baosys.ai.infra.persistence.VisualWorkflowVersionEntity;
@@ -26,9 +37,11 @@ import baosys.ai.infra.runtime.AiRuntimeClient;
 import baosys.ai.infra.runtime.AiRuntimeProperties;
 import baosys.ai.infra.runtime.RuntimeVisualWorkflowPayload;
 import baosys.ai.infra.runtime.RuntimeWorkflowDryRunPayload;
+import baosys.ai.infra.workflow.SensitiveSlotVault;
 import baosys.ai.infra.workflow.WorkflowDslValidator;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,12 +58,16 @@ class VisualWorkflowAppServiceTest {
 
     private InMemoryWorkflowRepo repo;
     private AtomicReference<RuntimeWorkflowDryRunPayload> lastDryRunPayload;
+    private SensitiveSlotVault vault;
     private VisualWorkflowAppService service;
 
     @BeforeEach
     void setUp() {
         repo = new InMemoryWorkflowRepo();
         lastDryRunPayload = new AtomicReference<>();
+        AiCryptoProperties cryptoProps = new AiCryptoProperties();
+        cryptoProps.setMasterKey(Base64.getEncoder().encodeToString(new byte[32]));
+        vault = new SensitiveSlotVault(new AesGcmCryptoService(cryptoProps));
         JsonMapper mapper = JsonMapper.builder().build();
         AiRuntimeClient stubRuntimeClient = new AiRuntimeClient(new AiRuntimeProperties(), mapper) {
             @Override
@@ -90,11 +107,50 @@ class VisualWorkflowAppServiceTest {
                 ));
             }
         };
+        ApiTemplateRepository stubTemplateRepo = new ApiTemplateRepository(null) {
+            @Override
+            public Optional<ApiTemplateEntity> findById(long id) {
+                if (id != 77L) {
+                    return Optional.empty();
+                }
+                return Optional.of(new ApiTemplateEntity(
+                    77L, "mgr_create_user", "创建系统账户", "MGR", 1L,
+                    "创建新的登录账户", "[\"帮我建个账号\"]", "MGR:user:add",
+                    HttpMethodType.POST, "/api/baosys-manager/v1/users",
+                    "{}", "{}", "{\"name\":\"{{username}}\",\"password\":\"{{password}}\"}",
+                    TargetAuthMode.USER_JWT_PASSTHROUGH,
+                    CollectionStrategy.ONE_BY_ONE, RiskLevel.WRITE, true,
+                    "确认创建账户 {{username}} 吗？", "[]", "data",
+                    ReplyMode.LLM_SUMMARY, null, null, null, null, 1, true, 1L,
+                    OffsetDateTime.now(), OffsetDateTime.now(), "[]"
+                ));
+            }
+
+            @Override
+            public List<ApiTemplateSlotEntity> findSlotsByTemplateId(long templateId) {
+                if (templateId != 77L) {
+                    return List.of();
+                }
+                return List.of(
+                    new ApiTemplateSlotEntity(
+                        1L, 77L, "username", "账户登录名", SlotValueType.STRING,
+                        true, 10, null, "请输入登录名", "{}", null, false, null
+                    ),
+                    new ApiTemplateSlotEntity(
+                        2L, 77L, "password", "初始密码", SlotValueType.PASSWORD,
+                        true, 20, null, "请输入初始密码", "{}", null, true, null
+                    )
+                );
+            }
+        };
         service = new VisualWorkflowAppService(
             repo,
             new WorkflowDslValidator(),
             stubModelRouting,
             stubRuntimeClient,
+            null,
+            vault,
+            stubTemplateRepo,
             mapper
         );
     }
@@ -241,6 +297,71 @@ class VisualWorkflowAppServiceTest {
         assertThatThrownBy(() -> service.createWorkflow(1L, req))
             .isInstanceOf(AiBusinessException.class)
             .hasMessageContaining("工作流编码已存在");
+    }
+
+    @Test
+    void interactiveDryRunResumeConvertsSensitiveValuesToVaultTicketAndClearsOnFinish() {
+        WorkflowDetailResponse created = service.createWorkflow(
+            1L,
+            new CreateWorkflowRequest(
+                "wf_dryrun_vault",
+                "沙箱密码票据测试",
+                "",
+                "MGR",
+                WorkflowExposureMode.SUBGRAPH,
+                List.of(),
+                null,
+                null,
+                true
+            )
+        );
+
+        WorkflowDryRunResponse resumed = service.dryRunWorkflow(
+            1L,
+            "jwt-1",
+            Set.of("MGR:user:add"),
+            created.id(),
+            new DryRunWorkflowRequest(
+                "",
+                Map.of(),
+                null,
+                false,
+                null,
+                "dryrun-session-abc",
+                "SECURE_SLOT",
+                null,
+                "initialPassword",
+                Map.of(),
+                Map.of("initialPassword", "TopSecret#2026")
+            )
+        );
+
+        assertThat(resumed.success()).isTrue();
+        RuntimeWorkflowDryRunPayload sent = lastDryRunPayload.get();
+        assertThat(sent.dryRunId()).isEqualTo("dryrun-session-abc");
+        assertThat(sent.resumeAction()).isEqualTo("SECURE_SLOT");
+        assertThat(sent.resumeVaultTicket()).startsWith(SensitiveSlotVault.TICKET_PREFIX);
+        assertThat(sent.resumeVaultTicket()).doesNotContain("TopSecret#2026");
+        // Completed dry-run automatically clears temporary vault session
+        assertThat(vault.hasValidTicket(1L, "dryrun-session-abc", sent.resumeVaultTicket())).isFalse();
+    }
+
+    @Test
+    void createsStandardVisualWorkflowFromApiTemplateIdempotently() {
+        WorkflowDetailResponse generated = service.createFromApiTemplate(100L, 77L, true);
+        assertThat(generated.workflowCode()).isEqualTo("wf_tpl_mgr_create_user");
+        assertThat(generated.effectiveExposureMode()).isEqualTo("SUBGRAPH");
+        assertThat(generated.publishedVersion()).isEqualTo(1);
+        assertThat(service.validateWorkflow(generated.id()).valid()).isTrue();
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> nodes = (List<Map<String, Object>>) generated.draftDsl().get("nodes");
+        assertThat(nodes).extracting(n -> String.valueOf(n.get("id")))
+            .contains("n_start", "n_extract", "n_form", "n_confirm", "n_branch", "n_api", "n_summary", "n_end");
+
+        // Second call is idempotent and returns the same workflow
+        WorkflowDetailResponse again = service.createFromApiTemplate(100L, 77L, false);
+        assertThat(again.id()).isEqualTo(generated.id());
     }
 
     private static final class InMemoryWorkflowRepo extends VisualWorkflowRepository {

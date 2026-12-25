@@ -1,30 +1,23 @@
 package baosys.ai.app.services;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import baosys.ai.api.module.payloads.ChatTurnRequest;
-import baosys.ai.api.module.payloads.CollectionStrategy;
-import baosys.ai.api.module.payloads.HttpMethodType;
 import baosys.ai.api.module.payloads.InputMode;
 import baosys.ai.api.module.payloads.ModelProtocol;
 import baosys.ai.api.module.payloads.ModelType;
-import baosys.ai.api.module.payloads.ReplyMode;
-import baosys.ai.api.module.payloads.RiskLevel;
-import baosys.ai.api.module.payloads.SlotValueType;
 import baosys.ai.api.module.payloads.SubmitSecureSlotRequest;
 import baosys.ai.api.module.payloads.SubmitWidgetInputRequest;
-import baosys.ai.api.module.payloads.TargetAuthMode;
 import baosys.ai.api.module.payloads.WorkflowStatus;
 import baosys.ai.api.module.responses.ChatTurnResponse;
 import baosys.ai.api.module.responses.ConversationDetailResponse;
 import baosys.ai.api.module.responses.WorkflowStateView;
+import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.infra.crypto.AesGcmCryptoService;
 import baosys.ai.infra.crypto.AiCryptoProperties;
 import baosys.ai.infra.model.ModelRoutingService;
 import baosys.ai.infra.model.ResolvedModel;
-import baosys.ai.infra.persistence.ApiTemplateEntity;
-import baosys.ai.infra.persistence.ApiTemplateRepository;
-import baosys.ai.infra.persistence.ApiTemplateSlotEntity;
 import baosys.ai.infra.persistence.ChatMessageEntity;
 import baosys.ai.infra.persistence.ConversationEntity;
 import baosys.ai.infra.persistence.ConversationRepository;
@@ -33,7 +26,6 @@ import baosys.ai.infra.runtime.AiRuntimeProperties;
 import baosys.ai.infra.runtime.RuntimeChatPayload;
 import baosys.ai.infra.runtime.RuntimeResumePayload;
 import baosys.ai.infra.runtime.RuntimeStreamEvent;
-import baosys.ai.infra.runtime.RuntimeTemplateCatalogAssembler;
 import baosys.ai.infra.runtime.RuntimeTurnResult;
 import baosys.ai.infra.workflow.SensitiveSlotVault;
 import java.time.OffsetDateTime;
@@ -147,55 +139,25 @@ class LangGraphChatGatewayTest {
                     Map.of()
                 ));
             }
-        };
-
-        ApiTemplateEntity readTpl = new ApiTemplateEntity(
-            1L, "mgr_list_users", "查看用户", "MGR", 1L,
-            "查询用户列表", "[\"查看用户\"]", "MGR:user:list",
-            HttpMethodType.GET, "/api/baosys-manager/v1/users",
-            "{}", "{}", null, TargetAuthMode.USER_JWT_PASSTHROUGH,
-            CollectionStrategy.ONE_BY_ONE, RiskLevel.READ, false, null, "[]", "data",
-            ReplyMode.LLM_SUMMARY, null, null, null, null, 1, true, 1L,
-            OffsetDateTime.now(), OffsetDateTime.now(), "[]"
-        );
-        ApiTemplateEntity writeTpl = new ApiTemplateEntity(
-            10L, "mgr_create_user", "创建用户", "MGR", 1L,
-            "创建账户", "[\"创建账号\"]", "MGR:user:add",
-            HttpMethodType.POST, "/api/baosys-manager/v1/users",
-            "{}", "{}", "{}", TargetAuthMode.USER_JWT_PASSTHROUGH,
-            CollectionStrategy.ONE_BY_ONE, RiskLevel.WRITE, true, null, "[]", "data",
-            ReplyMode.LLM_SUMMARY, null, null, null, null, 1, true, 1L,
-            OffsetDateTime.now(), OffsetDateTime.now(), "[]"
-        );
-        ApiTemplateEntity adminOnlyTpl = new ApiTemplateEntity(
-            20L, "mgr_delete_user", "删除用户", "MGR", 1L,
-            "删除账户", "[\"删除账号\"]", "MGR:user:delete",
-            HttpMethodType.DELETE, "/api/baosys-manager/v1/users/{{id}}",
-            "{}", "{}", null, TargetAuthMode.USER_JWT_PASSTHROUGH,
-            CollectionStrategy.ONE_BY_ONE, RiskLevel.DANGEROUS, true, null, "[]", "data",
-            ReplyMode.LLM_SUMMARY, null, null, null, null, 1, true, 1L,
-            OffsetDateTime.now(), OffsetDateTime.now(), "[]"
-        );
-        ApiTemplateRepository tplRepo = new ApiTemplateRepository(null) {
-            @Override
-            public List<ApiTemplateEntity> findAllEnabled() {
-                return List.of(readTpl, writeTpl, adminOnlyTpl);
-            }
 
             @Override
-            public List<ApiTemplateSlotEntity> findSlotsByTemplateId(long templateId) {
-                if (templateId == 10L) {
-                    return List.of(new ApiTemplateSlotEntity(
-                        1L, 10L, "password", "密码", SlotValueType.PASSWORD,
-                        true, 10, null, null, "{}", null, true, null
-                    ));
-                }
-                return List.of();
+            public Optional<ResolvedModel> findFastLlmModel(Long primaryModelId) {
+                return Optional.of(new ResolvedModel(
+                    2L,
+                    "qwen-turbo",
+                    ModelType.LLM,
+                    ModelProtocol.OPENAI_COMPATIBLE,
+                    "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                    "qwen-turbo",
+                    "sk-fast",
+                    Map.of("fastModel", true),
+                    Map.of()
+                ));
             }
         };
-        RuntimeTemplateCatalogAssembler catalog = new RuntimeTemplateCatalogAssembler(tplRepo, null, mapper);
+
         gateway = new LangGraphChatGateway(
-            stubClient, convRepo, stubModelRouting, catalog, vault, mapper
+            stubClient, convRepo, stubModelRouting, vault, mapper
         );
     }
 
@@ -232,7 +194,15 @@ class LangGraphChatGatewayTest {
             101L,
             "user-jwt-abc",
             Set.of("AI:chat:use", "MGR:user:list", "MGR:user:add"),
-            new ChatTurnRequest(null, "MGR", "测试流式", InputMode.VOICE, null, true),
+            new ChatTurnRequest(
+                null,
+                "MGR",
+                "测试流式",
+                InputMode.VOICE,
+                null,
+                true,
+                Map.of("path", "/mgr/users", "title", "用户管理", "systemCode", "MGR")
+            ),
             new LangGraphChatGateway.StreamSink() {
                 @Override
                 public void onStatus(Map<String, Object> statusPayload) {
@@ -261,13 +231,15 @@ class LangGraphChatGatewayTest {
             }
         );
 
-        // 验证权限前置过滤（MGR:user:delete 被剔除）及 TOOL / SUBGRAPH 自动分类
+        // 验证精简后的统一运行时载荷透传 pageContext 与 fastModel
         RuntimeChatPayload sent = lastChatPayload.get();
-        assertThat(sent.availableTemplates()).hasSize(2);
-        assertThat(sent.availableTemplates().get(0).templateCode()).isEqualTo("mgr_list_users");
-        assertThat(sent.availableTemplates().get(0).exposureMode()).isEqualTo("TOOL");
-        assertThat(sent.availableTemplates().get(1).templateCode()).isEqualTo("mgr_create_user");
-        assertThat(sent.availableTemplates().get(1).exposureMode()).isEqualTo("SUBGRAPH");
+        assertThat(sent.permissions()).containsExactly("AI:chat:use", "MGR:user:add", "MGR:user:list");
+        assertThat(sent.resetInterrupted()).isFalse();
+        assertThat(sent.fastModel()).isNotNull();
+        assertThat(sent.fastModel().modelName()).isEqualTo("qwen-turbo");
+        assertThat(sent.pageContext())
+            .containsEntry("path", "/mgr/users")
+            .containsEntry("title", "用户管理");
 
         assertThat(statuses).containsExactly("routing");
         assertThat(deltas).containsExactly("流式", "成功");
@@ -322,6 +294,71 @@ class LangGraphChatGatewayTest {
         assertThat(confirmResp.executed()).isTrue();
         assertThat(confirmResp.auditId()).isEqualTo(55L);
         assertThat(vault.hasValidTicket(101L, "lg-sess-1", widgetTicket)).isFalse();
+    }
+
+    @Test
+    void resetsExpiredInterruptedWorkflowAndNotifiesRuntimeOnNextTurn() {
+        ConversationEntity expiredConv = convRepo.insertConversation(new ConversationEntity(
+            0L, "lg-sess-expired", 101L, "MGR", "过期工作流",
+            WorkflowStatus.SLOT_COLLECTING, 10L, "{\"status\":\"SLOT_COLLECTING\"}",
+            OffsetDateTime.now().minusMinutes(5), null, null,
+            ConversationEntity.ENGINE_LANGGRAPH, "lg-sess-expired", 42L, 1
+        ));
+        String ticket = vault.putForTicket(101L, expiredConv.sessionUuid(), "password", "OldPass#2026");
+
+        gateway.streamTurn(
+            101L,
+            "jwt-101",
+            Set.of("AI:chat:use"),
+            new ChatTurnRequest(expiredConv.sessionUuid(), "MGR", "今天天气怎么样", InputMode.TEXT, null, false),
+            new LangGraphChatGateway.StreamSink() {
+                @Override
+                public void onStatus(Map<String, Object> statusPayload) {}
+
+                @Override
+                public void onNodeEvent(Map<String, Object> nodePayload) {}
+
+                @Override
+                public void onDelta(String text) {}
+
+                @Override
+                public void onDone(ChatTurnResponse response) {}
+
+                @Override
+                public void onError(String code, String message, String traceId) {
+                    throw new AssertionError("Unexpected error: " + message);
+                }
+            }
+        );
+
+        assertThat(lastChatPayload.get().resetInterrupted()).isTrue();
+        assertThat(vault.hasValidTicket(101L, expiredConv.sessionUuid(), ticket)).isFalse();
+        ConversationEntity refreshed = convRepo.findByUuidAndAccount(expiredConv.sessionUuid(), 101L)
+            .orElseThrow();
+        assertThat(refreshed.workflowStatus()).isEqualTo(WorkflowStatus.IDLE);
+        assertThat(refreshed.activeWorkflowId()).isNull();
+    }
+
+    @Test
+    void rejectsExpiredWorkflowOnConfirmAndCancelsStaleInterrupt() {
+        ConversationEntity expiredConv = convRepo.insertConversation(new ConversationEntity(
+            0L, "lg-sess-expired-confirm", 101L, "MGR", "过期确认",
+            WorkflowStatus.WAITING_CONFIRM, 10L, "{\"status\":\"WAITING_CONFIRM\"}",
+            OffsetDateTime.now().minusMinutes(3), null, null,
+            ConversationEntity.ENGINE_LANGGRAPH, "lg-sess-expired-confirm", 42L, 1
+        ));
+
+        assertThatThrownBy(() -> gateway.confirmExecution(
+            101L, "jwt-101", Set.of("AI:chat:use"), expiredConv.sessionUuid()
+        ))
+            .isInstanceOf(AiBusinessException.class)
+            .hasMessageContaining("超时过期");
+
+        assertThat(lastResumePayload.get()).isNotNull();
+        assertThat(lastResumePayload.get().action()).isEqualTo("CANCEL");
+        ConversationEntity refreshed = convRepo.findByUuidAndAccount(expiredConv.sessionUuid(), 101L)
+            .orElseThrow();
+        assertThat(refreshed.workflowStatus()).isEqualTo(WorkflowStatus.IDLE);
     }
 
     private static final class InMemoryConvRepo extends ConversationRepository {

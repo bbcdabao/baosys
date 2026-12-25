@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 恢复挂起中的 LangGraph 子图断点（{@code Command(resume=...)}）请求载荷。
+ * 恢复挂起中的 LangGraph 工作流断点（{@code Command(resume=...)}）请求载荷。
  *
  * <p>敏感槽位仅允许携带内存保险箱匿名票据 {@code vault://tk_...}，绝不携带明文密码。</p>
  */
@@ -25,7 +25,6 @@ public record RuntimeResumePayload(
     String bearerToken,
     RuntimeModelPayload primaryModel,
     RuntimeModelPayload fastModel,
-    List<RuntimeTemplatePayload> availableTemplates,
     List<RuntimeKnowledgeBasePayload> availableKnowledgeBases,
     List<RuntimeVisualWorkflowPayload> availableWorkflows,
     RuntimeModelPayload embeddingModel,
@@ -33,7 +32,7 @@ public record RuntimeResumePayload(
 ) {
 
     /**
-     * 兼容 Phase 2 构造签名。
+     * 轻量测试构造签名。
      */
     public RuntimeResumePayload(
         String sessionUuid,
@@ -52,7 +51,7 @@ public record RuntimeResumePayload(
         String bearerToken,
         RuntimeModelPayload primaryModel,
         RuntimeModelPayload fastModel,
-        List<RuntimeTemplatePayload> availableTemplates
+        List<RuntimeVisualWorkflowPayload> availableWorkflows
     ) {
         this(
             sessionUuid,
@@ -71,9 +70,8 @@ public record RuntimeResumePayload(
             bearerToken,
             primaryModel,
             fastModel,
-            availableTemplates,
             List.of(),
-            List.of(),
+            availableWorkflows,
             null,
             null
         );

@@ -137,9 +137,10 @@ async def test_rag_ingest_permission_isolation_and_streaming_citations() -> None
         json.dumps({"intent": "RAG", "matchedTemplateCode": None, "matchedKbIds": [101]}),
         "根据《外包账号安全管理规范》[1]，外包测试账号有效期默认 30 天。",
     ]
+    scripted_llm = ScriptedRagLlm(replies=replies)
     app = create_app(
         settings=RuntimeSettings(internal_token="rag-tok", checkpointer_backend="memory"),
-        model_builder=lambda cfg, timeout: ScriptedRagLlm(replies=replies),
+        model_builder=lambda cfg, timeout: scripted_llm,
         rag_service=rag_service,
     )
     headers = {"X-Internal-Token": "rag-tok"}
@@ -238,3 +239,102 @@ async def test_rag_ingest_permission_isolation_and_streaming_citations() -> None
             assert done_payload["route"] == "rag_qa"
             assert "30 天" in done_payload["replyText"]
             assert len(done_payload["citations"]) >= 1
+
+
+@pytest.mark.asyncio
+async def test_postgres_knowledge_store_wraps_chunk_save_in_transaction() -> None:
+    from contextlib import asynccontextmanager
+
+    from app.rag.chunker import ChunkItem
+    from app.rag.store import PostgresKnowledgeStore
+
+    events: list[str] = []
+
+    class _FakeCursor:
+        async def execute(self, sql: str, params: Any = None) -> None:
+            _ = params
+            first_word = sql.strip().split()[0].upper()
+            events.append(first_word)
+
+    class _FakeConn:
+        @asynccontextmanager
+        async def transaction(self) -> Any:
+            events.append("BEGIN")
+            try:
+                yield
+            except BaseException:
+                events.append("ROLLBACK")
+                raise
+            else:
+                events.append("COMMIT")
+
+        @asynccontextmanager
+        async def cursor(self) -> Any:
+            yield _FakeCursor()
+
+    class _FakePool:
+        @asynccontextmanager
+        async def connection(self) -> Any:
+            yield _FakeConn()
+
+    store = PostgresKnowledgeStore("postgresql://unused", ai_schema="ai")
+    store._pool = _FakePool()
+    store._has_pgvector_column = False
+
+    dim = await store.save_document_chunks(
+        knowledge_base_id=10,
+        document_id=20,
+        chunks=[ChunkItem(chunk_index=0, section_title="S1", content="hello", token_estimate=5)],
+        embeddings=[[0.1, 0.2, 0.3]],
+    )
+    assert dim == 3
+    assert events == ["BEGIN", "DELETE", "INSERT", "UPDATE", "UPDATE", "COMMIT"]
+
+
+@pytest.mark.asyncio
+async def test_chinese_token_extraction_and_followup_rag_query_expansion() -> None:
+    from app.graphs.rag_subgraph import execute_rag_qa
+    from app.rag.chunker import ChunkItem
+    from app.rag.store import extract_search_tokens
+
+    tokens = extract_search_tokens("请问外包人员的测试账号有效期是多少天？")
+    assert any("外包" in t for t in tokens)
+    assert any("有效期" in t or "测试账号" in t for t in tokens)
+
+    store = InMemoryKnowledgeStore()
+    store.register_kb(kb_id=201, name="账号安全制度", visibility_scope="ALL_AI_USERS")
+    store.register_document(doc_id=601, kb_id=201, title="外包测试账号管理办法")
+    await store.save_document_chunks(
+        knowledge_base_id=201,
+        document_id=601,
+        chunks=[
+            ChunkItem(
+                chunk_index=0,
+                section_title="有效期规定",
+                content="外包测试账号默认有效期为30天，到期前须经直属主管续期审批。",
+                token_estimate=28,
+            )
+        ],
+        embeddings=None,
+    )
+    rag_service = RagService(store=store)
+    scripted = ScriptedRagLlm(replies=["根据《外包测试账号管理办法》[1]，默认有效期为30天。"])
+    outcome = await execute_rag_qa(
+        user_text="那有效期呢？",
+        matched_kb_ids=[201],
+        recent_history=[
+            ("USER", "外包测试账号管理办法有哪些要求"),
+            ("ASSISTANT", "外包测试账号需要主管审批并遵守安全规范。"),
+        ],
+        config={
+            "configurable": {
+                "account_id": 101,
+                "permissions": ["AI:chat:use"],
+                "rag_service": rag_service,
+                "primary_model": RuntimeModelConfig(**_model_dict()),
+                "model_builder": lambda _c, _t: scripted,
+            }
+        },
+    )
+    assert len(outcome["citations"]) == 1
+    assert "30天" in outcome["reply_text"]

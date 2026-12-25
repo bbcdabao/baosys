@@ -48,6 +48,7 @@ class DslGraphState(TypedDict, total=False):
     user_query: str
     inputs: dict[str, Any]
     step_count: int
+    cancelled: bool
     node_outputs: dict[str, dict[str, Any]]
     node_traces: list[dict[str, Any]]
     citations: list[dict[str, Any]]
@@ -59,6 +60,7 @@ class DslGraphState(TypedDict, total=False):
     execution_http_status: int | None
     extracted_data: Any
     audit_id: int | None
+    step_results: list[dict[str, Any]]
 
 
 def _cfg(config: RunnableConfig) -> dict[str, Any]:
@@ -166,10 +168,33 @@ class DslWorkflowCompiler:
             if src in node_map and tgt in node_map:
                 outgoing.setdefault(src, []).append(edge)
 
+        streamable_llm_ids: set[str] = set()
+        for nid, node_def in node_map.items():
+            if str(node_def.get("type") or "") != "llm":
+                continue
+            cfg = dict(node_def.get("config") or {})
+            if bool(cfg.get("jsonMode", False)):
+                continue
+            if bool(cfg.get("streamToUser", False)):
+                streamable_llm_ids.add(nid)
+                continue
+            out_targets = [str(e.get("target") or "") for e in outgoing.get(nid, [])]
+            if out_targets and all(
+                str((node_map.get(t) or {}).get("type") or "") == "end" for t in out_targets
+            ):
+                streamable_llm_ids.add(nid)
+
         dsl_settings = dict(dsl.get("settings") or {})
         builder = StateGraph(DslGraphState)
         for nid, node_def in node_map.items():
-            builder.add_node(nid, self._make_node_runner(node_def, dsl_settings))
+            builder.add_node(
+                nid,
+                self._make_node_runner(
+                    node_def,
+                    dsl_settings,
+                    stream_to_user=nid in streamable_llm_ids,
+                ),
+            )
 
         builder.add_edge(START, start_id)
 
@@ -184,23 +209,42 @@ class DslWorkflowCompiler:
                 builder.add_edge(nid, END)
                 continue
 
-            has_conditions = ntype == "condition" or len(out_edges) > 1 or any(
-                e.get("condition") for e in out_edges
+            is_non_confirm_human_input = (
+                ntype == "human_input"
+                and str((node_def.get("config") or {}).get("widgetType") or "TEXT").upper()
+                != "CONFIRM_CARD"
+            )
+            has_conditions = (
+                ntype == "condition"
+                or is_non_confirm_human_input
+                or len(out_edges) > 1
+                or any(e.get("condition") for e in out_edges)
             )
             if not has_conditions:
                 builder.add_edge(nid, str(out_edges[0]["target"]))
             else:
                 path_map: dict[str, Any] = {str(e["target"]): str(e["target"]) for e in out_edges}
                 path_map["__END__"] = END
-                builder.add_conditional_edges(nid, self._make_branch_router(out_edges), path_map)
+                builder.add_conditional_edges(
+                    nid,
+                    self._make_branch_router(out_edges, stop_on_cancel=is_non_confirm_human_input),
+                    path_map,
+                )
 
         return builder.compile(checkpointer=checkpointer)
 
-    def _make_branch_router(self, out_edges: list[dict[str, Any]]) -> Any:
+    def _make_branch_router(
+        self,
+        out_edges: list[dict[str, Any]],
+        *,
+        stop_on_cancel: bool = False,
+    ) -> Any:
         conditional_edges = [e for e in out_edges if e.get("condition")]
         default_edges = [e for e in out_edges if e.get("isDefault") or not e.get("condition")]
 
         def route_fn(state: DslGraphState) -> str:
+            if stop_on_cancel and state.get("cancelled"):
+                return "__END__"
             ctx = dict(state.get("node_outputs") or {})
             for edge in conditional_edges:
                 if evaluate_condition(str(edge.get("condition")), ctx):
@@ -215,6 +259,8 @@ class DslWorkflowCompiler:
         self,
         node_def: dict[str, Any],
         dsl_settings: dict[str, Any] | None = None,
+        *,
+        stream_to_user: bool = False,
     ) -> Any:
         node_id = str(node_def["id"])
         node_type = str(node_def.get("type") or "")
@@ -225,7 +271,7 @@ class DslWorkflowCompiler:
         if node_type == "start":
             inner = self._build_start_node(node_id, label)
         elif node_type == "llm":
-            inner = self._build_llm_node(node_id, label, node_cfg)
+            inner = self._build_llm_node(node_id, label, node_cfg, stream_to_user=stream_to_user)
         elif node_type == "knowledge_retrieval":
             inner = self._build_kb_node(node_id, label, node_cfg)
         elif node_type == "condition":
@@ -311,7 +357,14 @@ class DslWorkflowCompiler:
 
         return start_node
 
-    def _build_llm_node(self, node_id: str, label: str, node_cfg: dict[str, Any]) -> Any:
+    def _build_llm_node(
+        self,
+        node_id: str,
+        label: str,
+        node_cfg: dict[str, Any],
+        *,
+        stream_to_user: bool = False,
+    ) -> Any:
         async def llm_node(state: DslGraphState, config: RunnableConfig) -> dict[str, Any]:
             started = time.perf_counter()
             cfg = _cfg(config)
@@ -337,10 +390,17 @@ class DslWorkflowCompiler:
             if json_mode:
                 rendered_sys += "\n请严格输出单个合法 JSON 对象，不要附加解释文字。"
 
+            invoke_config: RunnableConfig = config
+            if stream_to_user and not json_mode:
+                existing_tags = list(config.get("tags") or [])
+                if "baosys_stream_output" not in existing_tags:
+                    existing_tags.append("baosys_stream_output")
+                invoke_config = {**config, "tags": existing_tags}
+
             model = builder(model_cfg, timeout)
             ai_msg = await model.ainvoke(
                 [SystemMessage(content=rendered_sys), HumanMessage(content=rendered_prompt)],
-                config=config,
+                config=invoke_config,
             )
             text = (ai_msg.content if isinstance(ai_msg.content, str) else str(ai_msg.content)).strip()
             node_out: dict[str, Any] = {"text": text}
@@ -400,7 +460,8 @@ class DslWorkflowCompiler:
                 hits = list(res.get("hits") or [])
 
             context_text = "\n\n".join(
-                f"[{h['index']}] 《{h['documentTitle']}》：{h['snippet']}" for h in hits
+                f"[{h.get('index', idx)}] 《{h.get('documentTitle', '')}》：{h.get('snippet', '')}"
+                for idx, h in enumerate(hits, start=1)
             )
             node_out = {"query": query, "context": context_text, "hits": hits, "hitCount": len(hits)}
             outputs[node_id] = node_out
@@ -446,8 +507,8 @@ class DslWorkflowCompiler:
         node_cfg: dict[str, Any],
     ) -> Any:
         async def human_input_node(state: DslGraphState, config: RunnableConfig) -> dict[str, Any]:
-            _ = config
             started = time.perf_counter()
+            cfg = _cfg(config)
             outputs = dict(state.get("node_outputs") or {})
             widget_type = str(node_cfg.get("widgetType") or "TEXT").upper()
             slot_key = str(node_cfg.get("slotKey") or node_id)
@@ -465,6 +526,13 @@ class DslWorkflowCompiler:
             wf_code = state.get("workflow_code") or "visual_workflow"
             wf_id = state.get("workflow_id")
             wf_ver = state.get("workflow_version")
+            template_id = node_cfg.get("templateId") or node_cfg.get("apiTemplateId")
+            prefill_raw = render_value(node_cfg.get("prefillMappings") or {}, outputs)
+            prefill_values = (
+                {str(k): v for k, v in prefill_raw.items() if v is not None and v != ""}
+                if isinstance(prefill_raw, dict)
+                else {}
+            )
 
             if widget_type == "CONFIRM_CARD":
                 workflow_view = {
@@ -488,7 +556,120 @@ class DslWorkflowCompiler:
                     "activeWidget": None,
                     "stepNames": [],
                 }
+            elif widget_type == "MINI_FORM" or (template_id is not None and node_cfg.get("slotKeys")):
+                fields: list[dict[str, Any]] = []
+                executor: JavaExecutorClient | None = cfg.get("java_executor")
+                slot_keys = [str(k) for k in (node_cfg.get("slotKeys") or []) if str(k).strip()]
+                if template_id is not None and executor is not None:
+                    try:
+                        fields = await executor.load_widget_fields(
+                            template_id=int(template_id),
+                            slot_keys=slot_keys,
+                            current_values=prefill_values,
+                            bearer_token=str(cfg.get("bearer_token") or ""),
+                            trace_id=str(cfg.get("trace_id") or ""),
+                        )
+                    except Exception:  # noqa: BLE001
+                        fields = []
+
+                if not fields:
+                    raw_fields = node_cfg.get("fields") or []
+                    for rf in raw_fields:
+                        if not isinstance(rf, dict):
+                            continue
+                        fk = str(rf.get("slotKey") or "").strip()
+                        if not fk:
+                            continue
+                        fwt = str(rf.get("widgetType") or "TEXT").upper()
+                        fsens = bool(rf.get("sensitive", fwt == "PASSWORD"))
+                        fvtype = str(
+                            rf.get("valueType")
+                            or (
+                                "PASSWORD"
+                                if fsens
+                                else "NUMBER"
+                                if fwt == "NUMBER"
+                                else "BOOLEAN"
+                                if fwt == "SWITCH"
+                                else "STRING_LIST"
+                                if fwt in ("MULTI_SELECT", "CHECKBOX_GROUP", "TREE_SELECT")
+                                else "STRING"
+                            )
+                        )
+                        fields.append(
+                            {
+                                "slotKey": fk,
+                                "label": str(rf.get("label") or fk),
+                                "valueType": fvtype,
+                                "widgetType": fwt,
+                                "required": bool(rf.get("required", True)),
+                                "sensitive": fsens,
+                                "placeholder": str(rf.get("prompt") or f"请填写{rf.get('label') or fk}"),
+                                "helpText": str(rf.get("prompt") or ""),
+                                "currentValue": None if fsens else prefill_values.get(fk),
+                                "options": rf.get("options") or [],
+                                "validation": rf.get("validation") or {},
+                                "allowCustomInput": bool(rf.get("allowCustomInput", False)),
+                                "includeParentValue": bool(rf.get("includeParentValue", False)),
+                            }
+                        )
+
+                slot_views = [
+                    {
+                        "slotKey": f["slotKey"],
+                        "label": f["label"],
+                        "valueType": f.get("valueType") or "STRING",
+                        "required": bool(f.get("required", True)),
+                        "sensitive": bool(f.get("sensitive", False)),
+                        "filled": (
+                            not bool(f.get("sensitive", False))
+                            and f["slotKey"] in prefill_values
+                        ),
+                        "displayValue": (
+                            None
+                            if bool(f.get("sensitive", False))
+                            else (
+                                str(prefill_values[f["slotKey"]])
+                                if f["slotKey"] in prefill_values
+                                else None
+                            )
+                        ),
+                        "promptQuestion": f.get("helpText") or prompt,
+                    }
+                    for f in fields
+                ]
+                first_field = fields[0] if fields else None
+                workflow_view = {
+                    "status": "SLOT_COLLECTING",
+                    "templateCode": wf_code,
+                    "templateName": label,
+                    "currentSlotKey": first_field["slotKey"] if first_field else slot_key,
+                    "currentSlotLabel": first_field["label"] if first_field else field_label,
+                    "currentSlotSensitive": bool(first_field.get("sensitive")) if first_field else False,
+                    "slots": slot_views,
+                    "lookupCandidates": [],
+                    "pendingConfirmation": None,
+                    "activeWidget": {
+                        "mode": "MINI_FORM" if len(fields) > 1 else "SINGLE",
+                        "title": field_label,
+                        "description": prompt,
+                        "submitLabel": "提交参数",
+                        "fields": fields,
+                    },
+                    "stepNames": [],
+                }
             else:
+                inferred_value_type = (
+                    "PASSWORD"
+                    if sensitive
+                    else "NUMBER"
+                    if widget_type == "NUMBER"
+                    else "BOOLEAN"
+                    if widget_type == "SWITCH"
+                    else "STRING_LIST"
+                    if widget_type in ("MULTI_SELECT", "CHECKBOX_GROUP", "TREE_SELECT")
+                    else "STRING"
+                )
                 workflow_view = {
                     "status": "SLOT_COLLECTING",
                     "templateCode": wf_code,
@@ -500,7 +681,7 @@ class DslWorkflowCompiler:
                         {
                             "slotKey": slot_key,
                             "label": field_label,
-                            "valueType": "PASSWORD" if sensitive else "STRING",
+                            "valueType": inferred_value_type,
                             "required": True,
                             "sensitive": sensitive,
                             "filled": False,
@@ -519,12 +700,13 @@ class DslWorkflowCompiler:
                             {
                                 "slotKey": slot_key,
                                 "label": field_label,
-                                "valueType": "PASSWORD" if sensitive else "STRING",
+                                "valueType": inferred_value_type,
                                 "widgetType": widget_type,
                                 "required": True,
                                 "sensitive": sensitive,
                                 "placeholder": prompt,
                                 "helpText": prompt,
+                                "currentValue": None if sensitive else prefill_values.get(slot_key),
                                 "options": node_cfg.get("options") or [],
                                 "validation": {},
                                 "allowCustomInput": False,
@@ -555,23 +737,87 @@ class DslWorkflowCompiler:
                 )
                 if action == "CANCEL" or (action == "USER_REPLY" and message.lower() in CANCEL_KEYWORDS):
                     approved = False
-                node_out: dict[str, Any] = {"approved": approved, "cancelled": not approved}
-            elif sensitive:
-                ticket = (
-                    resume_dict.get("vaultTicket")
-                    or (resume_dict.get("sensitiveTickets") or {}).get(slot_key)
-                    or ""
-                )
-                node_out = {"vaultTicket": str(ticket), "filled": str(ticket).startswith("vault://tk_")}
+                node_out: dict[str, Any] = {
+                    "approved": approved,
+                    "confirmed": approved,
+                    "cancelled": not approved,
+                }
             else:
-                values = resume_dict.get("values") if isinstance(resume_dict.get("values"), dict) else {}
-                val = values.get(slot_key) if slot_key in values else message
-                node_out = {"value": val, slot_key: val}
+                is_cancelled = action == "CANCEL" or (
+                    action == "USER_REPLY" and message.lower() in CANCEL_KEYWORDS
+                )
+                if is_cancelled:
+                    node_out = {"cancelled": True, "filled": False}
+                    outputs[node_id] = node_out
+                    elapsed = int((time.perf_counter() - started) * 1000)
+                    return {
+                        "node_outputs": outputs,
+                        "cancelled": True,
+                        "reply_text": "已取消当前工作流操作，未产生任何数据变更。",
+                        "node_traces": _append_trace(
+                            state.get("node_traces"),
+                            node_id=node_id,
+                            node_type="human_input",
+                            label=label,
+                            state="cancelled",
+                            latency_ms=elapsed,
+                            output_preview=node_out,
+                        ),
+                    }
+                if widget_type == "MINI_FORM" or (template_id is not None and node_cfg.get("slotKeys")):
+                    submitted_vals = (
+                        dict(resume_dict.get("values"))
+                        if isinstance(resume_dict.get("values"), dict)
+                        else {}
+                    )
+                    submitted_tickets = (
+                        dict(resume_dict.get("sensitiveTickets"))
+                        if isinstance(resume_dict.get("sensitiveTickets"), dict)
+                        else {}
+                    )
+                    single_ticket = str(resume_dict.get("vaultTicket") or "").strip()
+                    single_slot_key = str(resume_dict.get("slotKey") or "").strip()
+                    if single_ticket and single_slot_key:
+                        submitted_tickets[single_slot_key] = single_ticket
+
+                    merged_form: dict[str, Any] = {**prefill_values, **submitted_vals}
+                    merged_form.update(submitted_tickets)
+                    node_out = {
+                        **merged_form,
+                        "values": merged_form,
+                        "cancelled": False,
+                    }
+                    if submitted_tickets:
+                        first_ticket = next(iter(submitted_tickets.values()))
+                        node_out["vaultTicket"] = str(first_ticket)
+                        node_out["ticket"] = str(first_ticket)
+                elif sensitive:
+                    ticket = (
+                        resume_dict.get("vaultTicket")
+                        or (resume_dict.get("sensitiveTickets") or {}).get(slot_key)
+                        or ""
+                    )
+                    ticket_str = str(ticket)
+                    node_out = {
+                        "vaultTicket": ticket_str,
+                        "ticket": ticket_str,
+                        "filled": ticket_str.startswith("vault://tk_"),
+                        "cancelled": False,
+                    }
+                else:
+                    values = (
+                        resume_dict.get("values")
+                        if isinstance(resume_dict.get("values"), dict)
+                        else {}
+                    )
+                    val = values.get(slot_key) if slot_key in values else message
+                    node_out = {"value": val, slot_key: val, "cancelled": False}
 
             outputs[node_id] = node_out
             elapsed = int((time.perf_counter() - started) * 1000)
             return {
                 "node_outputs": outputs,
+                "cancelled": False,
                 "node_traces": _append_trace(
                     state.get("node_traces"),
                     node_id=node_id,
@@ -593,6 +839,86 @@ class DslWorkflowCompiler:
             dry_run = bool(cfg.get("dry_run", False))
             execute_http_in_dry_run = bool(cfg.get("execute_http_in_dry_run", False))
 
+            # Bound API Connector (ApiTemplate) mode: reuse template steps, renderer & audit cleanly.
+            raw_template_id = node_cfg.get("apiTemplateId") or node_cfg.get("templateId")
+            if raw_template_id is not None and str(raw_template_id).strip():
+                template_id = int(raw_template_id)
+                rendered_slots = render_value(node_cfg.get("slotMappings") or {}, outputs)
+                slot_values = (
+                    {str(k): v for k, v in rendered_slots.items() if v is not None}
+                    if isinstance(rendered_slots, dict)
+                    else {}
+                )
+                if dry_run and not execute_http_in_dry_run:
+                    preview = {
+                        "success": True,
+                        "httpStatus": 200,
+                        "bizCode": None,
+                        "dryRunPreview": True,
+                        "apiTemplateId": template_id,
+                        "apiTemplateCode": str(node_cfg.get("apiTemplateCode") or ""),
+                        "slotValuesPreview": mask_sensitive_preview(slot_values),
+                        "data": {"mocked": True},
+                    }
+                    outputs[node_id] = preview
+                    elapsed = int((time.perf_counter() - started) * 1000)
+                    return {
+                        "node_outputs": outputs,
+                        "node_traces": _append_trace(
+                            state.get("node_traces"),
+                            node_id=node_id,
+                            node_type="http_api",
+                            label=label,
+                            state="dry_run_preview",
+                            latency_ms=elapsed,
+                            output_preview=preview,
+                        ),
+                    }
+
+                executor: JavaExecutorClient = cfg["java_executor"]
+                res = await executor.execute_template_steps(
+                    account_id=int(cfg["account_id"]),
+                    conversation_id=cfg.get("conversation_id"),
+                    session_uuid=str(cfg.get("session_uuid") or cfg.get("thread_id")),
+                    template_id=template_id,
+                    slot_values=slot_values,
+                    bearer_token=str(cfg.get("bearer_token") or ""),
+                    llm_model_used=state.get("model_used"),
+                    trace_id=str(cfg.get("trace_id") or ""),
+                    dry_run=False,
+                )
+                step_results = list(res.get("stepResults") or [])
+                node_out = {
+                    "success": bool(res.get("success")),
+                    "httpStatus": res.get("httpStatus"),
+                    "bizCode": res.get("bizCode"),
+                    "data": res.get("extractedData"),
+                    "errorMessage": res.get("errorMessage"),
+                    "auditId": res.get("auditId"),
+                    "stepResults": step_results,
+                }
+                outputs[node_id] = node_out
+                elapsed = int((time.perf_counter() - started) * 1000)
+                return {
+                    "node_outputs": outputs,
+                    "executed": True,
+                    "execution_success": node_out["success"],
+                    "execution_http_status": node_out["httpStatus"],
+                    "extracted_data": node_out["data"],
+                    "audit_id": node_out["auditId"],
+                    "step_results": step_results,
+                    "node_traces": _append_trace(
+                        state.get("node_traces"),
+                        node_id=node_id,
+                        node_type="http_api",
+                        label=label,
+                        state="done" if node_out["success"] else "error",
+                        latency_ms=elapsed,
+                        output_preview=node_out,
+                        error_message=node_out.get("errorMessage"),
+                    ),
+                }
+
             service_code = str(node_cfg.get("targetServiceCode") or "")
             method = str(node_cfg.get("method") or "GET").upper()
             rendered_path = str(render_value(node_cfg.get("path") or "/", outputs))
@@ -611,7 +937,7 @@ class DslWorkflowCompiler:
             sensitive_keys = [str(k) for k in (node_cfg.get("sensitiveKeys") or [])]
 
             # Build flat slot_values map so Java SafeTemplateRenderer can resolve any vault://tk_ tickets safely
-            slot_values: dict[str, Any] = {}
+            slot_values = {}
             body_template_str: str | None = None
             if isinstance(rendered_body_obj, dict):
                 normalized_body: dict[str, Any] = {}
@@ -631,6 +957,7 @@ class DslWorkflowCompiler:
                 preview = {
                     "success": True,
                     "httpStatus": 200,
+                    "bizCode": None,
                     "dryRunPreview": True,
                     "targetServiceCode": service_code,
                     "method": method,
@@ -653,7 +980,7 @@ class DslWorkflowCompiler:
                     ),
                 }
 
-            executor: JavaExecutorClient = cfg["java_executor"]
+            executor = cfg["java_executor"]
             res = await executor.execute_http(
                 account_id=int(cfg["account_id"]),
                 conversation_id=cfg.get("conversation_id"),
@@ -677,6 +1004,7 @@ class DslWorkflowCompiler:
             node_out = {
                 "success": bool(res.get("success")),
                 "httpStatus": res.get("httpStatus"),
+                "bizCode": res.get("bizCode"),
                 "data": res.get("extractedData"),
                 "errorMessage": res.get("errorMessage"),
                 "auditId": res.get("auditId"),

@@ -39,8 +39,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -54,6 +57,7 @@ import tools.jackson.databind.ObjectMapper;
 public class KnowledgeBaseAppService {
 
     private static final Logger LOG = LoggerFactory.getLogger(KnowledgeBaseAppService.class);
+    private static final int ASYNC_TEXT_THRESHOLD_BYTES = 32 * 1024;
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of(
         ".md", ".markdown", ".txt", ".pdf", ".docx", ".html", ".htm", ".json", ".csv"
     );
@@ -67,7 +71,9 @@ public class KnowledgeBaseAppService {
     private final AiRuntimeClient runtimeClient;
     private final AiKnowledgeProperties kbProperties;
     private final ObjectMapper objectMapper;
+    private final Executor asyncIngestExecutor;
 
+    @Autowired
     public KnowledgeBaseAppService(
         KnowledgeBaseRepository repository,
         ModelRoutingService modelRoutingService,
@@ -75,11 +81,35 @@ public class KnowledgeBaseAppService {
         AiKnowledgeProperties kbProperties,
         ObjectMapper objectMapper
     ) {
+        this(
+            repository,
+            modelRoutingService,
+            runtimeClient,
+            kbProperties,
+            objectMapper,
+            task -> Thread.ofVirtual().name("ai-kb-ingest-", 0).start(task)
+        );
+    }
+
+    /**
+     * 允许单测注入确定性执行器的构造器。
+     */
+    public KnowledgeBaseAppService(
+        KnowledgeBaseRepository repository,
+        ModelRoutingService modelRoutingService,
+        AiRuntimeClient runtimeClient,
+        AiKnowledgeProperties kbProperties,
+        ObjectMapper objectMapper,
+        Executor asyncIngestExecutor
+    ) {
         this.repository = repository;
         this.modelRoutingService = modelRoutingService;
         this.runtimeClient = runtimeClient;
         this.kbProperties = kbProperties;
         this.objectMapper = objectMapper;
+        this.asyncIngestExecutor = asyncIngestExecutor == null
+            ? task -> Thread.ofVirtual().name("ai-kb-ingest-", 0).start(task)
+            : asyncIngestExecutor;
     }
 
     public List<KnowledgeBaseResponse> listKnowledgeBases(String keyword) {
@@ -216,6 +246,9 @@ public class KnowledgeBaseAppService {
             null,
             null
         ));
+        if (bytes.length > ASYNC_TEXT_THRESHOLD_BYTES) {
+            return ingestDocumentAsync(kb, doc, bytes);
+        }
         return ingestDocument(kb, doc, bytes);
     }
 
@@ -283,7 +316,7 @@ public class KnowledgeBaseAppService {
             null,
             null
         ));
-        return ingestDocument(kb, doc, bytes);
+        return ingestDocumentAsync(kb, doc, bytes);
     }
 
     public KnowledgeDocumentResponse reindexDocument(long kbId, long docId) {
@@ -291,6 +324,9 @@ public class KnowledgeBaseAppService {
         KnowledgeDocumentEntity doc = repository.findDocumentById(kbId, docId)
             .orElseThrow(() -> new AiBusinessException(HttpStatus.NOT_FOUND, "AI_404_402", "知识库文档不存在"));
         byte[] bytes = loadDocumentBytes(doc);
+        if (doc.rawText() == null || (bytes != null && bytes.length > ASYNC_TEXT_THRESHOLD_BYTES)) {
+            return ingestDocumentAsync(kb, doc, bytes);
+        }
         return ingestDocument(kb, doc, bytes);
     }
 
@@ -362,13 +398,52 @@ public class KnowledgeBaseAppService {
         ));
     }
 
+    private KnowledgeDocumentResponse ingestDocumentAsync(
+        KnowledgeBaseEntity kb,
+        KnowledgeDocumentEntity doc,
+        byte[] fileBytes
+    ) {
+        KnowledgeDocumentEntity indexing = repository.updateDocumentStatus(
+            doc.id(),
+            KnowledgeDocumentStatus.INDEXING,
+            null,
+            0
+        );
+        Map<String, String> mdcContext = MDC.getCopyOfContextMap();
+        asyncIngestExecutor.execute(() -> {
+            Map<String, String> previousMdc = MDC.getCopyOfContextMap();
+            try {
+                if (mdcContext != null) {
+                    MDC.setContextMap(mdcContext);
+                } else {
+                    MDC.clear();
+                }
+                executeIngestCall(kb, indexing, fileBytes);
+            } finally {
+                if (previousMdc != null) {
+                    MDC.setContextMap(previousMdc);
+                } else {
+                    MDC.clear();
+                }
+            }
+        });
+        return toDocResponse(indexing);
+    }
+
     private KnowledgeDocumentResponse ingestDocument(
         KnowledgeBaseEntity kb,
         KnowledgeDocumentEntity doc,
         byte[] fileBytes
     ) {
         repository.updateDocumentStatus(doc.id(), KnowledgeDocumentStatus.INDEXING, null, 0);
+        return executeIngestCall(kb, doc, fileBytes);
+    }
 
+    private KnowledgeDocumentResponse executeIngestCall(
+        KnowledgeBaseEntity kb,
+        KnowledgeDocumentEntity doc,
+        byte[] fileBytes
+    ) {
         try {
             RuntimeModelPayload embeddingModel = resolveOptionalModel(
                 ModelType.EMBEDDING,

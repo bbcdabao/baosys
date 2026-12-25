@@ -128,4 +128,25 @@ class WorkflowDslValidatorTest {
         assertThat(res.errors()).anyMatch(e -> e.contains("timeoutSeconds"));
         assertThat(res.warnings()).anyMatch(w -> w.contains("有向循环"));
     }
+
+    @Test
+    void acceptsHttpApiNodeBoundToApiTemplateIdWithoutCustomPath() {
+        Map<String, Object> dsl = Map.of(
+            "nodes", List.of(
+                Map.of("id", "n_start", "type", "start", "config", Map.of()),
+                Map.of("id", "n_api", "type", "http_api", "config", Map.of("apiTemplateId", 77)),
+                Map.of("id", "n_end", "type", "end", "config", Map.of("replyTemplate", "OK"))
+            ),
+            "edges", List.of(
+                Map.of("id", "e1", "source", "n_start", "target", "n_api"),
+                Map.of("id", "e2", "source", "n_api", "target", "n_end")
+            )
+        );
+
+        WorkflowValidationResponse res = validator.validate(dsl, WorkflowExposureMode.AUTO);
+
+        assertThat(res.valid()).isTrue();
+        assertThat(res.effectiveExposureMode()).isEqualTo("TOOL");
+        assertThat(res.errors()).isEmpty();
+    }
 }

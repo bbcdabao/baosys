@@ -4,6 +4,7 @@ export { default as WorkflowStepTimeline } from './WorkflowStepTimeline.vue'
 export { default as WorkflowWidgetCard } from './WorkflowWidgetCard.vue'
 export type {
   AiHttpMethodType,
+  AiKnowledgeCitation,
   AiPendingConfirmation,
   AiRiskLevel,
   AiSlotValueType,

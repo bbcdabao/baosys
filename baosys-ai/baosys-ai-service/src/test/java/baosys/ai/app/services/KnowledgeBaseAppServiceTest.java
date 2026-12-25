@@ -22,6 +22,8 @@ import baosys.ai.infra.runtime.AiRuntimeProperties;
 import baosys.ai.infra.runtime.RuntimeKbIngestPayload;
 import baosys.ai.infra.runtime.RuntimeKbIngestResult;
 import baosys.ai.infra.runtime.RuntimeKbSearchPayload;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,7 +37,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockMultipartFile;
 import tools.jackson.databind.json.JsonMapper;
 
 class KnowledgeBaseAppServiceTest {
@@ -188,6 +193,75 @@ class KnowledgeBaseAppServiceTest {
         assertThat(failedDoc.errorMessage()).contains("无法连接 LangGraph 执行引擎");
     }
 
+    @Test
+    void uploadsFileDocumentAsynchronouslyAndPropagatesMdcTraceId(@TempDir Path tempDir) {
+        JsonMapper mapper = JsonMapper.builder().build();
+        AtomicReference<Runnable> pendingTask = new AtomicReference<>();
+        AtomicReference<String> observedTraceId = new AtomicReference<>();
+
+        AiRuntimeClient asyncClient = new AiRuntimeClient(new AiRuntimeProperties(), mapper) {
+            @Override
+            public RuntimeKbIngestResult ingestKnowledgeDocument(RuntimeKbIngestPayload payload) {
+                observedTraceId.set(MDC.get("traceId"));
+                return new RuntimeKbIngestResult(payload.documentId(), "READY", 4, 1536, null);
+            }
+        };
+        ModelRoutingService emptyRouting = new ModelRoutingService(null, null, mapper) {
+            @Override
+            public Optional<baosys.ai.infra.model.ResolvedModel> findModel(
+                baosys.ai.api.module.payloads.ModelType type,
+                Long preferredModelId,
+                Long templateModelId
+            ) {
+                return Optional.empty();
+            }
+        };
+        AiKnowledgeProperties props = new AiKnowledgeProperties();
+        props.setStorageDir(tempDir.toString());
+        KnowledgeBaseAppService asyncService = new KnowledgeBaseAppService(
+            kbRepo,
+            emptyRouting,
+            asyncClient,
+            props,
+            mapper,
+            pendingTask::set
+        );
+
+        var kb = asyncService.createKnowledgeBase(
+            101L,
+            new CreateKnowledgeBaseRequest(
+                "async_kb", "异步知识库", "", null, null, 600, 100,
+                KnowledgeVisibilityScope.ALL_AI_USERS, null, true
+            )
+        );
+        MockMultipartFile file = new MockMultipartFile(
+            "file",
+            "handbook.md",
+            "text/markdown",
+            "# 员工手册\n这是一份异步摄取文档。".getBytes(StandardCharsets.UTF_8)
+        );
+
+        MDC.put("traceId", "trace-kb-async-001");
+        KnowledgeDocumentResponse immediate;
+        try {
+            immediate = asyncService.uploadFileDocument(101L, kb.id(), file, null, null, null);
+        } finally {
+            MDC.clear();
+        }
+
+        // 文件上传后立即返回 INDEXING，不阻塞 HTTP 请求
+        assertThat(immediate.status()).isEqualTo(KnowledgeDocumentStatus.INDEXING);
+        assertThat(pendingTask.get()).isNotNull();
+
+        // 模拟虚拟线程后台执行并校验 MDC 透传与最终 READY 状态
+        pendingTask.get().run();
+        assertThat(observedTraceId.get()).isEqualTo("trace-kb-async-001");
+        List<KnowledgeDocumentResponse> docs = asyncService.listDocuments(kb.id());
+        assertThat(docs).hasSize(1);
+        assertThat(docs.get(0).status()).isEqualTo(KnowledgeDocumentStatus.READY);
+        assertThat(docs.get(0).chunkCount()).isEqualTo(4);
+    }
+
     private static final class InMemoryKbRepo extends KnowledgeBaseRepository {
 
         private final AtomicLong kbSeq = new AtomicLong(1L);
@@ -240,6 +314,13 @@ class KnowledgeBaseAppServiceTest {
         @Override
         public Map<Long, long[]> countDocumentsAndChunksByKbIds() {
             return new HashMap<>();
+        }
+
+        @Override
+        public List<KnowledgeDocumentEntity> findDocumentsByKbId(long kbId) {
+            return docs.values().stream()
+                .filter(d -> d.knowledgeBaseId() == kbId)
+                .toList();
         }
 
         @Override

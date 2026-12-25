@@ -4,6 +4,8 @@ import baosys.ai.api.module.payloads.CreateWorkflowRequest;
 import baosys.ai.api.module.payloads.DryRunWorkflowRequest;
 import baosys.ai.api.module.payloads.ModelType;
 import baosys.ai.api.module.payloads.PublishWorkflowRequest;
+import baosys.ai.api.module.payloads.ReplyMode;
+import baosys.ai.api.module.payloads.RiskLevel;
 import baosys.ai.api.module.payloads.RollbackWorkflowRequest;
 import baosys.ai.api.module.payloads.UpdateWorkflowDraftRequest;
 import baosys.ai.api.module.payloads.WorkflowExposureMode;
@@ -16,6 +18,9 @@ import baosys.ai.api.module.responses.WorkflowVersionResponse;
 import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.infra.model.ModelRoutingService;
 import baosys.ai.infra.model.ResolvedModel;
+import baosys.ai.infra.persistence.ApiTemplateEntity;
+import baosys.ai.infra.persistence.ApiTemplateRepository;
+import baosys.ai.infra.persistence.ApiTemplateSlotEntity;
 import baosys.ai.infra.persistence.VisualWorkflowEntity;
 import baosys.ai.infra.persistence.VisualWorkflowRepository;
 import baosys.ai.infra.persistence.VisualWorkflowVersionEntity;
@@ -23,6 +28,7 @@ import baosys.ai.infra.runtime.AiRuntimeClient;
 import baosys.ai.infra.runtime.RuntimeModelPayload;
 import baosys.ai.infra.runtime.RuntimeVisualWorkflowPayload;
 import baosys.ai.infra.runtime.RuntimeWorkflowDryRunPayload;
+import baosys.ai.infra.workflow.SensitiveSlotVault;
 import baosys.ai.infra.workflow.WorkflowDslValidator;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -55,6 +61,8 @@ public class VisualWorkflowAppService {
     private final ModelRoutingService modelRoutingService;
     private final AiRuntimeClient runtimeClient;
     private final WorkflowRunAppService workflowRunAppService;
+    private final SensitiveSlotVault sensitiveVault;
+    private final ApiTemplateRepository apiTemplateRepository;
     private final ObjectMapper objectMapper;
 
     public VisualWorkflowAppService(
@@ -70,6 +78,29 @@ public class VisualWorkflowAppService {
             modelRoutingService,
             runtimeClient,
             null,
+            null,
+            null,
+            objectMapper
+        );
+    }
+
+    public VisualWorkflowAppService(
+        VisualWorkflowRepository repository,
+        WorkflowDslValidator validator,
+        ModelRoutingService modelRoutingService,
+        AiRuntimeClient runtimeClient,
+        WorkflowRunAppService workflowRunAppService,
+        SensitiveSlotVault sensitiveVault,
+        ObjectMapper objectMapper
+    ) {
+        this(
+            repository,
+            validator,
+            modelRoutingService,
+            runtimeClient,
+            workflowRunAppService,
+            sensitiveVault,
+            null,
             objectMapper
         );
     }
@@ -81,6 +112,8 @@ public class VisualWorkflowAppService {
         ModelRoutingService modelRoutingService,
         AiRuntimeClient runtimeClient,
         WorkflowRunAppService workflowRunAppService,
+        SensitiveSlotVault sensitiveVault,
+        ApiTemplateRepository apiTemplateRepository,
         ObjectMapper objectMapper
     ) {
         this.repository = repository;
@@ -88,6 +121,8 @@ public class VisualWorkflowAppService {
         this.modelRoutingService = modelRoutingService;
         this.runtimeClient = runtimeClient;
         this.workflowRunAppService = workflowRunAppService;
+        this.sensitiveVault = sensitiveVault;
+        this.apiTemplateRepository = apiTemplateRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -254,8 +289,8 @@ public class VisualWorkflowAppService {
     }
 
     /**
-     * 在线沙箱试运行：优先调用 Python LangGraph 动态编译器逐节点执行（隔离临时 Checkpointer），
-     * 若未开启 Runtime 则返回静态拓扑干跑预览。
+     * 在线沙箱试运行：调用 Python LangGraph 动态编译器逐节点执行（隔离临时 Checkpointer），
+     * 支持遇到 {@code human_input} 中断后的多轮交互恢复，敏感密码仍强制经由 Java 保险箱票据化。
      */
     public WorkflowDryRunResponse dryRunWorkflow(
         long accountId,
@@ -265,23 +300,36 @@ public class VisualWorkflowAppService {
         DryRunWorkflowRequest request
     ) {
         VisualWorkflowEntity wf = requireWorkflow(id);
+        boolean resuming = request.isResumeRequest();
+        String normalizedQuery = request.userQuery() == null ? "" : request.userQuery().trim();
+        if (!resuming && normalizedQuery.isBlank()) {
+            throw new AiBusinessException(
+                HttpStatus.BAD_REQUEST,
+                "AI_400_502",
+                "测试输入语句不能为空"
+            );
+        }
+
         Map<String, Object> targetDsl = request.draftDslOverride() != null && !request.draftDslOverride().isEmpty()
             ? request.draftDslOverride()
             : parseMap(wf.draftDslJson());
 
-        WorkflowValidationResponse validation = validator.validate(targetDsl, wf.exposureMode());
-        if (!validation.valid()) {
-            return new WorkflowDryRunResponse(
-                false,
-                "STATIC_VALIDATOR",
-                false,
-                null,
-                null,
-                List.of(),
-                List.of(),
-                "DSL 静态校验未通过：" + String.join("；", validation.errors()),
-                0
-            );
+        if (!resuming) {
+            WorkflowValidationResponse validation = validator.validate(targetDsl, wf.exposureMode());
+            if (!validation.valid()) {
+                return new WorkflowDryRunResponse(
+                    false,
+                    "STATIC_VALIDATOR",
+                    null,
+                    false,
+                    null,
+                    null,
+                    List.of(),
+                    List.of(),
+                    "DSL 静态校验未通过：" + String.join("；", validation.errors()),
+                    0
+                );
+            }
         }
 
         ResolvedModel primaryModel = modelRoutingService.requireModel(
@@ -289,9 +337,42 @@ public class VisualWorkflowAppService {
             request.llmModelId(),
             null
         );
+        RuntimeModelPayload fastModel = modelRoutingService.findFastLlmModel(primaryModel.id())
+            .map(RuntimeModelPayload::from)
+            .orElse(null);
         RuntimeModelPayload embeddingModel = resolveOptionalModel(ModelType.EMBEDDING);
         RuntimeModelPayload rerankModel = resolveOptionalModel(ModelType.RERANK);
         List<RuntimeVisualWorkflowPayload> authorizedFlows = loadAuthorizedPublishedCatalog(permissions, null, null);
+
+        String dryRunId = resuming ? request.dryRunId().trim() : null;
+        String resumeAction = resuming ? request.resumeAction().trim().toUpperCase() : null;
+        String resumeSlotKey = normalizeBlank(request.resumeSlotKey());
+        Map<String, Object> resumeValues = request.resumeValues() == null
+            ? Map.of()
+            : new LinkedHashMap<>(request.resumeValues());
+        Map<String, String> sensitiveTickets = new LinkedHashMap<>();
+        String primaryVaultTicket = null;
+        if (resuming && request.resumeSensitiveValues() != null && !request.resumeSensitiveValues().isEmpty()) {
+            if (sensitiveVault == null) {
+                throw new AiBusinessException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "AI_503_013",
+                    "敏感参数保险箱未初始化"
+                );
+            }
+            for (Map.Entry<String, String> entry : request.resumeSensitiveValues().entrySet()) {
+                if (entry.getValue() != null && !entry.getValue().isBlank()) {
+                    String key = entry.getKey().trim();
+                    String ticket = sensitiveVault.putForTicket(accountId, dryRunId, key, entry.getValue());
+                    if (ticket != null) {
+                        sensitiveTickets.put(key, ticket);
+                        if (primaryVaultTicket == null || key.equals(resumeSlotKey)) {
+                            primaryVaultTicket = ticket;
+                        }
+                    }
+                }
+            }
+        }
 
         WorkflowDryRunResponse response = runtimeClient.dryRunWorkflow(new RuntimeWorkflowDryRunPayload(
             wf.id(),
@@ -300,23 +381,35 @@ public class VisualWorkflowAppService {
             targetDsl,
             accountId,
             permissions == null ? List.of() : permissions.stream().sorted().toList(),
-            request.userQuery().trim(),
+            normalizedQuery,
             request.inputs() == null ? Map.of() : request.inputs(),
             Boolean.TRUE.equals(request.executeHttp()),
             bearerToken == null ? "" : bearerToken,
             RuntimeModelPayload.from(primaryModel),
-            null,
+            fastModel,
             embeddingModel,
             rerankModel,
-            authorizedFlows
+            authorizedFlows,
+            dryRunId,
+            resumeAction,
+            request.resumeMessage(),
+            resumeSlotKey,
+            primaryVaultTicket,
+            resumeValues,
+            sensitiveTickets
         ));
-        recordDryRunTrace(wf, accountId, request, response);
+
+        if (dryRunId != null && !response.interrupted() && sensitiveVault != null) {
+            sensitiveVault.clearSession(accountId, dryRunId);
+        }
+        recordDryRunTrace(wf, accountId, normalizedQuery, request, response);
         return response;
     }
 
     private void recordDryRunTrace(
         VisualWorkflowEntity wf,
         long accountId,
+        String normalizedQuery,
         DryRunWorkflowRequest request,
         WorkflowDryRunResponse response
     ) {
@@ -328,7 +421,7 @@ public class VisualWorkflowAppService {
             wf.workflowCode(),
             wf.publishedVersion() == null ? 0 : wf.publishedVersion(),
             accountId,
-            request.userQuery().trim(),
+            normalizedQuery,
             request.inputs() == null ? Map.of() : request.inputs(),
             response
         );
@@ -425,6 +518,292 @@ public class VisualWorkflowAppService {
         }
 
         return imported;
+    }
+
+    /**
+     * 基于已登记的 API 接口连接器一键生成标准可视化 LangGraph 工作流（幂等：已生成则直接返回）。
+     */
+    @Transactional
+    public WorkflowDetailResponse createFromApiTemplate(
+        long accountId,
+        long templateId,
+        boolean autoPublish
+    ) {
+        if (apiTemplateRepository == null) {
+            throw new AiBusinessException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "AI_503_501",
+                "接口模板仓储未初始化"
+            );
+        }
+        ApiTemplateEntity template = apiTemplateRepository.findById(templateId)
+            .orElseThrow(() -> new AiBusinessException(
+                HttpStatus.NOT_FOUND,
+                "AI_404_201",
+                "接口模板不存在: " + templateId
+            ));
+
+        String wfCode = buildWorkflowCodeForTemplate(template.templateCode());
+        Optional<VisualWorkflowEntity> existing = repository.findAll(wfCode).stream()
+            .filter(w -> wfCode.equals(w.workflowCode()))
+            .findFirst();
+        if (existing.isPresent()) {
+            return toDetail(existing.get());
+        }
+
+        List<ApiTemplateSlotEntity> slots = apiTemplateRepository.findSlotsByTemplateId(template.id());
+        Map<String, Object> generatedDsl = buildDslFromApiTemplate(template, slots);
+        boolean hasInteraction = validator.containsHumanInput(generatedDsl);
+        WorkflowExposureMode exposureMode = hasInteraction
+            ? WorkflowExposureMode.SUBGRAPH
+            : WorkflowExposureMode.TOOL;
+
+        WorkflowDetailResponse created = createWorkflow(
+            accountId,
+            new CreateWorkflowRequest(
+                wfCode,
+                template.name(),
+                template.intentDescription(),
+                template.targetSystemCode(),
+                exposureMode,
+                parseStringList(template.sampleUtterancesJson()),
+                template.requiredPermission(),
+                generatedDsl,
+                template.enabled()
+            )
+        );
+        if (autoPublish) {
+            publishWorkflow(accountId, created.id(), new PublishWorkflowRequest("由接口模板一键生成并发布"));
+            return getWorkflow(created.id());
+        }
+        return created;
+    }
+
+    private static String buildWorkflowCodeForTemplate(String templateCode) {
+        String base = "wf_tpl_" + templateCode.trim().replaceAll("[^A-Za-z0-9_]", "_");
+        return base.length() <= 64 ? base : base.substring(0, 64);
+    }
+
+    private static Map<String, Object> buildDslFromApiTemplate(
+        ApiTemplateEntity template,
+        List<ApiTemplateSlotEntity> slots
+    ) {
+        List<Map<String, Object>> nodes = new ArrayList<>();
+        List<Map<String, Object>> edges = new ArrayList<>();
+        int cursorX = 60;
+        int centerY = 180;
+        int edgeSeq = 1;
+
+        nodes.add(Map.of(
+            "id", "n_start",
+            "type", "start",
+            "label", "对话入口",
+            "position", Map.of("x", cursorX, "y", centerY),
+            "config", Map.of()
+        ));
+        String prevNodeId = "n_start";
+        cursorX += 270;
+
+        List<ApiTemplateSlotEntity> nonSensitiveSlots = slots.stream()
+            .filter(s -> !s.sensitive())
+            .toList();
+        boolean needsHumanForm = slots.stream().anyMatch(s -> s.required() || s.sensitive());
+        Map<String, Object> slotMappings = new LinkedHashMap<>();
+
+        if (!nonSensitiveSlots.isEmpty()) {
+            List<String> outputFields = nonSensitiveSlots.stream()
+                .map(ApiTemplateSlotEntity::slotKey)
+                .toList();
+            StringBuilder schemaHint = new StringBuilder("{");
+            for (int i = 0; i < nonSensitiveSlots.size(); i++) {
+                ApiTemplateSlotEntity s = nonSensitiveSlots.get(i);
+                if (i > 0) {
+                    schemaHint.append(", ");
+                }
+                schemaHint.append('"').append(s.slotKey()).append("\": \"")
+                    .append(s.label()).append('"');
+            }
+            schemaHint.append('}');
+
+            Map<String, Object> extractCfg = new LinkedHashMap<>();
+            extractCfg.put("modelRole", "FAST");
+            extractCfg.put("jsonMode", true);
+            extractCfg.put("outputFields", outputFields);
+            extractCfg.put(
+                "prompt",
+                "请从用户输入中提取以下参数 JSON（未提及的字段设为 null，严禁编造）："
+                    + schemaHint + "\n用户输入：{{n_start.userQuery}}"
+            );
+            nodes.add(Map.of(
+                "id", "n_extract",
+                "type", "llm",
+                "label", "提取已有参数",
+                "position", Map.of("x", cursorX, "y", centerY),
+                "config", extractCfg
+            ));
+            edges.add(Map.of("id", "e_" + (edgeSeq++), "source", prevNodeId, "target", "n_extract"));
+            prevNodeId = "n_extract";
+            cursorX += 270;
+            for (ApiTemplateSlotEntity s : nonSensitiveSlots) {
+                slotMappings.put(s.slotKey(), "{{n_extract." + s.slotKey() + "}}");
+            }
+        }
+
+        if (needsHumanForm) {
+            List<String> slotKeys = slots.stream().map(ApiTemplateSlotEntity::slotKey).toList();
+            Map<String, Object> prefillMappings = new LinkedHashMap<>();
+            for (ApiTemplateSlotEntity s : nonSensitiveSlots) {
+                prefillMappings.put(s.slotKey(), "{{n_extract." + s.slotKey() + "}}");
+            }
+            Map<String, Object> formCfg = new LinkedHashMap<>();
+            formCfg.put("widgetType", "MINI_FORM");
+            formCfg.put("templateId", template.id());
+            formCfg.put("label", "补全「" + template.name() + "」参数");
+            formCfg.put("prompt", "请核对并补全执行「" + template.name() + "」所需参数：");
+            formCfg.put("slotKeys", slotKeys);
+            formCfg.put("prefillMappings", prefillMappings);
+
+            nodes.add(Map.of(
+                "id", "n_form",
+                "type", "human_input",
+                "label", "参数采集微表单",
+                "position", Map.of("x", cursorX, "y", centerY),
+                "config", formCfg
+            ));
+            edges.add(Map.of("id", "e_" + (edgeSeq++), "source", prevNodeId, "target", "n_form"));
+            prevNodeId = "n_form";
+            cursorX += 270;
+
+            for (ApiTemplateSlotEntity s : slots) {
+                slotMappings.put(s.slotKey(), "{{n_form." + s.slotKey() + "}}");
+            }
+        }
+
+        boolean confirmRequired = template.confirmRequired()
+            || template.riskLevel() == RiskLevel.DANGEROUS;
+        if (confirmRequired) {
+            String confirmPrompt = template.confirmPromptTemplate() != null
+                && !template.confirmPromptTemplate().isBlank()
+                ? template.confirmPromptTemplate()
+                : "即将执行「" + template.name() + "」，请核对上方参数，确认执行吗？";
+            nodes.add(Map.of(
+                "id", "n_confirm",
+                "type", "human_input",
+                "label", "执行前二次确认",
+                "position", Map.of("x", cursorX, "y", centerY),
+                "config", Map.of(
+                    "widgetType", "CONFIRM_CARD",
+                    "riskLevel", template.riskLevel() == null ? "WRITE" : template.riskLevel().name(),
+                    "promptTemplate", confirmPrompt
+                )
+            ));
+            edges.add(Map.of("id", "e_" + (edgeSeq++), "source", prevNodeId, "target", "n_confirm"));
+            cursorX += 270;
+
+            nodes.add(Map.of(
+                "id", "n_branch",
+                "type", "condition",
+                "label", "是否确认执行",
+                "position", Map.of("x", cursorX, "y", centerY),
+                "config", Map.of()
+            ));
+            edges.add(Map.of("id", "e_" + (edgeSeq++), "source", "n_confirm", "target", "n_branch"));
+            prevNodeId = "n_branch";
+            cursorX += 270;
+
+            nodes.add(Map.of(
+                "id", "n_end_cancel",
+                "type", "end",
+                "label", "取消收尾",
+                "position", Map.of("x", cursorX, "y", centerY + 170),
+                "config", Map.of("replyTemplate", "已取消「" + template.name() + "」操作，未产生任何数据变更。")
+            ));
+            edges.add(Map.of(
+                "id", "e_" + (edgeSeq++),
+                "source", "n_branch",
+                "target", "n_end_cancel",
+                "isDefault", true,
+                "label", "取消"
+            ));
+        }
+
+        Map<String, Object> apiCfg = new LinkedHashMap<>();
+        apiCfg.put("apiTemplateId", template.id());
+        apiCfg.put("apiTemplateCode", template.templateCode());
+        apiCfg.put("method", template.httpMethod() == null ? "GET" : template.httpMethod().name());
+        apiCfg.put("path", template.pathTemplate());
+        apiCfg.put("slotMappings", slotMappings);
+
+        int apiY = confirmRequired ? centerY - 60 : centerY;
+        nodes.add(Map.of(
+            "id", "n_api",
+            "type", "http_api",
+            "label", "调用 " + template.name(),
+            "position", Map.of("x", cursorX, "y", apiY),
+            "config", apiCfg
+        ));
+        if (confirmRequired) {
+            edges.add(Map.of(
+                "id", "e_" + (edgeSeq++),
+                "source", prevNodeId,
+                "target", "n_api",
+                "condition", "{{n_confirm.approved}} == true",
+                "label", "已确认"
+            ));
+        } else {
+            edges.add(Map.of("id", "e_" + (edgeSeq++), "source", prevNodeId, "target", "n_api"));
+        }
+        prevNodeId = "n_api";
+        cursorX += 270;
+
+        if (template.replyMode() == ReplyMode.DIRECT_TEMPLATE
+            && template.directReplyTemplate() != null
+            && !template.directReplyTemplate().isBlank()) {
+            nodes.add(Map.of(
+                "id", "n_end",
+                "type", "end",
+                "label", "输出结果",
+                "position", Map.of("x", cursorX, "y", apiY),
+                "config", Map.of("replyTemplate", template.directReplyTemplate())
+            ));
+            edges.add(Map.of("id", "e_" + (edgeSeq++), "source", prevNodeId, "target", "n_end"));
+        } else {
+            String answerPrompt = template.answerPrompt() != null && !template.answerPrompt().isBlank()
+                ? template.answerPrompt()
+                : "请根据接口返回数据，用清晰简洁的中文向用户汇报「" + template.name() + "」的执行结果：";
+            nodes.add(Map.of(
+                "id", "n_summary",
+                "type", "llm",
+                "label", "结果整理回复",
+                "position", Map.of("x", cursorX, "y", apiY),
+                "config", Map.of(
+                    "modelRole", "DEFAULT",
+                    "jsonMode", false,
+                    "streamToUser", true,
+                    "prompt", answerPrompt
+                        + "\n执行状态：success={{n_api.success}}, httpStatus={{n_api.httpStatus}}, "
+                        + "error={{n_api.errorMessage}}\n返回数据：{{n_api.data}}"
+                )
+            ));
+            edges.add(Map.of("id", "e_" + (edgeSeq++), "source", prevNodeId, "target", "n_summary"));
+            cursorX += 270;
+
+            nodes.add(Map.of(
+                "id", "n_end",
+                "type", "end",
+                "label", "结束回复",
+                "position", Map.of("x", cursorX, "y", apiY),
+                "config", Map.of("replyTemplate", "{{n_summary.text}}")
+            ));
+            edges.add(Map.of("id", "e_" + (edgeSeq++), "source", "n_summary", "target", "n_end"));
+        }
+
+        Map<String, Object> dsl = new LinkedHashMap<>();
+        dsl.put("schemaVersion", "1.0");
+        dsl.put("settings", Map.of("recursionLimit", 25, "timeoutSeconds", 120));
+        dsl.put("nodes", nodes);
+        dsl.put("edges", edges);
+        return dsl;
     }
 
     private static Map<String, Object> buildStarterDsl(String name) {

@@ -140,6 +140,21 @@ public class VisualWorkflowController implements VisualWorkflowApi {
     }
 
     @Override
+    @PreAuthorize("hasAuthority('AI:workflow:create')")
+    public ApiResponse<WorkflowDetailResponse> createFromApiTemplate(
+        long templateId,
+        boolean autoPublish
+    ) {
+        long accountId = CurrentAccount.requireAccountId();
+        boolean allowPublish = autoPublish
+            && CurrentAccount.currentPermissions().contains("AI:workflow:publish");
+        return ApiResponse.success(
+            workflowService.createFromApiTemplate(accountId, templateId, allowPublish),
+            TraceIds.current()
+        );
+    }
+
+    @Override
     @PreAuthorize("hasAuthority('AI:workflow:list') or hasAuthority('AI:audit:list')")
     public ApiResponse<List<WorkflowRunSummaryResponse>> listWorkflowRuns(
         Long workflowId,

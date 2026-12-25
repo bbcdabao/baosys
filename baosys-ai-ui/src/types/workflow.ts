@@ -31,6 +31,7 @@ export interface WorkflowEdge {
   target: string
   condition?: string
   label?: string
+  isDefault?: boolean
 }
 
 export interface WorkflowDslSettings {
@@ -114,13 +115,17 @@ export interface WorkflowDryRunNodeTrace {
 export interface WorkflowDryRunResult {
   success: boolean
   engine: string
+  dryRunId?: string | null
   interrupted: boolean
   replyText?: string | null
   interruptPayload?: Record<string, unknown> | null
   nodeTraces: WorkflowDryRunNodeTrace[]
   citations?: Array<{
-    kbId: number
-    kbName: string
+    index?: number
+    knowledgeBaseId?: number
+    knowledgeBaseName?: string
+    kbId?: number
+    kbName?: string
     documentId: number
     documentTitle: string
     chunkIndex: number
@@ -155,11 +160,17 @@ export interface UpdateWorkflowDraftPayload {
 }
 
 export interface DryRunWorkflowPayload {
-  userQuery: string
+  userQuery?: string
   inputs?: Record<string, unknown>
   draftDslOverride?: WorkflowDsl
   executeHttp?: boolean
   llmModelId?: number | null
+  dryRunId?: string | null
+  resumeAction?: 'USER_REPLY' | 'SECURE_SLOT' | 'WIDGET_INPUT' | 'CONFIRM' | 'CANCEL' | null
+  resumeMessage?: string | null
+  resumeSlotKey?: string | null
+  resumeValues?: Record<string, unknown>
+  resumeSensitiveValues?: Record<string, string>
 }
 
 export interface WorkflowRunSummaryItem {

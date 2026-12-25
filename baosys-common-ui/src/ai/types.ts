@@ -87,3 +87,16 @@ export interface AiSubmitWidgetInputPayload {
   values: Record<string, unknown>
   sensitiveValues: Record<string, string>
 }
+
+export interface AiKnowledgeCitation {
+  index: number
+  knowledgeBaseId: number
+  knowledgeBaseName: string
+  documentId: number
+  documentTitle: string
+  chunkId: number
+  chunkIndex: number
+  sectionTitle: string | null
+  snippet: string
+  score: number
+}

@@ -113,13 +113,46 @@
             :class="msg.role === 'USER' ? 'is-user' : 'is-ai'"
           >
             <div class="bao-ai-bubble">
-              <div>{{ msg.content }}</div>
+              <div>
+                <template v-if="msg.content">{{ msg.content }}</template>
+                <span
+                  v-else-if="busy && msg.role === 'ASSISTANT'"
+                  class="bao-ai-streaming-stage"
+                >
+                  {{ streamingStage || labels.thinking }}
+                </span>
+              </div>
               <WorkflowStepTimeline
                 v-if="msg.stepResults && msg.stepResults.length > 0"
                 :steps="msg.stepResults"
               />
+              <details
+                v-if="msg.citations && msg.citations.length > 0"
+                class="bao-ai-citations"
+              >
+                <summary class="bao-ai-citations-summary">
+                  {{ labels.citations }} ({{ msg.citations.length }})
+                </summary>
+                <div
+                  v-for="cit in msg.citations"
+                  :key="`${cit.documentId}-${cit.chunkId}`"
+                  class="bao-ai-citation-item"
+                >
+                  <div class="bao-ai-citation-head">
+                    <ATag
+                      size="small"
+                      color="purple"
+                    >
+                      [{{ cit.index }}]
+                    </ATag>
+                    <strong>{{ cit.documentTitle }}</strong>
+                    <span class="bao-ai-citation-kb">{{ cit.knowledgeBaseName }}</span>
+                  </div>
+                  <div class="bao-ai-citation-snippet">{{ cit.snippet }}</div>
+                </div>
+              </details>
               <div
-                v-if="msg.role === 'ASSISTANT'"
+                v-if="msg.role === 'ASSISTANT' && msg.content"
                 class="bao-ai-bubble-actions"
               >
                 <AButton
@@ -236,7 +269,7 @@
 
 <script setup lang="ts">
 import { AxiosError } from 'axios'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import {
   Button as AButton,
   Checkbox as ACheckbox,
@@ -255,13 +288,19 @@ import '@arco-design/web-vue/es/input/style/css.js'
 import '@arco-design/web-vue/es/message/style/css.js'
 import '@arco-design/web-vue/es/space/style/css.js'
 import '@arco-design/web-vue/es/tag/style/css.js'
-import { refreshLogin } from '@baosys/common-ui/authCoordinator'
+import { authVersion, refreshLogin } from '@baosys/common-ui/authCoordinator'
 import { useLocale } from '@baosys/common-ui/i18n'
-import { createRequests, RequestError, type CsrfMode } from '@baosys/common-ui/request'
+import {
+  createRequests,
+  DEFAULT_CSRF_PATH,
+  RequestError,
+  type CsrfMode
+} from '@baosys/common-ui/request'
 import WorkflowConfirmCard from './WorkflowConfirmCard.vue'
 import WorkflowStepTimeline from './WorkflowStepTimeline.vue'
 import WorkflowWidgetCard from './WorkflowWidgetCard.vue'
 import type {
+  AiKnowledgeCitation,
   AiPendingConfirmation,
   AiSubmitWidgetInputPayload,
   AiWorkflowActiveWidget,
@@ -299,6 +338,7 @@ interface AssistantTurnResponse {
   replyText: string
   workflow: AssistantWorkflow
   stepResults?: AiWorkflowStepExecution[]
+  citations?: AiKnowledgeCitation[]
 }
 
 interface AssistantVoiceCaps {
@@ -311,6 +351,7 @@ interface AssistantMessage {
   role: 'USER' | 'ASSISTANT'
   content: string
   stepResults?: AiWorkflowStepExecution[]
+  citations?: AiKnowledgeCitation[]
 }
 
 const props = withDefaults(
@@ -368,7 +409,11 @@ const labels = computed(() =>
         transcribing: 'ASR...',
         placeholder: 'Type or speak a command...',
         send: 'Send',
-        emptyVoice: 'No speech detected'
+        emptyVoice: 'No speech detected',
+        routing: 'Analyzing intent...',
+        retrievingKb: 'Searching knowledge base...',
+        thinking: 'Thinking...',
+        citations: 'References'
       }
     : {
         fab: 'AI 助手',
@@ -389,13 +434,18 @@ const labels = computed(() =>
         transcribing: '识别中',
         placeholder: '输入指令或点左侧语音说话...',
         send: '发送',
-        emptyVoice: '未识别到有效语音'
+        emptyVoice: '未识别到有效语音',
+        routing: '正在分析意图...',
+        retrievingKb: '正在检索企业知识库...',
+        thinking: '正在思考...',
+        citations: '知识库引用'
       }
 )
 
 const visible = ref(false)
 const autoSpeak = ref(true)
 const busy = ref(false)
+const streamingStage = ref('')
 const sessionUuid = ref<string | null>(null)
 const workflow = ref<AssistantWorkflow | null>(null)
 const messages = ref<AssistantMessage[]>([])
@@ -406,6 +456,55 @@ const voiceCaps = ref<AssistantVoiceCaps>({ asrMode: 'BROWSER', ttsMode: 'BROWSE
 
 let seq = 1
 let capsLoaded = false
+let csrfDisabledCache = false
+let activeStreamController: AbortController | null = null
+
+const resolvePageContext = (): Record<string, string> => {
+  const ctx: Record<string, string> = {
+    systemCode: props.sourceSystemCode
+  }
+  if (typeof window !== 'undefined') {
+    if (window.location.pathname) ctx.path = window.location.pathname
+    if (window.location.hash) ctx.hash = window.location.hash
+  }
+  if (typeof document !== 'undefined' && document.title) {
+    ctx.title = document.title
+  }
+  return ctx
+}
+
+const resolveStreamCsrfHeader = async (): Promise<Record<string, string>> => {
+  if (props.csrfEnabled === false || csrfDisabledCache) {
+    return {}
+  }
+  const endpoint = props.csrfPath ?? DEFAULT_CSRF_PATH
+  try {
+    const resp = await fetch(endpoint, { method: 'GET', credentials: 'same-origin' })
+    if (!resp.ok) return {}
+    const raw = (await resp.json()) as Record<string, unknown>
+    const payload =
+      raw && typeof raw.data === 'object' && raw.data !== null
+        ? (raw.data as Record<string, unknown>)
+        : raw
+    if (payload.enabled === false) {
+      if (props.csrfEnabled !== true) csrfDisabledCache = true
+      return {}
+    }
+    if (typeof payload.headerName === 'string' && typeof payload.token === 'string') {
+      return { [payload.headerName]: payload.token }
+    }
+  } catch {
+    // Non-fatal: let the streaming POST proceed and surface server status if CSRF is required.
+  }
+  return {}
+}
+
+const abortActiveStream = (): void => {
+  if (activeStreamController) {
+    activeStreamController.abort()
+    activeStreamController = null
+  }
+}
 
 const voicePlayer = createVoicePlayer((text) =>
   aiRequests.post<VoiceTtsPayload, { text: string }>(
@@ -461,17 +560,28 @@ const openDrawer = async (): Promise<void> => {
 
 const handleDrawerClose = (): void => {
   stopSpeaking()
+  abortActiveStream()
 }
 
 const resetSession = (): void => {
   stopSpeaking()
+  abortActiveStream()
   sessionUuid.value = null
   workflow.value = null
   messages.value = []
   secureValue.value = ''
+  streamingStage.value = ''
 }
 
+onBeforeUnmount(() => {
+  stopSpeaking()
+  abortActiveStream()
+})
+
 const reportError = (err: unknown): void => {
+  if (err instanceof DOMException && err.name === 'AbortError') {
+    return
+  }
   if (err instanceof RequestError) {
     Message.error(err.traceId ? `${err.message} (${err.traceId})` : err.message)
   } else if (err instanceof Error) {
@@ -488,45 +598,183 @@ const applyResponse = async (res: AssistantTurnResponse): Promise<void> => {
     id: seq++,
     role: 'ASSISTANT',
     content: res.replyText,
-    stepResults: res.stepResults
+    stepResults: res.stepResults,
+    citations: res.citations
   })
   await scrollBottom()
   if (autoSpeak.value && res.replyText) void speakText(res.replyText)
+}
+
+const openSseStream = async (
+  body: Record<string, unknown>,
+  signal: AbortSignal
+): Promise<Response> => {
+  const sendFetch = async (): Promise<Response> => {
+    const csrfHeaders = await resolveStreamCsrfHeader()
+    return fetch(`${props.aiApiPrefix}/chat/turns/stream`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...csrfHeaders
+      },
+      body: JSON.stringify(body),
+      signal
+    })
+  }
+
+  let response = await sendFetch()
+  if (response.status === 401) {
+    const sentVersion = authVersion()
+    await refreshLogin(
+      sentVersion,
+      async () => {
+        await aiRequests.perform<void>(
+          { method: 'POST', url: `${authPrefix}/refresh`, data: {} },
+          true
+        )
+      },
+      (failure) => failure instanceof AxiosError && failure.response?.status === 401
+    )
+    response = await sendFetch()
+  }
+  return response
 }
 
 const sendMessage = async (text: string, inputMode: 'TEXT' | 'VOICE' = 'TEXT'): Promise<void> => {
   const trimmed = text.trim()
   if (!trimmed || busy.value) return
   stopSpeaking()
+  abortActiveStream()
   const mask = workflow.value?.currentSlotSensitive === true
   messages.value.push({ id: seq++, role: 'USER', content: mask ? '******' : trimmed })
   draft.value = ''
   await scrollBottom()
+
+  const placeholderId = seq++
+  messages.value.push({ id: placeholderId, role: 'ASSISTANT', content: '' })
+  await scrollBottom()
+
   busy.value = true
+  streamingStage.value = labels.value.routing
+  const controller = new AbortController()
+  activeStreamController = controller
+
   try {
-    const res = await aiRequests.post<
-      AssistantTurnResponse,
-      {
-        sessionUuid?: string
-        sourceSystemCode: string
-        message: string
-        inputMode: 'TEXT' | 'VOICE'
-      }
-    >(
-      `${props.aiApiPrefix}/chat/turns`,
+    const response = await openSseStream(
       {
         sessionUuid: sessionUuid.value ?? undefined,
         sourceSystemCode: props.sourceSystemCode,
         message: trimmed,
-        inputMode
+        inputMode,
+        voiceReply: autoSpeak.value,
+        pageContext: resolvePageContext()
       },
-      { timeout: 60_000 }
+      controller.signal
     )
-    await applyResponse(res)
+    if (!response.ok || !response.body) {
+      throw new RequestError(`Streaming request failed (HTTP ${response.status})`, response.status)
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder('utf-8')
+    let buffer = ''
+    let finalResponse: AssistantTurnResponse | null = null
+    let streamError: RequestError | null = null
+
+    const dispatchFrame = (rawFrame: string): void => {
+      const lines = rawFrame.split(/\r?\n/)
+      let eventName = 'message'
+      const dataParts: string[] = []
+      for (const line of lines) {
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim()
+        } else if (line.startsWith('data:')) {
+          const piece = line.slice(5)
+          dataParts.push(piece.startsWith(' ') ? piece.slice(1) : piece)
+        }
+      }
+      if (dataParts.length === 0) return
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(dataParts.join('\n'))
+      } catch {
+        return
+      }
+
+      const target = messages.value.find((m) => m.id === placeholderId)
+      if (eventName === 'status' && parsed && typeof parsed === 'object') {
+        const stage = (parsed as Record<string, unknown>).stage
+        if (stage === 'routing') streamingStage.value = labels.value.routing
+        else if (stage === 'retrieving_kb') streamingStage.value = labels.value.retrievingKb
+        else streamingStage.value = labels.value.thinking
+      } else if (eventName === 'node_event' && parsed && typeof parsed === 'object') {
+        const label = (parsed as Record<string, unknown>).label
+        if (typeof label === 'string' && label.trim()) {
+          streamingStage.value = label
+        }
+      } else if (eventName === 'citation' && Array.isArray(parsed) && target) {
+        target.citations = parsed as AiKnowledgeCitation[]
+      } else if (eventName === 'delta' && parsed && typeof parsed === 'object' && target) {
+        const piece = (parsed as Record<string, unknown>).text
+        if (typeof piece === 'string' && piece) {
+          target.content += piece
+          void scrollBottom()
+        }
+      } else if (eventName === 'done' && parsed && typeof parsed === 'object') {
+        finalResponse = parsed as AssistantTurnResponse
+      } else if (eventName === 'error' && parsed && typeof parsed === 'object') {
+        const errObj = parsed as Record<string, unknown>
+        const message = typeof errObj.message === 'string' ? errObj.message : 'AI service error'
+        const code = typeof errObj.code === 'string' ? errObj.code : undefined
+        const traceId = typeof errObj.traceId === 'string' ? errObj.traceId : undefined
+        streamError = new RequestError(message, 500, { code, traceId, fromServer: true })
+      }
+    }
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const frames = buffer.split(/\r?\n\r?\n/)
+      buffer = frames.pop() ?? ''
+      for (const frame of frames) {
+        if (frame.trim()) dispatchFrame(frame)
+      }
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) dispatchFrame(buffer)
+
+    if (streamError) {
+      throw streamError
+    }
+    if (!finalResponse) {
+      throw new RequestError('Stream completed without final response')
+    }
+
+    const doneRes: AssistantTurnResponse = finalResponse
+    sessionUuid.value = doneRes.sessionUuid
+    workflow.value = doneRes.workflow
+    const target = messages.value.find((m) => m.id === placeholderId)
+    if (target) {
+      target.content = doneRes.replyText
+      target.stepResults = doneRes.stepResults
+      if (doneRes.citations && doneRes.citations.length > 0) {
+        target.citations = doneRes.citations
+      }
+    }
+    await scrollBottom()
+    if (autoSpeak.value && doneRes.replyText) void speakText(doneRes.replyText)
   } catch (err) {
+    messages.value = messages.value.filter((m) => m.id !== placeholderId)
     reportError(err)
   } finally {
+    if (activeStreamController === controller) {
+      activeStreamController = null
+    }
     busy.value = false
+    streamingStage.value = ''
   }
 }
 
@@ -800,6 +1048,50 @@ const toggleVoice = async (): Promise<void> => {
   display: flex;
   justify-content: flex-end;
   margin-top: 2px;
+}
+
+.bao-ai-streaming-stage {
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+.bao-ai-citations {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background-color: var(--color-bg-2);
+  border: 1px solid var(--color-border-2);
+  font-size: 12px;
+}
+
+.bao-ai-citations-summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: rgb(var(--primary-6));
+}
+
+.bao-ai-citation-item {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border-2);
+}
+
+.bao-ai-citation-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bao-ai-citation-kb {
+  color: var(--color-text-3);
+  font-size: 11px;
+}
+
+.bao-ai-citation-snippet {
+  margin-top: 4px;
+  color: var(--color-text-2);
+  line-height: 1.45;
 }
 
 .bao-ai-card {

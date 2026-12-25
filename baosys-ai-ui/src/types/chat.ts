@@ -94,6 +94,7 @@ export interface ChatTurnPayload {
   inputMode?: InputMode
   llmModelId?: number
   voiceReply?: boolean
+  pageContext?: Record<string, unknown>
 }
 
 export interface ChatTurnResponse {

@@ -222,11 +222,15 @@ public class WorkflowDslValidator {
                 errors.add("LLM 节点 " + id + " 必须配置 prompt 提示词");
             }
         } else if ("http_api".equals(type)) {
-            if (readStr(config.get("targetServiceCode")) == null) {
-                errors.add("HTTP 节点 " + id + " 必须绑定目标服务白名单编码 targetServiceCode");
-            }
-            if (readStr(config.get("path")) == null) {
-                errors.add("HTTP 节点 " + id + " 必须配置接口路径 path");
+            boolean hasBoundTemplate = config.get("apiTemplateId") != null
+                || config.get("templateId") != null;
+            if (!hasBoundTemplate) {
+                if (readStr(config.get("targetServiceCode")) == null) {
+                    errors.add("HTTP 节点 " + id + " 必须绑定已登记接口或配置目标服务白名单编码 targetServiceCode");
+                }
+                if (readStr(config.get("path")) == null) {
+                    errors.add("HTTP 节点 " + id + " 必须配置接口路径 path");
+                }
             }
         } else if ("sub_workflow".equals(type)) {
             if (config.get("subWorkflowId") == null && readStr(config.get("subWorkflowCode")) == null) {

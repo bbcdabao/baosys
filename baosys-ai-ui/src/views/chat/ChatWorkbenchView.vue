@@ -581,7 +581,12 @@ const sendText = async (text: string, inputMode: 'TEXT' | 'VOICE' = 'TEXT'): Pro
         sourceSystemCode: sourceSystemCode.value,
         message: trimmed,
         inputMode,
-        voiceReply: autoSpeak.value
+        voiceReply: autoSpeak.value,
+        pageContext: {
+          systemCode: sourceSystemCode.value,
+          path: typeof window !== 'undefined' ? window.location.pathname : '',
+          title: typeof document !== 'undefined' ? document.title : ''
+        }
       },
       {
         onStatus: (stage) => {

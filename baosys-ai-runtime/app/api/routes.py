@@ -40,7 +40,56 @@ from app.schemas.chat import (
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-_STREAMING_NODES = {"direct_chat", "rag_qa", "tool_agent", "format_reply"}
+_STREAMING_NODES = {"direct_chat", "rag_qa"}
+_STREAM_OUTPUT_TAG = "baosys_stream_output"
+_DRY_RUN_TTL_SECONDS = 900.0
+_DRY_RUN_MAX_SESSIONS = 64
+
+
+class _DryRunSessionStore:
+    """Ephemeral in-memory store for interactive dry-run interrupt/resume sessions."""
+
+    def __init__(
+        self,
+        ttl_seconds: float = _DRY_RUN_TTL_SECONDS,
+        max_sessions: int = _DRY_RUN_MAX_SESSIONS,
+    ) -> None:
+        self._ttl = ttl_seconds
+        self._max = max_sessions
+        self._entries: dict[str, tuple[Any, MemorySaver, float]] = {}
+
+    def _evict_expired(self) -> None:
+        now = time.monotonic()
+        expired = [k for k, (_, _, exp) in self._entries.items() if exp <= now]
+        for k in expired:
+            self._entries.pop(k, None)
+
+    def put(self, dry_run_id: str, compiled: Any, saver: MemorySaver) -> None:
+        self._evict_expired()
+        if len(self._entries) >= self._max and dry_run_id not in self._entries:
+            oldest_key = min(self._entries.items(), key=lambda item: item[1][2])[0]
+            self._entries.pop(oldest_key, None)
+        self._entries[dry_run_id] = (compiled, saver, time.monotonic() + self._ttl)
+
+    def get(self, dry_run_id: str) -> tuple[Any, MemorySaver] | None:
+        self._evict_expired()
+        item = self._entries.get(dry_run_id)
+        if item is None:
+            return None
+        compiled, saver, _ = item
+        self._entries[dry_run_id] = (compiled, saver, time.monotonic() + self._ttl)
+        return compiled, saver
+
+    def remove(self, dry_run_id: str) -> None:
+        self._entries.pop(dry_run_id, None)
+
+
+def _get_dry_run_store(request: Request) -> _DryRunSessionStore:
+    store = getattr(request.app.state, "dry_run_sessions", None)
+    if store is None:
+        store = _DryRunSessionStore()
+        request.app.state.dry_run_sessions = store
+    return store
 
 
 def _format_sse(event_name: str, payload: Any) -> str:
@@ -61,7 +110,6 @@ def _build_run_config(
     bearer_token: str,
     primary_model: Any,
     fast_model: Any,
-    available_templates: list[Any],
     available_knowledge_bases: list[Any] | None = None,
     available_workflows: list[Any] | None = None,
     embedding_model: Any = None,
@@ -88,7 +136,6 @@ def _build_run_config(
             "fast_model": fast_model,
             "embedding_model": embedding_model,
             "rerank_model": rerank_model,
-            "available_templates": available_templates,
             "available_knowledge_bases": available_knowledge_bases or [],
             "available_workflows": available_workflows or [],
             "llm_timeout_seconds": settings.llm_timeout_seconds,
@@ -126,6 +173,32 @@ async def _is_thread_interrupted(graph: Any, run_config: dict[str, Any]) -> bool
         return False
 
 
+async def _clear_expired_interrupt(
+    graph: Any,
+    request: Request,
+    run_config: dict[str, Any],
+    thread_id: str,
+) -> None:
+    """Safely terminate an expired interrupted subgraph before processing a fresh turn."""
+    try:
+        await graph.ainvoke(Command(resume={"action": "CANCEL"}), config=run_config)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "Graceful cancel of expired interrupt failed thread_id=%s err=%s; deleting thread",
+            thread_id,
+            type(exc).__name__,
+        )
+        await request.app.state.checkpointer_manager.delete_thread(thread_id)
+        return
+
+    if await _is_thread_interrupted(graph, run_config):
+        logger.warning(
+            "Thread %s still interrupted after graceful cancel; deleting thread checkpoints",
+            thread_id,
+        )
+        await request.app.state.checkpointer_manager.delete_thread(thread_id)
+
+
 def _build_turn_response(
     *,
     session_uuid: str,
@@ -140,12 +213,11 @@ def _build_turn_response(
             sessionUuid=session_uuid,
             threadId=thread_id,
             replyText=str(interrupt_payload.get("replyText") or ""),
-            route=str(state_values.get("route") or "subgraph_dispatch"),
+            route=str(state_values.get("route") or "visual_workflow_dispatch"),
             llmModelUsed=str(state_values.get("model_used") or default_model),
             nodeTraces=node_traces,
             interrupted=True,
-            activeTemplateId=interrupt_payload.get("templateId")
-            or state_values.get("matched_template_id"),
+            activeTemplateId=None,
             activeWorkflowId=interrupt_payload.get("workflowId")
             or state_values.get("matched_workflow_id"),
             activeWorkflowVersion=interrupt_payload.get("workflowVersion")
@@ -162,7 +234,7 @@ def _build_turn_response(
         llmModelUsed=str(state_values.get("model_used") or default_model),
         nodeTraces=node_traces,
         interrupted=False,
-        activeTemplateId=state_values.get("matched_template_id"),
+        activeTemplateId=None,
         activeWorkflowId=state_values.get("matched_workflow_id"),
         activeWorkflowVersion=state_values.get("matched_workflow_version"),
         workflow=state_values.get("workflow_view"),
@@ -203,16 +275,22 @@ async def dry_run_visual_workflow(
     request: Request,
     trace_id: str = Depends(verify_internal_request),
 ) -> RuntimeWorkflowDryRunResponse:
-    """Compile and sandbox-execute a draft/published workflow DSL in an isolated MemorySaver."""
+    """Compile and sandbox-execute (or resume an interrupted) workflow DSL in an isolated MemorySaver."""
     started = time.perf_counter()
     compiler = request.app.state.dsl_compiler
     settings = request.app.state.settings
     model_builder = getattr(request.app.state, "model_builder", build_chat_model)
     java_executor = getattr(request.app.state, "java_executor", None)
     rag_service = getattr(request.app.state, "rag_service", None)
+    dry_run_store = _get_dry_run_store(request)
 
-    temp_saver = MemorySaver()
-    dry_thread = f"dryrun-{uuid.uuid4().hex}"
+    is_resuming = bool(payload.dry_run_id and payload.resume_action)
+    dry_thread = (
+        payload.dry_run_id.strip()
+        if is_resuming and payload.dry_run_id
+        else f"dryrun-{uuid.uuid4().hex}"
+    )
+
     dsl_timeout = float((payload.dsl.get("settings") or {}).get("timeoutSeconds") or settings.workflow_timeout_seconds)
     effective_timeout = max(5.0, min(dsl_timeout, settings.workflow_timeout_seconds))
     run_config = {
@@ -241,27 +319,54 @@ async def dry_run_visual_workflow(
     }
 
     try:
-        compiled = compiler.compile_cached(
-            workflow_id=payload.workflow_id,
-            version=payload.version,
-            dsl=payload.dsl,
-            checkpointer=temp_saver,
-        )
+        if is_resuming:
+            session = dry_run_store.get(dry_thread)
+            if session is None:
+                return RuntimeWorkflowDryRunResponse(
+                    success=False,
+                    engine="LANGGRAPH_DSL",
+                    dryRunId=dry_thread,
+                    interrupted=False,
+                    replyText=None,
+                    interruptPayload=None,
+                    nodeTraces=[],
+                    citations=[],
+                    errorMessage="沙箱调试会话已过期或不存在，请重新发起调试。",
+                    totalLatencyMs=int((time.perf_counter() - started) * 1000),
+                )
+            compiled, temp_saver = session
+            resume_payload = {
+                "action": payload.resume_action,
+                "message": payload.resume_message,
+                "slotKey": payload.resume_slot_key,
+                "vaultTicket": payload.resume_vault_ticket,
+                "values": payload.resume_values,
+                "sensitiveTickets": payload.resume_sensitive_tickets,
+            }
+            graph_input: Any = Command(resume=resume_payload)
+        else:
+            temp_saver = MemorySaver()
+            compiled = compiler.compile_cached(
+                workflow_id=payload.workflow_id,
+                version=payload.version,
+                dsl=payload.dsl,
+                checkpointer=temp_saver,
+            )
+            graph_input = {
+                "workflow_id": payload.workflow_id,
+                "workflow_code": payload.workflow_code,
+                "workflow_version": payload.version,
+                "user_query": payload.user_query,
+                "inputs": payload.inputs,
+                "step_count": 0,
+                "cancelled": False,
+                "node_outputs": {},
+                "node_traces": [],
+                "citations": [],
+            }
+
         await asyncio.wait_for(
-            compiled.ainvoke(
-                {
-                    "workflow_id": payload.workflow_id,
-                    "workflow_code": payload.workflow_code,
-                    "workflow_version": payload.version,
-                    "user_query": payload.user_query,
-                    "inputs": payload.inputs,
-                    "step_count": 0,
-                    "node_outputs": {},
-                    "node_traces": [],
-                    "citations": [],
-                },
-                config=run_config,
-            ),
+            compiled.ainvoke(graph_input, config=run_config),
             timeout=effective_timeout,
         )
         snapshot = await compiled.aget_state(run_config)
@@ -269,9 +374,15 @@ async def dry_run_visual_workflow(
         interrupt_payload = _extract_interrupt_from_state(snapshot)
         elapsed = int((time.perf_counter() - started) * 1000)
 
+        if interrupt_payload is not None:
+            dry_run_store.put(dry_thread, compiled, temp_saver)
+        else:
+            dry_run_store.remove(dry_thread)
+
         return RuntimeWorkflowDryRunResponse(
             success=True,
             engine="LANGGRAPH_DSL",
+            dryRunId=dry_thread,
             interrupted=interrupt_payload is not None,
             replyText=(
                 str(interrupt_payload.get("replyText") or "")
@@ -291,6 +402,7 @@ async def dry_run_visual_workflow(
             totalLatencyMs=elapsed,
         )
     except (WorkflowGuardrailError, GraphRecursionError, TimeoutError) as exc:
+        dry_run_store.remove(dry_thread)
         elapsed = int((time.perf_counter() - started) * 1000)
         msg = (
             str(exc)
@@ -301,6 +413,7 @@ async def dry_run_visual_workflow(
         return RuntimeWorkflowDryRunResponse(
             success=False,
             engine="LANGGRAPH_DSL",
+            dryRunId=dry_thread,
             interrupted=False,
             replyText=None,
             interruptPayload=None,
@@ -310,11 +423,13 @@ async def dry_run_visual_workflow(
             totalLatencyMs=elapsed,
         )
     except Exception as exc:  # noqa: BLE001
+        dry_run_store.remove(dry_thread)
         elapsed = int((time.perf_counter() - started) * 1000)
         logger.warning("Workflow dry-run failed wf_id=%s err=%s", payload.workflow_id, exc)
         return RuntimeWorkflowDryRunResponse(
             success=False,
             engine="LANGGRAPH_DSL",
+            dryRunId=dry_thread,
             interrupted=False,
             replyText=None,
             interruptPayload=None,
@@ -405,7 +520,6 @@ async def stream_chat_turn(
         bearer_token=payload.bearer_token,
         primary_model=payload.primary_model,
         fast_model=payload.fast_model,
-        available_templates=payload.available_templates,
         available_knowledge_bases=payload.available_knowledge_bases,
         available_workflows=payload.available_workflows,
         embedding_model=payload.embedding_model,
@@ -414,6 +528,10 @@ async def stream_chat_turn(
     )
 
     is_resuming = await _is_thread_interrupted(graph, run_config)
+    if is_resuming and payload.reset_interrupted:
+        await _clear_expired_interrupt(graph, request, run_config, payload.thread_id)
+        is_resuming = False
+
     graph_input: Any = (
         Command(resume={"action": "USER_REPLY", "message": payload.message})
         if is_resuming
@@ -427,25 +545,37 @@ async def stream_chat_turn(
     async def event_stream() -> AsyncIterator[str]:
         accumulated_deltas: list[str] = []
         node_traces: list[RuntimeNodeTrace] = []
-        route = "subgraph_dispatch" if is_resuming else "direct_chat"
+        route = "visual_workflow_dispatch" if is_resuming else "direct_chat"
 
         yield _format_sse("status", {"stage": "thinking" if is_resuming else "routing"})
 
         try:
-            async for mode, chunk in graph.astream(
+            async for stream_item in graph.astream(
                 graph_input,
                 config=run_config,
                 stream_mode=["messages", "updates"],
+                subgraphs=True,
             ):
+                if len(stream_item) == 3:
+                    namespace, mode, chunk = stream_item
+                else:
+                    namespace = ()
+                    mode, chunk = stream_item
+
                 if mode == "messages":
                     msg_chunk, metadata = chunk
-                    node_name = (metadata or {}).get("langgraph_node")
-                    if node_name in _STREAMING_NODES and isinstance(msg_chunk, AIMessageChunk):
+                    meta = metadata or {}
+                    node_name = meta.get("langgraph_node")
+                    tags = meta.get("tags") or []
+                    is_streamable = (
+                        node_name in _STREAMING_NODES or _STREAM_OUTPUT_TAG in tags
+                    )
+                    if is_streamable and isinstance(msg_chunk, AIMessageChunk):
                         delta_text = extract_text_content(msg_chunk.content)
                         if delta_text:
                             accumulated_deltas.append(delta_text)
                             yield _format_sse("delta", {"text": delta_text})
-                elif mode == "updates" and isinstance(chunk, dict):
+                elif mode == "updates" and not namespace and isinstance(chunk, dict):
                     for node_name, update in chunk.items():
                         if node_name == "__interrupt__" or not isinstance(update, dict):
                             continue
@@ -553,7 +683,6 @@ async def execute_chat_turn(
         bearer_token=payload.bearer_token,
         primary_model=payload.primary_model,
         fast_model=payload.fast_model,
-        available_templates=payload.available_templates,
         available_knowledge_bases=payload.available_knowledge_bases,
         available_workflows=payload.available_workflows,
         embedding_model=payload.embedding_model,
@@ -561,6 +690,10 @@ async def execute_chat_turn(
         trace_id=trace_id,
     )
     is_resuming = await _is_thread_interrupted(graph, run_config)
+    if is_resuming and payload.reset_interrupted:
+        await _clear_expired_interrupt(graph, request, run_config, payload.thread_id)
+        is_resuming = False
+
     graph_input: Any = (
         Command(resume={"action": "USER_REPLY", "message": payload.message})
         if is_resuming
@@ -621,7 +754,6 @@ async def resume_chat_turn(
         bearer_token=payload.bearer_token,
         primary_model=payload.primary_model,
         fast_model=payload.fast_model,
-        available_templates=payload.available_templates,
         available_knowledge_bases=payload.available_knowledge_bases,
         available_workflows=payload.available_workflows,
         embedding_model=payload.embedding_model,
