@@ -51,7 +51,6 @@ services:
       JWT_ISSUER: "${APP_PUBLIC_ORIGIN:-http://${SERVER_HOST}:${APP_HTTP_PORT:-8080}}/baosys-manager"
       JWT_JWK_SET_URI: "http://baosys-manager:9090/baosys-manager/oauth2/jwks"
       AI_CRYPTO_MASTER_KEY: "${AI_CRYPTO_MASTER_KEY:-}"
-      AI_RUNTIME_ENABLED: "${AI_RUNTIME_ENABLED:-true}"
       AI_RUNTIME_BASE_URL: "http://baosys-ai-runtime:9093"
       AI_RUNTIME_INTERNAL_TOKEN: "${AI_RUNTIME_INTERNAL_TOKEN:-}"
       AI_KB_STORAGE_DIR: "/data/kb-docs"

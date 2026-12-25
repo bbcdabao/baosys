@@ -20,7 +20,6 @@ import baosys.ai.infra.persistence.VisualWorkflowEntity;
 import baosys.ai.infra.persistence.VisualWorkflowRepository;
 import baosys.ai.infra.persistence.VisualWorkflowVersionEntity;
 import baosys.ai.infra.runtime.AiRuntimeClient;
-import baosys.ai.infra.runtime.AiRuntimeProperties;
 import baosys.ai.infra.runtime.RuntimeModelPayload;
 import baosys.ai.infra.runtime.RuntimeVisualWorkflowPayload;
 import baosys.ai.infra.runtime.RuntimeWorkflowDryRunPayload;
@@ -54,7 +53,6 @@ public class VisualWorkflowAppService {
     private final VisualWorkflowRepository repository;
     private final WorkflowDslValidator validator;
     private final ModelRoutingService modelRoutingService;
-    private final AiRuntimeProperties runtimeProperties;
     private final AiRuntimeClient runtimeClient;
     private final WorkflowRunAppService workflowRunAppService;
     private final ObjectMapper objectMapper;
@@ -63,7 +61,6 @@ public class VisualWorkflowAppService {
         VisualWorkflowRepository repository,
         WorkflowDslValidator validator,
         ModelRoutingService modelRoutingService,
-        AiRuntimeProperties runtimeProperties,
         AiRuntimeClient runtimeClient,
         ObjectMapper objectMapper
     ) {
@@ -71,7 +68,6 @@ public class VisualWorkflowAppService {
             repository,
             validator,
             modelRoutingService,
-            runtimeProperties,
             runtimeClient,
             null,
             objectMapper
@@ -83,7 +79,6 @@ public class VisualWorkflowAppService {
         VisualWorkflowRepository repository,
         WorkflowDslValidator validator,
         ModelRoutingService modelRoutingService,
-        AiRuntimeProperties runtimeProperties,
         AiRuntimeClient runtimeClient,
         WorkflowRunAppService workflowRunAppService,
         ObjectMapper objectMapper
@@ -91,7 +86,6 @@ public class VisualWorkflowAppService {
         this.repository = repository;
         this.validator = validator;
         this.modelRoutingService = modelRoutingService;
-        this.runtimeProperties = runtimeProperties;
         this.runtimeClient = runtimeClient;
         this.workflowRunAppService = workflowRunAppService;
         this.objectMapper = objectMapper;
@@ -270,7 +264,6 @@ public class VisualWorkflowAppService {
         long id,
         DryRunWorkflowRequest request
     ) {
-        long startedAt = System.nanoTime();
         VisualWorkflowEntity wf = requireWorkflow(id);
         Map<String, Object> targetDsl = request.draftDslOverride() != null && !request.draftDslOverride().isEmpty()
             ? request.draftDslOverride()
@@ -289,16 +282,6 @@ public class VisualWorkflowAppService {
                 "DSL 静态校验未通过：" + String.join("；", validation.errors()),
                 0
             );
-        }
-
-        if (!runtimeProperties.isEnabled()) {
-            WorkflowDryRunResponse preview = buildStaticDryRunPreview(
-                targetDsl,
-                request.userQuery().trim(),
-                startedAt
-            );
-            recordDryRunTrace(wf, accountId, request, preview);
-            return preview;
         }
 
         ResolvedModel primaryModel = modelRoutingService.requireModel(
@@ -442,46 +425,6 @@ public class VisualWorkflowAppService {
         }
 
         return imported;
-    }
-
-    @SuppressWarnings("unchecked")
-    private WorkflowDryRunResponse buildStaticDryRunPreview(
-        Map<String, Object> dsl,
-        String userQuery,
-        long startedAt
-    ) {
-        List<WorkflowDryRunResponse.WorkflowDryRunNodeTrace> traces = new ArrayList<>();
-        if (dsl.get("nodes") instanceof List<?> nodes) {
-            for (Object item : nodes) {
-                if (item instanceof Map<?, ?> nodeMap) {
-                    String id = String.valueOf(nodeMap.get("id"));
-                    String type = String.valueOf(nodeMap.get("type"));
-                    String label = nodeMap.get("label") != null ? String.valueOf(nodeMap.get("label")) : type;
-                    traces.add(new WorkflowDryRunResponse.WorkflowDryRunNodeTrace(
-                        id,
-                        type,
-                        label,
-                        "PREVIEW",
-                        0,
-                        Map.of("hint", "静态拓扑校验通过；开启 AI_RUNTIME_ENABLED=true 后可执行真实节点联调"),
-                        null
-                    ));
-                }
-            }
-        }
-        int elapsed = (int) Math.max(0L, (System.nanoTime() - startedAt) / 1_000_000L);
-        return new WorkflowDryRunResponse(
-            true,
-            "STATIC_PREVIEW",
-            false,
-            "DSL 拓扑校验通过（输入：" + userQuery + "），共 " + traces.size()
-                + " 个节点。开启 baosys-ai-runtime 后可执行完整动态编译调试。",
-            null,
-            traces,
-            List.of(),
-            null,
-            elapsed
-        );
     }
 
     private static Map<String, Object> buildStarterDsl(String name) {

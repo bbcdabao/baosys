@@ -1,14 +1,13 @@
 package baosys.ai.app.controllers;
 
-import baosys.ai.app.services.ChatWorkflowAppService;
-import baosys.ai.app.services.LangGraphChatGateway;
-import baosys.ai.app.services.VoiceAppService;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import baosys.ai.api.module.payloads.ChatTurnRequest;
 import baosys.ai.api.module.payloads.InputMode;
 import baosys.ai.api.module.payloads.TtsSynthesizeRequest;
 import baosys.ai.api.module.responses.ChatTurnResponse;
+import baosys.ai.app.services.LangGraphChatGateway;
+import baosys.ai.app.services.VoiceAppService;
 import baosys.common.web.TraceIds;
 import java.time.Instant;
 import java.util.List;
@@ -52,44 +51,10 @@ class SseMdcPropagationTest {
     }
 
     @Test
-    void chatStreamPropagatesMdcTraceIdToVirtualThread() throws InterruptedException {
-        AtomicReference<String> capturedTraceId = new AtomicReference<>();
-        CountDownLatch latch = new CountDownLatch(1);
-        ChatWorkflowAppService stubService = new ChatWorkflowAppService(
-            null, null, null, null, null, null, null, null, null
-        ) {
-            @Override
-            public ChatTurnResponse handleTurn(
-                long accountId,
-                String bearerToken,
-                Set<String> userPermissions,
-                ChatTurnRequest request
-            ) {
-                capturedTraceId.set(TraceIds.current());
-                latch.countDown();
-                return new ChatTurnResponse("sess-1", "ok", null, false, null, null, null, null, null);
-            }
-        };
-
-        MDC.put(TraceIds.MDC_KEY, "trace-chat-12345");
-        new ChatController(stubService).streamTurn(
-            new ChatTurnRequest("sess-1", "AI", "hello", InputMode.TEXT, null, false)
-        );
-
-        assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(capturedTraceId.get()).isEqualTo("trace-chat-12345");
-    }
-
-    @Test
     void langGraphStreamPropagatesMdcTraceIdToVirtualThread() throws InterruptedException {
         AtomicReference<String> capturedTraceId = new AtomicReference<>();
         CountDownLatch latch = new CountDownLatch(1);
-        LangGraphChatGateway stubGateway = new LangGraphChatGateway(null, null, null, null, null) {
-            @Override
-            public boolean shouldHandle(long accountId, ChatTurnRequest request) {
-                return true;
-            }
-
+        LangGraphChatGateway stubGateway = new LangGraphChatGateway(null, null, null, null, null, null) {
             @Override
             public void streamTurn(
                 long accountId,
@@ -105,7 +70,7 @@ class SseMdcPropagationTest {
         };
 
         MDC.put(TraceIds.MDC_KEY, "trace-langgraph-99999");
-        new ChatController(null, stubGateway).streamTurn(
+        new ChatController(stubGateway).streamTurn(
             new ChatTurnRequest("sess-lg", "AI", "hello", InputMode.TEXT, null, false)
         );
 

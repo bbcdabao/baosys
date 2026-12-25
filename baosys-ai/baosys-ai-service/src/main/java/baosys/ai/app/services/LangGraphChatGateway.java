@@ -6,17 +6,20 @@ import baosys.ai.api.module.payloads.ModelType;
 import baosys.ai.api.module.payloads.SubmitSecureSlotRequest;
 import baosys.ai.api.module.payloads.SubmitWidgetInputRequest;
 import baosys.ai.api.module.payloads.WorkflowStatus;
+import baosys.ai.api.module.responses.ChatMessageResponse;
 import baosys.ai.api.module.responses.ChatTurnResponse;
+import baosys.ai.api.module.responses.ConversationDetailResponse;
+import baosys.ai.api.module.responses.ConversationSummaryResponse;
 import baosys.ai.api.module.responses.KnowledgeCitation;
 import baosys.ai.api.module.responses.WorkflowStateView;
 import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.infra.model.ModelRoutingService;
 import baosys.ai.infra.model.ResolvedModel;
+import baosys.ai.infra.persistence.ChatMessageEntity;
 import baosys.ai.infra.persistence.ConversationEntity;
 import baosys.ai.infra.persistence.ConversationRepository;
 import baosys.ai.infra.persistence.KnowledgeBaseRepository;
 import baosys.ai.infra.runtime.AiRuntimeClient;
-import baosys.ai.infra.runtime.AiRuntimeProperties;
 import baosys.ai.infra.runtime.RuntimeChatPayload;
 import baosys.ai.infra.runtime.RuntimeKnowledgeBasePayload;
 import baosys.ai.infra.runtime.RuntimeModelPayload;
@@ -46,9 +49,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * 面向 Python LangGraph 执行面（{@code baosys-ai-runtime}）的对话控制面门面。
+ * 面向 Python LangGraph 执行面（{@code baosys-ai-runtime}）的统一对话控制面门面。
  *
- * <p>负责按灰度开关与会话引擎状态路由请求、按当前用户权限前置裁剪接口模板、
+ * <p>负责会话管理、按当前用户权限前置裁剪接口模板/知识库/可视化工作流、
  * 托管敏感密码槽位票据（{@code vault://tk_...}）、透传用户 Bearer JWT 并在流结束时归档消息。</p>
  */
 @Service
@@ -58,7 +61,6 @@ public class LangGraphChatGateway {
     private static final long WORKFLOW_TTL_MINUTES = 10L;
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
-    private final AiRuntimeProperties runtimeProperties;
     private final AiRuntimeClient runtimeClient;
     private final ConversationRepository conversationRepository;
     private final ModelRoutingService modelRoutingService;
@@ -70,34 +72,9 @@ public class LangGraphChatGateway {
     private final ObjectMapper objectMapper;
 
     /**
-     * 兼容 Phase 1 构造签名（不启用模板目录与票据化密码保险箱时的轻量测试构造）。
+     * 轻量测试构造器。
      */
     public LangGraphChatGateway(
-        AiRuntimeProperties runtimeProperties,
-        AiRuntimeClient runtimeClient,
-        ConversationRepository conversationRepository,
-        ModelRoutingService modelRoutingService,
-        ObjectMapper objectMapper
-    ) {
-        this(
-            runtimeProperties,
-            runtimeClient,
-            conversationRepository,
-            modelRoutingService,
-            null,
-            null,
-            null,
-            null,
-            null,
-            objectMapper
-        );
-    }
-
-    /**
-     * 兼容 Phase 2 构造签名。
-     */
-    public LangGraphChatGateway(
-        AiRuntimeProperties runtimeProperties,
         AiRuntimeClient runtimeClient,
         ConversationRepository conversationRepository,
         ModelRoutingService modelRoutingService,
@@ -106,7 +83,6 @@ public class LangGraphChatGateway {
         ObjectMapper objectMapper
     ) {
         this(
-            runtimeProperties,
             runtimeClient,
             conversationRepository,
             modelRoutingService,
@@ -114,61 +90,6 @@ public class LangGraphChatGateway {
             sensitiveVault,
             null,
             null,
-            null,
-            objectMapper
-        );
-    }
-
-    /**
-     * 兼容 Phase 3 构造签名。
-     */
-    public LangGraphChatGateway(
-        AiRuntimeProperties runtimeProperties,
-        AiRuntimeClient runtimeClient,
-        ConversationRepository conversationRepository,
-        ModelRoutingService modelRoutingService,
-        RuntimeTemplateCatalogAssembler templateCatalogAssembler,
-        SensitiveSlotVault sensitiveVault,
-        KnowledgeBaseRepository knowledgeBaseRepository,
-        ObjectMapper objectMapper
-    ) {
-        this(
-            runtimeProperties,
-            runtimeClient,
-            conversationRepository,
-            modelRoutingService,
-            templateCatalogAssembler,
-            sensitiveVault,
-            knowledgeBaseRepository,
-            null,
-            null,
-            objectMapper
-        );
-    }
-
-    /**
-     * 兼容 Phase 4 构造签名。
-     */
-    public LangGraphChatGateway(
-        AiRuntimeProperties runtimeProperties,
-        AiRuntimeClient runtimeClient,
-        ConversationRepository conversationRepository,
-        ModelRoutingService modelRoutingService,
-        RuntimeTemplateCatalogAssembler templateCatalogAssembler,
-        SensitiveSlotVault sensitiveVault,
-        KnowledgeBaseRepository knowledgeBaseRepository,
-        VisualWorkflowAppService visualWorkflowAppService,
-        ObjectMapper objectMapper
-    ) {
-        this(
-            runtimeProperties,
-            runtimeClient,
-            conversationRepository,
-            modelRoutingService,
-            templateCatalogAssembler,
-            sensitiveVault,
-            knowledgeBaseRepository,
-            visualWorkflowAppService,
             null,
             objectMapper
         );
@@ -176,7 +97,6 @@ public class LangGraphChatGateway {
 
     @Autowired
     public LangGraphChatGateway(
-        AiRuntimeProperties runtimeProperties,
         AiRuntimeClient runtimeClient,
         ConversationRepository conversationRepository,
         ModelRoutingService modelRoutingService,
@@ -187,7 +107,6 @@ public class LangGraphChatGateway {
         WorkflowRunAppService workflowRunAppService,
         ObjectMapper objectMapper
     ) {
-        this.runtimeProperties = runtimeProperties;
         this.runtimeClient = runtimeClient;
         this.conversationRepository = conversationRepository;
         this.modelRoutingService = modelRoutingService;
@@ -199,31 +118,44 @@ public class LangGraphChatGateway {
         this.objectMapper = objectMapper;
     }
 
-    /**
-     * 判断当前对话回合是否应由 LangGraph 执行面处理。
-     */
-    public boolean shouldHandle(long accountId, ChatTurnRequest request) {
-        if (!runtimeProperties.isEnabled()) {
-            return false;
-        }
-        if (request == null || request.sessionUuid() == null || request.sessionUuid().isBlank()) {
-            return true;
-        }
-        return conversationRepository.findByUuidAndAccount(request.sessionUuid().trim(), accountId)
-            .map(conv -> conv.isLangGraphEngine() || isIdleStatus(conv.workflowStatus()))
-            .orElse(true);
+    public List<ConversationSummaryResponse> listSessions(long accountId, int limit) {
+        return conversationRepository.findByAccount(accountId, limit).stream()
+            .map(c -> new ConversationSummaryResponse(
+                c.sessionUuid(),
+                c.sourceSystemCode(),
+                c.title(),
+                c.workflowStatus(),
+                c.createdAt(),
+                c.updatedAt()
+            ))
+            .toList();
     }
 
-    /**
-     * 判断指定会话是否已绑定至 LangGraph 引擎（供小组件提交、密码录入、确认与取消等端点分流）。
-     */
-    public boolean isLangGraphSession(long accountId, String sessionUuid) {
-        if (!runtimeProperties.isEnabled() || sessionUuid == null || sessionUuid.isBlank()) {
-            return false;
+    public ConversationDetailResponse getSession(long accountId, String sessionUuid) {
+        ConversationEntity conv = requireConversation(accountId, sessionUuid);
+        WorkflowStateView view = restoreWorkflowView(conv);
+        List<ChatMessageResponse> messages = conversationRepository.findMessages(conv.id(), 100)
+            .stream()
+            .map(this::toMessageResponse)
+            .toList();
+        return new ConversationDetailResponse(
+            conv.sessionUuid(),
+            conv.sourceSystemCode(),
+            conv.title(),
+            view,
+            messages
+        );
+    }
+
+    public void deleteSession(long accountId, String sessionUuid) {
+        if (sensitiveVault != null) {
+            sensitiveVault.clearSession(accountId, sessionUuid);
         }
-        return conversationRepository.findByUuidAndAccount(sessionUuid.trim(), accountId)
-            .map(ConversationEntity::isLangGraphEngine)
-            .orElse(false);
+        int deleted = conversationRepository.deleteByUuidAndAccount(sessionUuid, accountId);
+        if (deleted == 0) {
+            throw new AiBusinessException(HttpStatus.NOT_FOUND, "AI_404_301", "会话不存在");
+        }
+        notifyThreadDeleted(sessionUuid);
     }
 
     public ChatTurnResponse handleTurn(
@@ -516,7 +448,7 @@ public class LangGraphChatGateway {
      * 会话删除后尽力清理执行面 Checkpointer 中对应的线程快照。
      */
     public void notifyThreadDeleted(String sessionUuid) {
-        if (!runtimeProperties.isEnabled() || sessionUuid == null || sessionUuid.isBlank()) {
+        if (sessionUuid == null || sessionUuid.isBlank()) {
             return;
         }
         runtimeClient.deleteThreadBestEffort(sessionUuid.trim());
@@ -772,12 +704,15 @@ public class LangGraphChatGateway {
             replyText,
             metadataJson
         );
+        String persistedStateJson = result.isInterrupted()
+            ? objectMapper.writeValueAsString(view)
+            : "{}";
         conversationRepository.updateWorkflowState(
             conv.id(),
             conv.title(),
             persistedStatus,
             persistedTemplateId,
-            "{}",
+            persistedStateJson,
             expiresAt
         );
         if (persistedWorkflowId != null || conv.activeWorkflowId() != null) {
@@ -829,9 +764,55 @@ public class LangGraphChatGateway {
         );
     }
 
-    private ConversationEntity requireLangGraphConversation(long accountId, String sessionUuid) {
+    private ConversationEntity requireConversation(long accountId, String sessionUuid) {
         return conversationRepository.findByUuidAndAccount(sessionUuid.trim(), accountId)
             .orElseThrow(() -> new AiBusinessException(HttpStatus.NOT_FOUND, "AI_404_301", "会话不存在"));
+    }
+
+    private ConversationEntity requireLangGraphConversation(long accountId, String sessionUuid) {
+        return requireConversation(accountId, sessionUuid);
+    }
+
+    private WorkflowStateView restoreWorkflowView(ConversationEntity conv) {
+        if (conv.workflowStatus() == null || conv.workflowStatus() == WorkflowStatus.IDLE) {
+            return idleWorkflowView();
+        }
+        if (conv.expiresAt() != null && conv.expiresAt().isBefore(OffsetDateTime.now())) {
+            return idleWorkflowView();
+        }
+        String raw = conv.workflowStateJson();
+        if (raw != null && !raw.isBlank() && !"{}".equals(raw.trim())) {
+            try {
+                WorkflowStateView restored = objectMapper.readValue(raw, WorkflowStateView.class);
+                if (restored != null && restored.status() != null) {
+                    return restored;
+                }
+            } catch (RuntimeException ex) {
+                LOG.debug("Ignoring unreadable workflow state view snapshot for session={}", conv.sessionUuid(), ex);
+            }
+        }
+        return new WorkflowStateView(
+            conv.workflowStatus(),
+            null,
+            null,
+            null,
+            null,
+            false,
+            List.of(),
+            List.of(),
+            null
+        );
+    }
+
+    private ChatMessageResponse toMessageResponse(ChatMessageEntity entity) {
+        return new ChatMessageResponse(
+            entity.id(),
+            entity.role(),
+            entity.inputMode(),
+            entity.content(),
+            parseMapSafe(entity.metadataJson()),
+            entity.createdAt()
+        );
     }
 
     private ConversationEntity getOrCreateLangGraphConversation(
@@ -841,19 +822,9 @@ public class LangGraphChatGateway {
         String firstUserMessage
     ) {
         if (sessionUuid != null && !sessionUuid.isBlank()) {
-            ConversationEntity existing = conversationRepository
+            return conversationRepository
                 .findByUuidAndAccount(sessionUuid.trim(), accountId)
                 .orElseThrow(() -> new AiBusinessException(HttpStatus.NOT_FOUND, "AI_404_301", "会话不存在"));
-            if (!existing.isLangGraphEngine()) {
-                return conversationRepository.updateEngineBinding(
-                    existing.id(),
-                    ConversationEntity.ENGINE_LANGGRAPH,
-                    resolveThreadId(existing),
-                    null,
-                    null
-                );
-            }
-            return existing;
         }
         String newUuid = UUID.randomUUID().toString();
         String title = firstUserMessage.length() <= 32
@@ -926,11 +897,15 @@ public class LangGraphChatGateway {
         return parsed == null ? Map.of() : parsed;
     }
 
-    private static boolean isIdleStatus(WorkflowStatus status) {
-        return status == null
-            || status == WorkflowStatus.IDLE
-            || status == WorkflowStatus.COMPLETED
-            || status == WorkflowStatus.CANCELLED;
+    private Map<String, Object> parseMapSafe(String json) {
+        if (json == null || json.isBlank()) {
+            return Map.of();
+        }
+        try {
+            return parseMap(json);
+        } catch (RuntimeException ex) {
+            return Map.of();
+        }
     }
 
     private record PreparedTurn(

@@ -99,7 +99,6 @@ class AiRuntimeClientTest {
         mockRuntimeServer.start();
 
         AiRuntimeProperties props = new AiRuntimeProperties();
-        props.setEnabled(true);
         props.setBaseUrl("http://127.0.0.1:" + mockRuntimeServer.getAddress().getPort());
         props.setInternalToken("internal-secret-123");
         client = new AiRuntimeClient(props, JsonMapper.builder().build());

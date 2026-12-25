@@ -2,12 +2,9 @@ package baosys.ai.infra.persistence;
 
 import baosys.ai.api.module.payloads.KnowledgeDocumentStatus;
 import baosys.ai.api.module.payloads.KnowledgeVisibilityScope;
-import baosys.ai.api.module.responses.KnowledgeCitation;
-import baosys.ai.infra.kb.SimpleTextChunker;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -236,28 +233,6 @@ public class KnowledgeBaseRepository {
         );
     }
 
-    public void replaceChunks(
-        long kbId,
-        long docId,
-        List<SimpleTextChunker.ChunkDraft> chunks
-    ) {
-        jdbcTemplate.update("DELETE FROM ai_kb_chunk WHERE document_id = ?", docId);
-        for (SimpleTextChunker.ChunkDraft draft : chunks) {
-            jdbcTemplate.update(
-                "INSERT INTO ai_kb_chunk ("
-                    + "knowledge_base_id, document_id, chunk_index, section_title, "
-                    + "content, token_estimate, metadata_json"
-                    + ") VALUES (?, ?, ?, ?, ?, ?, '{}'::jsonb)",
-                kbId,
-                docId,
-                draft.chunkIndex(),
-                draft.sectionTitle(),
-                draft.content(),
-                draft.tokenEstimate()
-            );
-        }
-    }
-
     public List<KnowledgeChunkEntity> findChunksByDocId(long docId, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 200));
         return jdbcTemplate.query(
@@ -267,110 +242,6 @@ public class KnowledgeBaseRepository {
             docId,
             safeLimit
         );
-    }
-
-    /**
-     * Java 侧权限前置过滤的全文/关键词兜底检索（供未启用 Python Runtime 时直接体验知识库命中测试）。
-     */
-    public List<KnowledgeCitation> searchAuthorizedChunksFallback(
-        long accountId,
-        Set<String> permissions,
-        List<Long> requestedKbIds,
-        String query,
-        int topK
-    ) {
-        List<KnowledgeBaseEntity> authorizedKbs = findAuthorizedEnabled(accountId, permissions);
-        if (requestedKbIds != null && !requestedKbIds.isEmpty()) {
-            Set<Long> wanted = Set.copyOf(requestedKbIds);
-            authorizedKbs = authorizedKbs.stream().filter(kb -> wanted.contains(kb.id())).toList();
-        }
-        if (authorizedKbs.isEmpty() || query == null || query.isBlank()) {
-            return List.of();
-        }
-
-        Map<Long, KnowledgeBaseEntity> kbMap = new HashMap<>();
-        List<Long> allowedKbIds = new ArrayList<>();
-        for (KnowledgeBaseEntity kb : authorizedKbs) {
-            kbMap.put(kb.id(), kb);
-            allowedKbIds.add(kb.id());
-        }
-
-        String placeholders = String.join(",", allowedKbIds.stream().map(id -> "?").toList());
-        String cleanQuery = query.trim();
-        String likePattern = "%" + cleanQuery.toLowerCase() + "%";
-
-        List<Object> params = new ArrayList<>();
-        params.add(cleanQuery);
-        params.addAll(allowedKbIds);
-        params.add(cleanQuery);
-        params.add(likePattern);
-        params.add(likePattern);
-        params.add(Math.max(1, Math.min(topK * 4, 80)));
-
-        String sql = "SELECT c.id AS chunk_id, c.knowledge_base_id, c.document_id, c.chunk_index, "
-            + "c.section_title, c.content, d.title AS doc_title, "
-            + "d.visibility_scope AS doc_scope, d.required_permission AS doc_perm, d.created_by AS doc_owner, "
-            + "ts_rank(c.content_tsv, plainto_tsquery('simple', ?)) AS fts_score "
-            + "FROM ai_kb_chunk c "
-            + "JOIN ai_kb_document d ON d.id = c.document_id "
-            + "WHERE c.knowledge_base_id IN (" + placeholders + ") "
-            + "AND d.status = 'READY' "
-            + "AND (c.content_tsv @@ plainto_tsquery('simple', ?) "
-            + "  OR LOWER(c.content) LIKE ? OR LOWER(COALESCE(c.section_title, '')) LIKE ?) "
-            + "ORDER BY fts_score DESC, c.id ASC LIMIT ?";
-
-        List<RawCandidate> rawRows = jdbcTemplate.query(sql, (rs, rowNum) -> {
-            String docScopeStr = rs.getString("doc_scope");
-            KnowledgeVisibilityScope docScope = docScopeStr == null || docScopeStr.isBlank()
-                ? null
-                : KnowledgeVisibilityScope.valueOf(docScopeStr);
-            return new RawCandidate(
-                rs.getLong("chunk_id"),
-                rs.getLong("knowledge_base_id"),
-                rs.getLong("document_id"),
-                rs.getInt("chunk_index"),
-                rs.getString("section_title"),
-                rs.getString("content"),
-                rs.getString("doc_title"),
-                docScope,
-                rs.getString("doc_perm"),
-                rs.getLong("doc_owner"),
-                rs.getDouble("fts_score")
-            );
-        }, params.toArray());
-
-        List<KnowledgeCitation> citations = new ArrayList<>();
-        int idx = 1;
-        for (RawCandidate row : rawRows) {
-            if (row.docScope() != null
-                && !isVisibleToUser(row.docScope(), row.docPerm(), row.docOwner(), accountId, permissions)) {
-                continue;
-            }
-            KnowledgeBaseEntity kb = kbMap.get(row.kbId());
-            if (kb == null) {
-                continue;
-            }
-            double score = row.ftsScore() > 0.0 ? Math.min(1.0, row.ftsScore() + 0.5) : 0.65;
-            String snippet = row.content().length() <= 320
-                ? row.content()
-                : row.content().substring(0, 320) + "...";
-            citations.add(new KnowledgeCitation(
-                idx++,
-                kb.id(),
-                kb.name(),
-                row.docId(),
-                row.docTitle(),
-                row.chunkId(),
-                row.chunkIndex(),
-                row.sectionTitle(),
-                snippet,
-                Math.round(score * 1000.0) / 1000.0
-            ));
-            if (citations.size() >= topK) {
-                break;
-            }
-        }
-        return citations;
     }
 
     /**
@@ -455,18 +326,4 @@ public class KnowledgeBaseRepository {
             rs.getObject("created_at", OffsetDateTime.class)
         );
     }
-
-    private record RawCandidate(
-        long chunkId,
-        long kbId,
-        long docId,
-        int chunkIndex,
-        String sectionTitle,
-        String content,
-        String docTitle,
-        KnowledgeVisibilityScope docScope,
-        String docPerm,
-        long docOwner,
-        double ftsScore
-    ) {}
 }

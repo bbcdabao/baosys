@@ -1,5 +1,7 @@
 # 🤖 BaoSys AI 智能中台（`baosys-ai`）
 
+> 📖 **完整工程与架构落地文档**：想系统了解双核架构、LangGraph 主图、8 种 DAG 节点、RAG 管线、14 张表设计、安全防线及部署排错，请直接阅读 👉 **[BaoSys AI 子系统落地全景与工程指南](./implementation-guide.md)**。
+
 > **一句话给所有业务系统装上“能听、会问、敢执行、会说话”的 AI 大脑。**<br />
 > 无需为每个后台重写 Agent 胶水代码：在界面上配置好接口模板，任何子系统的 REST API 立刻变成**可语音交互、可多轮引导补参、带权限隔离与审计留痕的智能工作流**。
 
@@ -124,7 +126,8 @@ mvn verify -DskipTests
 | :--- | :---: | :--- |
 | `baosys-manager-service` | `9090` | 认证中心与用户管理服务 |
 | `baosys-manager-web` | `8080` | `http://localhost:8080/baosys-manager/` |
-| `baosys-ai-service` | `9092` | AI 模型、模板、工作流、语音与审计服务（独立 PG schema `ai`） |
+| `baosys-ai-service` | `9092` | AI 控制面与安全网关（模型、模板、工作流、知识库、语音、密码保险箱与审计，独立 PG schema `ai`） |
+| `baosys-ai-runtime` | `5050`（本地） / `9093`（生产容器内网） | Python LangGraph 执行面（对话主图、DAG 工作流与向量 RAG；`startup.bat` 自动按 `.venv`/`uv`/Docker 联动拉起） |
 | `baosys-ai-web` | `8082` | `http://localhost:8082/baosys-ai/` |
 | `baosys-ai-ui`（开发模式） | `5175` | `npm --prefix baosys-ai-ui run dev` |
 
@@ -160,7 +163,8 @@ mvn verify -DskipTests
 
 ### 模块组成
 - `baosys-ai/baosys-ai-api`：DTO、枚举与 REST 接口契约（零 Spring/Web 依赖）
-- `baosys-ai/baosys-ai-service`：纯 Servlet MVC 业务服务（模型中心、模板编排、对话状态机、安全保险箱、ASR/TTS 适配、脱敏审计、Flyway `ai` schema 迁移）
+- `baosys-ai/baosys-ai-service`：纯 Servlet MVC 控制面与安全网关（模型中心、模板/工作流/知识库管理、密码保险箱、受控下游执行器、ASR/TTS 适配、脱敏审计、Flyway `ai` schema 迁移）
+- `baosys-ai-runtime`：Python FastAPI + LangGraph 执行面（顶层主图、两阶段意图路由、模板子图、可视化 DAG 工作流编译执行、企业知识库解析与向量混合检索、PostgreSQL Checkpointer）
 - `baosys-ai-web`：纯 WebFlux 网关与 SPA 宿主（强制校验 `AI` 入口权限与 `BAOSYS-AI-XSRF-TOKEN` CSRF）
 - `baosys-ai-ui`：Vue 3 + Arco Design 前端工作台与编排中心
 - `baosys-common-ui/src/ai`：全平台共享的 `<BaoAiAssistant />` 悬浮语音助手组件

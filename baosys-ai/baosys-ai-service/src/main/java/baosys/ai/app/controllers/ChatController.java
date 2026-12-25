@@ -9,7 +9,6 @@ import baosys.ai.api.module.responses.ConversationDetailResponse;
 import baosys.ai.api.module.responses.ConversationSummaryResponse;
 import baosys.ai.api.module.responses.KnowledgeCitation;
 import baosys.ai.app.error.AiBusinessException;
-import baosys.ai.app.services.ChatWorkflowAppService;
 import baosys.ai.app.services.LangGraphChatGateway;
 import baosys.common.api.ApiResponse;
 import baosys.common.concurrent.MdcTaskDecorator;
@@ -21,7 +20,6 @@ import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * 多轮智能对话与工作流控制器（同时支持同步 JSON 与纯 Servlet SSE 真流式响应）。
+ * 多轮智能对话与工作流控制器（统一委托 LangGraph 执行面，同时支持同步 JSON 与纯 Servlet SSE 真流式响应）。
  */
 @RestController
 @RequestMapping(ChatApi.PREFIX)
@@ -41,19 +39,9 @@ public class ChatController implements ChatApi {
     private static final long SSE_TIMEOUT_MS = 120_000L;
     private static final MdcTaskDecorator MDC_DECORATOR = new MdcTaskDecorator();
 
-    private final ChatWorkflowAppService workflowService;
     private final LangGraphChatGateway langGraphGateway;
 
-    public ChatController(ChatWorkflowAppService workflowService) {
-        this(workflowService, null);
-    }
-
-    @Autowired
-    public ChatController(
-        ChatWorkflowAppService workflowService,
-        LangGraphChatGateway langGraphGateway
-    ) {
-        this.workflowService = workflowService;
+    public ChatController(LangGraphChatGateway langGraphGateway) {
         this.langGraphGateway = langGraphGateway;
     }
 
@@ -61,16 +49,15 @@ public class ChatController implements ChatApi {
     @PreAuthorize("hasAuthority('AI:chat:use')")
     public ApiResponse<List<ConversationSummaryResponse>> listSessions(int limit) {
         long accountId = CurrentAccount.requireAccountId();
-        return ApiResponse.success(workflowService.listSessions(accountId, limit), TraceIds.current());
+        return ApiResponse.success(langGraphGateway.listSessions(accountId, limit), TraceIds.current());
     }
 
     @Override
     @PreAuthorize("hasAuthority('AI:chat:use')")
     public ApiResponse<ConversationDetailResponse> getSession(String sessionUuid) {
         long accountId = CurrentAccount.requireAccountId();
-        String bearerToken = CurrentAccount.requireBearerToken();
         return ApiResponse.success(
-            workflowService.getSession(accountId, bearerToken, sessionUuid),
+            langGraphGateway.getSession(accountId, sessionUuid),
             TraceIds.current()
         );
     }
@@ -79,10 +66,7 @@ public class ChatController implements ChatApi {
     @PreAuthorize("hasAuthority('AI:chat:use')")
     public ApiResponse<Void> deleteSession(String sessionUuid) {
         long accountId = CurrentAccount.requireAccountId();
-        workflowService.deleteSession(accountId, sessionUuid);
-        if (langGraphGateway != null) {
-            langGraphGateway.notifyThreadDeleted(sessionUuid);
-        }
+        langGraphGateway.deleteSession(accountId, sessionUuid);
         return ApiResponse.success(null, TraceIds.current());
     }
 
@@ -92,14 +76,8 @@ public class ChatController implements ChatApi {
         long accountId = CurrentAccount.requireAccountId();
         String bearerToken = CurrentAccount.requireBearerToken();
         Set<String> permissions = CurrentAccount.currentPermissions();
-        if (langGraphGateway != null && langGraphGateway.shouldHandle(accountId, request)) {
-            return ApiResponse.success(
-                langGraphGateway.handleTurn(accountId, bearerToken, permissions, request),
-                TraceIds.current()
-            );
-        }
         return ApiResponse.success(
-            workflowService.handleTurn(accountId, bearerToken, permissions, request),
+            langGraphGateway.handleTurn(accountId, bearerToken, permissions, request),
             TraceIds.current()
         );
     }
@@ -113,14 +91,8 @@ public class ChatController implements ChatApi {
         long accountId = CurrentAccount.requireAccountId();
         String bearerToken = CurrentAccount.requireBearerToken();
         Set<String> permissions = CurrentAccount.currentPermissions();
-        if (langGraphGateway != null && langGraphGateway.isLangGraphSession(accountId, sessionUuid)) {
-            return ApiResponse.success(
-                langGraphGateway.submitSecureSlot(accountId, bearerToken, permissions, sessionUuid, request),
-                TraceIds.current()
-            );
-        }
         return ApiResponse.success(
-            workflowService.submitSecureSlot(accountId, bearerToken, sessionUuid, request),
+            langGraphGateway.submitSecureSlot(accountId, bearerToken, permissions, sessionUuid, request),
             TraceIds.current()
         );
     }
@@ -134,14 +106,8 @@ public class ChatController implements ChatApi {
         long accountId = CurrentAccount.requireAccountId();
         String bearerToken = CurrentAccount.requireBearerToken();
         Set<String> permissions = CurrentAccount.currentPermissions();
-        if (langGraphGateway != null && langGraphGateway.isLangGraphSession(accountId, sessionUuid)) {
-            return ApiResponse.success(
-                langGraphGateway.submitWidgetInput(accountId, bearerToken, permissions, sessionUuid, request),
-                TraceIds.current()
-            );
-        }
         return ApiResponse.success(
-            workflowService.submitWidgetInput(accountId, bearerToken, sessionUuid, request),
+            langGraphGateway.submitWidgetInput(accountId, bearerToken, permissions, sessionUuid, request),
             TraceIds.current()
         );
     }
@@ -155,14 +121,8 @@ public class ChatController implements ChatApi {
         long accountId = CurrentAccount.requireAccountId();
         String bearerToken = CurrentAccount.requireBearerToken();
         Set<String> permissions = CurrentAccount.currentPermissions();
-        if (langGraphGateway != null && langGraphGateway.isLangGraphSession(accountId, sessionUuid)) {
-            return ApiResponse.success(
-                langGraphGateway.reopenSlotForEdit(accountId, bearerToken, permissions, sessionUuid, slotKey),
-                TraceIds.current()
-            );
-        }
         return ApiResponse.success(
-            workflowService.reopenSlotForEdit(accountId, bearerToken, sessionUuid, slotKey),
+            langGraphGateway.reopenSlotForEdit(accountId, bearerToken, permissions, sessionUuid, slotKey),
             TraceIds.current()
         );
     }
@@ -173,14 +133,8 @@ public class ChatController implements ChatApi {
         long accountId = CurrentAccount.requireAccountId();
         String bearerToken = CurrentAccount.requireBearerToken();
         Set<String> permissions = CurrentAccount.currentPermissions();
-        if (langGraphGateway != null && langGraphGateway.isLangGraphSession(accountId, sessionUuid)) {
-            return ApiResponse.success(
-                langGraphGateway.confirmExecution(accountId, bearerToken, permissions, sessionUuid),
-                TraceIds.current()
-            );
-        }
         return ApiResponse.success(
-            workflowService.confirmExecution(accountId, bearerToken, sessionUuid),
+            langGraphGateway.confirmExecution(accountId, bearerToken, permissions, sessionUuid),
             TraceIds.current()
         );
     }
@@ -191,21 +145,14 @@ public class ChatController implements ChatApi {
         long accountId = CurrentAccount.requireAccountId();
         String bearerToken = CurrentAccount.requireBearerToken();
         Set<String> permissions = CurrentAccount.currentPermissions();
-        if (langGraphGateway != null && langGraphGateway.isLangGraphSession(accountId, sessionUuid)) {
-            return ApiResponse.success(
-                langGraphGateway.cancelWorkflow(accountId, bearerToken, permissions, sessionUuid),
-                TraceIds.current()
-            );
-        }
         return ApiResponse.success(
-            workflowService.cancelWorkflow(accountId, sessionUuid),
+            langGraphGateway.cancelWorkflow(accountId, bearerToken, permissions, sessionUuid),
             TraceIds.current()
         );
     }
 
     /**
-     * 纯 Servlet {@link SseEmitter} 流式对话端点：开启 LangGraph 执行面时逐帧转发真流式事件，
-     * 未开启或旧版多轮槽位流程中自动回落至本地状态机。
+     * 纯 Servlet {@link SseEmitter} 真流式对话端点，逐帧转发 LangGraph 执行面事件。
      */
     @PostMapping(path = "/turns/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @PreAuthorize("hasAuthority('AI:chat:use')")
@@ -218,25 +165,7 @@ public class ChatController implements ChatApi {
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         Thread.ofVirtual().name("ai-chat-sse").start(MDC_DECORATOR.decorate(() -> {
             try {
-                if (langGraphGateway != null && langGraphGateway.shouldHandle(accountId, request)) {
-                    streamViaLangGraph(emitter, accountId, bearerToken, permissions, request, traceId);
-                    return;
-                }
-                emitter.send(SseEmitter.event().name("status").data(Map.of("stage", "thinking")));
-                ChatTurnResponse response = workflowService.handleTurn(
-                    accountId,
-                    bearerToken,
-                    permissions,
-                    request
-                );
-                String text = response.replyText() == null ? "" : response.replyText();
-                int chunkSize = 16;
-                for (int i = 0; i < text.length(); i += chunkSize) {
-                    String piece = text.substring(i, Math.min(text.length(), i + chunkSize));
-                    emitter.send(SseEmitter.event().name("delta").data(Map.of("text", piece)));
-                }
-                emitter.send(SseEmitter.event().name("done").data(response));
-                emitter.complete();
+                streamViaLangGraph(emitter, accountId, bearerToken, permissions, request, traceId);
             } catch (AiBusinessException ex) {
                 sendErrorAndComplete(emitter, ex.getCode(), ex.getMessage(), traceId);
             } catch (Exception ex) {

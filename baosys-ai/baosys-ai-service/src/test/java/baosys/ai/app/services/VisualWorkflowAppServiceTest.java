@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import baosys.ai.api.module.payloads.CreateWorkflowRequest;
 import baosys.ai.api.module.payloads.DryRunWorkflowRequest;
+import baosys.ai.api.module.payloads.ModelProtocol;
+import baosys.ai.api.module.payloads.ModelType;
 import baosys.ai.api.module.payloads.PublishWorkflowRequest;
 import baosys.ai.api.module.payloads.RollbackWorkflowRequest;
 import baosys.ai.api.module.payloads.UpdateWorkflowDraftRequest;
@@ -15,11 +17,15 @@ import baosys.ai.api.module.responses.WorkflowDryRunResponse;
 import baosys.ai.api.module.responses.WorkflowSummaryResponse;
 import baosys.ai.api.module.responses.WorkflowVersionResponse;
 import baosys.ai.app.error.AiBusinessException;
+import baosys.ai.infra.model.ModelRoutingService;
+import baosys.ai.infra.model.ResolvedModel;
 import baosys.ai.infra.persistence.VisualWorkflowEntity;
 import baosys.ai.infra.persistence.VisualWorkflowRepository;
 import baosys.ai.infra.persistence.VisualWorkflowVersionEntity;
+import baosys.ai.infra.runtime.AiRuntimeClient;
 import baosys.ai.infra.runtime.AiRuntimeProperties;
 import baosys.ai.infra.runtime.RuntimeVisualWorkflowPayload;
+import baosys.ai.infra.runtime.RuntimeWorkflowDryRunPayload;
 import baosys.ai.infra.workflow.WorkflowDslValidator;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -30,6 +36,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -37,21 +44,57 @@ import tools.jackson.databind.json.JsonMapper;
 class VisualWorkflowAppServiceTest {
 
     private InMemoryWorkflowRepo repo;
-    private AiRuntimeProperties runtimeProps;
+    private AtomicReference<RuntimeWorkflowDryRunPayload> lastDryRunPayload;
     private VisualWorkflowAppService service;
 
     @BeforeEach
     void setUp() {
         repo = new InMemoryWorkflowRepo();
-        runtimeProps = new AiRuntimeProperties();
-        runtimeProps.setEnabled(false);
+        lastDryRunPayload = new AtomicReference<>();
         JsonMapper mapper = JsonMapper.builder().build();
+        AiRuntimeClient stubRuntimeClient = new AiRuntimeClient(new AiRuntimeProperties(), mapper) {
+            @Override
+            public WorkflowDryRunResponse dryRunWorkflow(RuntimeWorkflowDryRunPayload payload) {
+                lastDryRunPayload.set(payload);
+                return new WorkflowDryRunResponse(
+                    true,
+                    "LANGGRAPH_RUNTIME",
+                    false,
+                    "工作流编译并试运行成功",
+                    Map.of("ok", true),
+                    List.of(new WorkflowDryRunResponse.WorkflowDryRunNodeTrace(
+                        "n_start", "start", "开始", "DONE", 3, Map.of("userQuery", payload.userQuery()), null
+                    )),
+                    List.of(),
+                    null,
+                    15
+                );
+            }
+        };
+        ModelRoutingService stubModelRouting = new ModelRoutingService(null, null, mapper) {
+            @Override
+            public Optional<ResolvedModel> findModel(ModelType type, Long preferredId, Long templateId) {
+                if (type != ModelType.LLM) {
+                    return Optional.empty();
+                }
+                return Optional.of(new ResolvedModel(
+                    1L,
+                    "qwen",
+                    ModelType.LLM,
+                    ModelProtocol.OPENAI_COMPATIBLE,
+                    "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                    "qwen-plus",
+                    "sk-secret",
+                    Map.of(),
+                    Map.of()
+                ));
+            }
+        };
         service = new VisualWorkflowAppService(
             repo,
             new WorkflowDslValidator(),
-            null,
-            runtimeProps,
-            null,
+            stubModelRouting,
+            stubRuntimeClient,
             mapper
         );
     }
@@ -175,8 +218,9 @@ class VisualWorkflowAppServiceTest {
             new DryRunWorkflowRequest("给外包新人建号", Map.of(), null, false, null)
         );
         assertThat(dryRun.success()).isTrue();
-        assertThat(dryRun.engine()).isEqualTo("STATIC_PREVIEW");
+        assertThat(dryRun.engine()).isEqualTo("LANGGRAPH_RUNTIME");
         assertThat(dryRun.nodeTraces()).isNotEmpty();
+        assertThat(lastDryRunPayload.get().workflowCode()).isEqualTo("wf_contractor_onboarding");
     }
 
     @Test

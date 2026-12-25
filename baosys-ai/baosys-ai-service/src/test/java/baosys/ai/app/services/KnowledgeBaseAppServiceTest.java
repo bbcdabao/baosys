@@ -13,14 +13,15 @@ import baosys.ai.api.module.responses.KnowledgeDocumentResponse;
 import baosys.ai.api.module.responses.KnowledgeSearchResult;
 import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.infra.kb.AiKnowledgeProperties;
-import baosys.ai.infra.kb.SimpleTextChunker;
 import baosys.ai.infra.model.ModelRoutingService;
 import baosys.ai.infra.persistence.KnowledgeBaseEntity;
 import baosys.ai.infra.persistence.KnowledgeBaseRepository;
-import baosys.ai.infra.persistence.KnowledgeChunkEntity;
 import baosys.ai.infra.persistence.KnowledgeDocumentEntity;
 import baosys.ai.infra.runtime.AiRuntimeClient;
 import baosys.ai.infra.runtime.AiRuntimeProperties;
+import baosys.ai.infra.runtime.RuntimeKbIngestPayload;
+import baosys.ai.infra.runtime.RuntimeKbIngestResult;
+import baosys.ai.infra.runtime.RuntimeKbSearchPayload;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -29,23 +30,62 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import tools.jackson.databind.json.JsonMapper;
 
 class KnowledgeBaseAppServiceTest {
 
     private InMemoryKbRepo kbRepo;
+    private AtomicReference<RuntimeKbIngestPayload> lastIngestPayload;
+    private AtomicReference<RuntimeKbSearchPayload> lastSearchPayload;
+    private AtomicBoolean failIngest;
     private KnowledgeBaseAppService service;
 
     @BeforeEach
     void setUp() {
         kbRepo = new InMemoryKbRepo();
+        lastIngestPayload = new AtomicReference<>();
+        lastSearchPayload = new AtomicReference<>();
+        failIngest = new AtomicBoolean(false);
         JsonMapper mapper = JsonMapper.builder().build();
         AiRuntimeProperties runtimeProps = new AiRuntimeProperties();
-        runtimeProps.setEnabled(false);
-        AiRuntimeClient runtimeClient = new AiRuntimeClient(runtimeProps, mapper);
+        AiRuntimeClient runtimeClient = new AiRuntimeClient(runtimeProps, mapper) {
+            @Override
+            public RuntimeKbIngestResult ingestKnowledgeDocument(RuntimeKbIngestPayload payload) {
+                lastIngestPayload.set(payload);
+                if (failIngest.get()) {
+                    throw new AiBusinessException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "AI_503_011",
+                        "无法连接 LangGraph 执行引擎"
+                    );
+                }
+                return new RuntimeKbIngestResult(payload.documentId(), "READY", 2, null, null);
+            }
+
+            @Override
+            public KnowledgeSearchResult searchKnowledge(RuntimeKbSearchPayload payload) {
+                lastSearchPayload.set(payload);
+                List<KnowledgeCitation> hits = List.of(new KnowledgeCitation(
+                    1,
+                    payload.knowledgeBaseIds().get(0),
+                    "IT 账号安全管理制度",
+                    1L,
+                    "外包账号规范",
+                    10L,
+                    0,
+                    "外包人员账号安全规范",
+                    "外包人员测试环境账号有效期默认 30 天，且必须设置初始强密码。",
+                    0.92
+                ));
+                return new KnowledgeSearchResult(payload.query(), "HYBRID_PGVECTOR_RRF", 12, hits);
+            }
+        };
         ModelRoutingService modelRouting = new ModelRoutingService(null, null, mapper) {
             @Override
             public Optional<baosys.ai.infra.model.ResolvedModel> findModel(
@@ -58,7 +98,7 @@ class KnowledgeBaseAppServiceTest {
         };
         AiKnowledgeProperties kbProps = new AiKnowledgeProperties();
         service = new KnowledgeBaseAppService(
-            kbRepo, modelRouting, runtimeProps, runtimeClient, kbProps, mapper
+            kbRepo, modelRouting, runtimeClient, kbProps, mapper
         );
     }
 
@@ -84,7 +124,7 @@ class KnowledgeBaseAppServiceTest {
     }
 
     @Test
-    void chunksMarkdownDocumentAndEnforcesPermissionPrefilteringOnSearch() {
+    void delegatesIngestAndEnforcesPermissionPrefilteringBeforeRuntimeSearch() {
         var restrictedKb = service.createKnowledgeBase(
             101L,
             new CreateKnowledgeBaseRequest(
@@ -107,41 +147,53 @@ class KnowledgeBaseAppServiceTest {
             new UploadKnowledgeTextRequest(
                 "外包账号规范",
                 "contractor-policy.md",
-                "# 外包人员账号安全规范\n外包人员测试环境账号有效期默认 30 天，且必须设置初始强密码。\n\n## 审批要求\n需由直属主管通过 AI 助手提交二次确认。",
+                "# 外包人员账号安全规范\n外包人员测试环境账号有效期默认 30 天，且必须设置初始强密码。",
                 null,
                 null
             )
         );
         assertThat(doc.status()).isEqualTo(KnowledgeDocumentStatus.READY);
-        assertThat(doc.chunkCount()).isGreaterThanOrEqualTo(2);
+        assertThat(doc.chunkCount()).isEqualTo(2);
+        assertThat(lastIngestPayload.get().knowledgeBaseId()).isEqualTo(restrictedKb.id());
 
-        // 无权限用户即使显式指定 restrictedKb.id() 也绝不能召回任何片段
+        // 无权限用户即使显式指定 restrictedKb.id() 也会在 Java 侧前置拦截，绝不发往 Runtime
         KnowledgeSearchResult denied = service.searchKnowledge(
             202L,
             Set.of("AI:chat:use", "AI:kb:search"),
             new KnowledgeSearchRequest("外包账号有效期", List.of(restrictedKb.id()), 5, false)
         );
+        assertThat(denied.engine()).isEqualTo("EMPTY");
         assertThat(denied.hits()).isEmpty();
+        assertThat(lastSearchPayload.get()).isNull();
 
-        // 持有 MGR:user:list 权限的授权用户可以准确召回并拿到引用溯源
+        // 持有 MGR:user:list 权限的授权用户可以命中 Runtime 混合检索并拿到引用溯源
         KnowledgeSearchResult allowed = service.searchKnowledge(
             101L,
             Set.of("AI:chat:use", "AI:kb:search", "MGR:user:list"),
             new KnowledgeSearchRequest("外包", List.of(restrictedKb.id()), 5, false)
         );
-        assertThat(allowed.hits()).isNotEmpty();
+        assertThat(allowed.engine()).isEqualTo("HYBRID_PGVECTOR_RRF");
+        assertThat(allowed.hits()).hasSize(1);
         assertThat(allowed.hits().get(0).documentTitle()).isEqualTo("外包账号规范");
-        assertThat(allowed.hits().get(0).snippet()).contains("30 天");
+        assertThat(lastSearchPayload.get().knowledgeBaseIds()).containsExactly(restrictedKb.id());
+
+        // Runtime 不可用时文档清晰标记为 FAILED
+        failIngest.set(true);
+        KnowledgeDocumentResponse failedDoc = service.createTextDocument(
+            101L,
+            restrictedKb.id(),
+            new UploadKnowledgeTextRequest("异常测试", "fail.md", "内容", null, null)
+        );
+        assertThat(failedDoc.status()).isEqualTo(KnowledgeDocumentStatus.FAILED);
+        assertThat(failedDoc.errorMessage()).contains("无法连接 LangGraph 执行引擎");
     }
 
     private static final class InMemoryKbRepo extends KnowledgeBaseRepository {
 
         private final AtomicLong kbSeq = new AtomicLong(1L);
         private final AtomicLong docSeq = new AtomicLong(1L);
-        private final AtomicLong chunkSeq = new AtomicLong(1L);
         private final Map<Long, KnowledgeBaseEntity> kbs = new LinkedHashMap<>();
         private final Map<Long, KnowledgeDocumentEntity> docs = new LinkedHashMap<>();
-        private final List<KnowledgeChunkEntity> chunks = new ArrayList<>();
 
         InMemoryKbRepo() {
             super(null);
@@ -219,47 +271,6 @@ class KnowledgeBaseAppServiceTest {
             );
             docs.put(docId, next);
             return next;
-        }
-
-        @Override
-        public void replaceChunks(long kbId, long docId, List<SimpleTextChunker.ChunkDraft> drafts) {
-            chunks.removeIf(c -> c.documentId() == docId);
-            for (SimpleTextChunker.ChunkDraft d : drafts) {
-                chunks.add(new KnowledgeChunkEntity(
-                    chunkSeq.getAndIncrement(), kbId, docId, d.chunkIndex(),
-                    d.sectionTitle(), d.content(), d.tokenEstimate(), "{}", null, OffsetDateTime.now()
-                ));
-            }
-        }
-
-        @Override
-        public List<KnowledgeCitation> searchAuthorizedChunksFallback(
-            long accountId,
-            Set<String> permissions,
-            List<Long> requestedKbIds,
-            String query,
-            int topK
-        ) {
-            Set<Long> allowedKbIds = findAuthorizedEnabled(accountId, permissions).stream()
-                .map(KnowledgeBaseEntity::id)
-                .filter(id -> requestedKbIds == null || requestedKbIds.isEmpty() || requestedKbIds.contains(id))
-                .collect(java.util.stream.Collectors.toSet());
-            List<KnowledgeCitation> hits = new ArrayList<>();
-            int idx = 1;
-            for (KnowledgeChunkEntity ch : chunks) {
-                if (!allowedKbIds.contains(ch.knowledgeBaseId())) {
-                    continue;
-                }
-                if (ch.content().contains(query)) {
-                    KnowledgeBaseEntity kb = kbs.get(ch.knowledgeBaseId());
-                    KnowledgeDocumentEntity doc = docs.get(ch.documentId());
-                    hits.add(new KnowledgeCitation(
-                        idx++, kb.id(), kb.name(), doc.id(), doc.title(),
-                        ch.id(), ch.chunkIndex(), ch.sectionTitle(), ch.content(), 0.9
-                    ));
-                }
-            }
-            return hits;
         }
     }
 }

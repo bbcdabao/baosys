@@ -3,24 +3,15 @@ package baosys.ai.infra.runtime;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Python LangGraph 执行面（{@code baosys-ai-runtime}）连接与灰度切换配置。
+ * Python LangGraph 执行面（{@code baosys-ai-runtime}）内网连接配置。
  */
 @ConfigurationProperties(prefix = "baosys.ai.runtime")
 public class AiRuntimeProperties {
 
-    private boolean enabled = false;
     private String baseUrl = "http://127.0.0.1:9093";
     private String internalToken = "";
     private int connectTimeoutMs = 5_000;
     private int readTimeoutMs = 120_000;
-
-    public boolean isEnabled() {
-        return enabled;
-    }
-
-    public void setEnabled(boolean enabled) {
-        this.enabled = enabled;
-    }
 
     public String getBaseUrl() {
         return baseUrl;

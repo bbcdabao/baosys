@@ -60,7 +60,7 @@ public class ConversationRepository {
 
     public ConversationEntity insertConversation(ConversationEntity entity) {
         String engineType = entity.engineType() == null || entity.engineType().isBlank()
-            ? ConversationEntity.ENGINE_LEGACY
+            ? ConversationEntity.ENGINE_LANGGRAPH
             : entity.engineType();
         String threadId = entity.threadId() == null || entity.threadId().isBlank()
             ? entity.sessionUuid()

@@ -16,6 +16,7 @@ import baosys.ai.api.module.payloads.SubmitWidgetInputRequest;
 import baosys.ai.api.module.payloads.TargetAuthMode;
 import baosys.ai.api.module.payloads.WorkflowStatus;
 import baosys.ai.api.module.responses.ChatTurnResponse;
+import baosys.ai.api.module.responses.ConversationDetailResponse;
 import baosys.ai.api.module.responses.WorkflowStateView;
 import baosys.ai.infra.crypto.AesGcmCryptoService;
 import baosys.ai.infra.crypto.AiCryptoProperties;
@@ -57,15 +58,16 @@ class LangGraphChatGatewayTest {
     private SensitiveSlotVault vault;
     private AtomicReference<RuntimeChatPayload> lastChatPayload;
     private AtomicReference<RuntimeResumePayload> lastResumePayload;
+    private AtomicReference<String> deletedThreadId;
     private LangGraphChatGateway gateway;
 
     @BeforeEach
     void setUp() {
         properties = new AiRuntimeProperties();
-        properties.setEnabled(true);
         convRepo = new InMemoryConvRepo();
         lastChatPayload = new AtomicReference<>();
         lastResumePayload = new AtomicReference<>();
+        deletedThreadId = new AtomicReference<>();
 
         AiCryptoProperties cryptoProps = new AiCryptoProperties();
         cryptoProps.setMasterKey(Base64.getEncoder().encodeToString(new byte[32]));
@@ -123,6 +125,11 @@ class LangGraphChatGatewayTest {
                     "CONFIRM".equals(payload.action()) ? 55L : null,
                     List.of()
                 );
+            }
+
+            @Override
+            public void deleteThreadBestEffort(String threadId) {
+                deletedThreadId.set(threadId);
             }
         };
         ModelRoutingService stubModelRouting = new ModelRoutingService(null, null, mapper) {
@@ -188,28 +195,31 @@ class LangGraphChatGatewayTest {
         };
         RuntimeTemplateCatalogAssembler catalog = new RuntimeTemplateCatalogAssembler(tplRepo, null, mapper);
         gateway = new LangGraphChatGateway(
-            properties, stubClient, convRepo, stubModelRouting, catalog, vault, mapper
+            stubClient, convRepo, stubModelRouting, catalog, vault, mapper
         );
     }
 
     @Test
-    void respectsFeatureFlagAndActiveLegacyWorkflow() {
-        ChatTurnRequest newReq = new ChatTurnRequest(null, "MGR", "hello", InputMode.TEXT, null, false);
-        assertThat(gateway.shouldHandle(101L, newReq)).isTrue();
-
-        properties.setEnabled(false);
-        assertThat(gateway.shouldHandle(101L, newReq)).isFalse();
-
-        properties.setEnabled(true);
-        ConversationEntity activeLegacy = convRepo.insertConversation(new ConversationEntity(
-            0L, "legacy-sess", 101L, "MGR", "建号",
+    void listsRestoresInterruptedWorkflowViewAndDeletesSessionWithThreadCleanup() {
+        ConversationEntity conv = convRepo.insertConversation(new ConversationEntity(
+            0L, "lg-sess-manage", 101L, "MGR", "外包建号",
             WorkflowStatus.SLOT_COLLECTING, 10L, "{}", null, null, null,
-            ConversationEntity.ENGINE_LEGACY, "legacy-sess", null, null
+            ConversationEntity.ENGINE_LANGGRAPH, "lg-sess-manage", null, null
         ));
-        ChatTurnRequest legacyReq = new ChatTurnRequest(
-            activeLegacy.sessionUuid(), "MGR", "demo_ops", InputMode.TEXT, null, false
+        gateway.submitSecureSlot(
+            101L, "jwt-101", Set.of("AI:chat:use", "MGR:user:add"),
+            conv.sessionUuid(), new SubmitSecureSlotRequest("password", "SecretPass#2026")
         );
-        assertThat(gateway.shouldHandle(101L, legacyReq)).isFalse();
+
+        assertThat(gateway.listSessions(101L, 10)).hasSize(1);
+        ConversationDetailResponse detail = gateway.getSession(101L, conv.sessionUuid());
+        assertThat(detail.workflow().status()).isEqualTo(WorkflowStatus.WAITING_CONFIRM);
+        assertThat(detail.workflow().templateCode()).isEqualTo("mgr_create_user");
+        assertThat(detail.messages()).hasSize(2);
+
+        gateway.deleteSession(101L, conv.sessionUuid());
+        assertThat(gateway.listSessions(101L, 10)).isEmpty();
+        assertThat(deletedThreadId.get()).isEqualTo(conv.sessionUuid());
     }
 
     @Test
@@ -266,7 +276,7 @@ class LangGraphChatGatewayTest {
 
         ConversationEntity saved = convRepo.findByUuidAndAccount(doneRef.get().sessionUuid(), 101L)
             .orElseThrow();
-        assertThat(saved.isLangGraphEngine()).isTrue();
+        assertThat(saved.engineType()).isEqualTo(ConversationEntity.ENGINE_LANGGRAPH);
         List<ChatMessageEntity> msgs = convRepo.findMessages(saved.id(), 10);
         assertThat(msgs).hasSize(2);
         assertThat(msgs.get(1).metadataJson()).contains("LANGGRAPH");
@@ -279,7 +289,6 @@ class LangGraphChatGatewayTest {
             WorkflowStatus.SLOT_COLLECTING, 10L, "{}", null, null, null,
             ConversationEntity.ENGINE_LANGGRAPH, "lg-sess-1", null, null
         ));
-        assertThat(gateway.isLangGraphSession(101L, "lg-sess-1")).isTrue();
 
         // 1. 密码旁路直传：Python 只收到 vault://tk_... 票据，绝无明文
         gateway.submitSecureSlot(
@@ -327,10 +336,28 @@ class LangGraphChatGatewayTest {
         }
 
         @Override
+        public List<ConversationEntity> findByAccount(long accountId, int limit) {
+            return convs.values().stream()
+                .filter(c -> c.accountId() == accountId)
+                .limit(limit)
+                .toList();
+        }
+
+        @Override
         public Optional<ConversationEntity> findByUuidAndAccount(String sessionUuid, long accountId) {
             return convs.values().stream()
                 .filter(c -> c.sessionUuid().equals(sessionUuid) && c.accountId() == accountId)
                 .findFirst();
+        }
+
+        @Override
+        public int deleteByUuidAndAccount(String sessionUuid, long accountId) {
+            Optional<ConversationEntity> found = findByUuidAndAccount(sessionUuid, accountId);
+            if (found.isEmpty()) {
+                return 0;
+            }
+            convs.remove(found.get().id());
+            return 1;
         }
 
         @Override

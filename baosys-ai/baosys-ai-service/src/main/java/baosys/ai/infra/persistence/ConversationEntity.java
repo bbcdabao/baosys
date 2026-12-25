@@ -24,11 +24,10 @@ public record ConversationEntity(
     Integer activeWorkflowVersion
 ) {
 
-    public static final String ENGINE_LEGACY = "LEGACY";
     public static final String ENGINE_LANGGRAPH = "LANGGRAPH";
 
     /**
-     * 兼容历史构造签名，默认绑定 {@code LEGACY} 引擎并以 {@code sessionUuid} 作为线程标识。
+     * 简化构造签名，默认绑定 {@code LANGGRAPH} 引擎并以 {@code sessionUuid} 作为线程标识。
      */
     public ConversationEntity(
         long id,
@@ -55,14 +54,10 @@ public record ConversationEntity(
             expiresAt,
             createdAt,
             updatedAt,
-            ENGINE_LEGACY,
+            ENGINE_LANGGRAPH,
             sessionUuid,
             null,
             null
         );
-    }
-
-    public boolean isLangGraphEngine() {
-        return ENGINE_LANGGRAPH.equalsIgnoreCase(engineType);
     }
 }

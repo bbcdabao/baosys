@@ -9,12 +9,10 @@ import baosys.ai.api.module.payloads.UpdateKnowledgeBaseRequest;
 import baosys.ai.api.module.payloads.UploadKnowledgeTextRequest;
 import baosys.ai.api.module.responses.KnowledgeBaseResponse;
 import baosys.ai.api.module.responses.KnowledgeChunkResponse;
-import baosys.ai.api.module.responses.KnowledgeCitation;
 import baosys.ai.api.module.responses.KnowledgeDocumentResponse;
 import baosys.ai.api.module.responses.KnowledgeSearchResult;
 import baosys.ai.app.error.AiBusinessException;
 import baosys.ai.infra.kb.AiKnowledgeProperties;
-import baosys.ai.infra.kb.SimpleTextChunker;
 import baosys.ai.infra.model.ModelRoutingService;
 import baosys.ai.infra.model.ResolvedModel;
 import baosys.ai.infra.persistence.KnowledgeBaseEntity;
@@ -22,7 +20,6 @@ import baosys.ai.infra.persistence.KnowledgeBaseRepository;
 import baosys.ai.infra.persistence.KnowledgeChunkEntity;
 import baosys.ai.infra.persistence.KnowledgeDocumentEntity;
 import baosys.ai.infra.runtime.AiRuntimeClient;
-import baosys.ai.infra.runtime.AiRuntimeProperties;
 import baosys.ai.infra.runtime.RuntimeKbIngestPayload;
 import baosys.ai.infra.runtime.RuntimeKbIngestResult;
 import baosys.ai.infra.runtime.RuntimeKbSearchPayload;
@@ -67,7 +64,6 @@ public class KnowledgeBaseAppService {
 
     private final KnowledgeBaseRepository repository;
     private final ModelRoutingService modelRoutingService;
-    private final AiRuntimeProperties runtimeProperties;
     private final AiRuntimeClient runtimeClient;
     private final AiKnowledgeProperties kbProperties;
     private final ObjectMapper objectMapper;
@@ -75,14 +71,12 @@ public class KnowledgeBaseAppService {
     public KnowledgeBaseAppService(
         KnowledgeBaseRepository repository,
         ModelRoutingService modelRoutingService,
-        AiRuntimeProperties runtimeProperties,
         AiRuntimeClient runtimeClient,
         AiKnowledgeProperties kbProperties,
         ObjectMapper objectMapper
     ) {
         this.repository = repository;
         this.modelRoutingService = modelRoutingService;
-        this.runtimeProperties = runtimeProperties;
         this.runtimeClient = runtimeClient;
         this.kbProperties = kbProperties;
         this.objectMapper = objectMapper;
@@ -316,15 +310,13 @@ public class KnowledgeBaseAppService {
     }
 
     /**
-     * 权限前置过滤的在线召回命中测试：优先走 Python 混合向量检索（含可选 Rerank），
-     * 未启用 Runtime 时优雅回落至 Java PostgreSQL 全文检索。
+     * 权限前置过滤的在线召回命中测试：通过 Python LangGraph 执行面完成混合向量检索（含可选 Rerank）。
      */
     public KnowledgeSearchResult searchKnowledge(
         long accountId,
         Set<String> permissions,
         KnowledgeSearchRequest request
     ) {
-        long startedAt = System.nanoTime();
         int topK = request.topK() == null ? 5 : request.topK();
         boolean useRerank = Boolean.TRUE.equals(request.useRerank());
 
@@ -342,44 +334,32 @@ public class KnowledgeBaseAppService {
             return new KnowledgeSearchResult(request.query().trim(), "EMPTY", 0, List.of());
         }
 
-        if (runtimeProperties.isEnabled()) {
-            Long preferredEmbeddingId = authorizedKbs.stream()
-                .filter(kb -> scopedKbIds.contains(kb.id()) && kb.embeddingModelId() != null)
-                .map(KnowledgeBaseEntity::embeddingModelId)
-                .findFirst()
-                .orElse(null);
-            Long preferredRerankId = authorizedKbs.stream()
-                .filter(kb -> scopedKbIds.contains(kb.id()) && kb.rerankModelId() != null)
-                .map(KnowledgeBaseEntity::rerankModelId)
-                .findFirst()
-                .orElse(null);
+        Long preferredEmbeddingId = authorizedKbs.stream()
+            .filter(kb -> scopedKbIds.contains(kb.id()) && kb.embeddingModelId() != null)
+            .map(KnowledgeBaseEntity::embeddingModelId)
+            .findFirst()
+            .orElse(null);
+        Long preferredRerankId = authorizedKbs.stream()
+            .filter(kb -> scopedKbIds.contains(kb.id()) && kb.rerankModelId() != null)
+            .map(KnowledgeBaseEntity::rerankModelId)
+            .findFirst()
+            .orElse(null);
 
-            RuntimeModelPayload embeddingPayload = resolveOptionalModel(ModelType.EMBEDDING, preferredEmbeddingId);
-            RuntimeModelPayload rerankPayload = useRerank
-                ? resolveOptionalModel(ModelType.RERANK, preferredRerankId)
-                : null;
+        RuntimeModelPayload embeddingPayload = resolveOptionalModel(ModelType.EMBEDDING, preferredEmbeddingId);
+        RuntimeModelPayload rerankPayload = useRerank
+            ? resolveOptionalModel(ModelType.RERANK, preferredRerankId)
+            : null;
 
-            return runtimeClient.searchKnowledge(new RuntimeKbSearchPayload(
-                request.query().trim(),
-                accountId,
-                permissions == null ? List.of() : permissions.stream().sorted().toList(),
-                scopedKbIds,
-                topK,
-                useRerank && rerankPayload != null,
-                embeddingPayload,
-                rerankPayload
-            ));
-        }
-
-        List<KnowledgeCitation> hits = repository.searchAuthorizedChunksFallback(
-            accountId,
-            permissions,
-            scopedKbIds,
+        return runtimeClient.searchKnowledge(new RuntimeKbSearchPayload(
             request.query().trim(),
-            topK
-        );
-        int latencyMs = (int) Math.max(0L, (System.nanoTime() - startedAt) / 1_000_000L);
-        return new KnowledgeSearchResult(request.query().trim(), "PG_FTS_FALLBACK", latencyMs, hits);
+            accountId,
+            permissions == null ? List.of() : permissions.stream().sorted().toList(),
+            scopedKbIds,
+            topK,
+            useRerank && rerankPayload != null,
+            embeddingPayload,
+            rerankPayload
+        ));
     }
 
     private KnowledgeDocumentResponse ingestDocument(
@@ -389,72 +369,43 @@ public class KnowledgeBaseAppService {
     ) {
         repository.updateDocumentStatus(doc.id(), KnowledgeDocumentStatus.INDEXING, null, 0);
 
-        if (runtimeProperties.isEnabled()) {
-            try {
-                RuntimeModelPayload embeddingModel = resolveOptionalModel(
-                    ModelType.EMBEDDING,
-                    kb.embeddingModelId()
-                );
-                RuntimeKbIngestResult result = runtimeClient.ingestKnowledgeDocument(
-                    new RuntimeKbIngestPayload(
-                        kb.id(),
-                        doc.id(),
-                        doc.title(),
-                        doc.fileName(),
-                        doc.mimeType(),
-                        doc.rawText(),
-                        fileBytes == null ? null : Base64.getEncoder().encodeToString(fileBytes),
-                        kb.chunkSize(),
-                        kb.chunkOverlap(),
-                        embeddingModel
-                    )
-                );
-                KnowledgeDocumentStatus status = parseStatus(result.status());
-                KnowledgeDocumentEntity updated = repository.updateDocumentStatus(
+        try {
+            RuntimeModelPayload embeddingModel = resolveOptionalModel(
+                ModelType.EMBEDDING,
+                kb.embeddingModelId()
+            );
+            RuntimeKbIngestResult result = runtimeClient.ingestKnowledgeDocument(
+                new RuntimeKbIngestPayload(
+                    kb.id(),
                     doc.id(),
-                    status,
-                    result.errorMessage(),
-                    result.chunkCount()
-                );
-                return toDocResponse(updated);
-            } catch (RuntimeException ex) {
-                LOG.warn("Python runtime KB ingest failed for docId={}, trying fallback if text", doc.id(), ex);
-                if (doc.rawText() == null || doc.rawText().isBlank()) {
-                    KnowledgeDocumentEntity failed = repository.updateDocumentStatus(
-                        doc.id(),
-                        KnowledgeDocumentStatus.FAILED,
-                        "向量化摄取失败：" + ex.getMessage(),
-                        0
-                    );
-                    return toDocResponse(failed);
-                }
-            }
-        }
-
-        // Java 本地兜底切片（支持 Markdown/TXT/HTML/JSON/CSV 无需 Python 即可全文检索）
-        if (doc.rawText() != null && !doc.rawText().isBlank()) {
-            List<SimpleTextChunker.ChunkDraft> chunks = SimpleTextChunker.split(
-                doc.rawText(),
-                kb.chunkSize(),
-                kb.chunkOverlap()
+                    doc.title(),
+                    doc.fileName(),
+                    doc.mimeType(),
+                    doc.rawText(),
+                    fileBytes == null ? null : Base64.getEncoder().encodeToString(fileBytes),
+                    kb.chunkSize(),
+                    kb.chunkOverlap(),
+                    embeddingModel
+                )
             );
-            repository.replaceChunks(kb.id(), doc.id(), chunks);
-            KnowledgeDocumentEntity ready = repository.updateDocumentStatus(
+            KnowledgeDocumentStatus status = parseStatus(result.status());
+            KnowledgeDocumentEntity updated = repository.updateDocumentStatus(
                 doc.id(),
-                KnowledgeDocumentStatus.READY,
-                null,
-                chunks.size()
+                status,
+                result.errorMessage(),
+                result.chunkCount()
             );
-            return toDocResponse(ready);
+            return toDocResponse(updated);
+        } catch (RuntimeException ex) {
+            LOG.warn("Python runtime KB ingest failed for docId={}", doc.id(), ex);
+            KnowledgeDocumentEntity failed = repository.updateDocumentStatus(
+                doc.id(),
+                KnowledgeDocumentStatus.FAILED,
+                "文档摄取失败：" + ex.getMessage(),
+                0
+            );
+            return toDocResponse(failed);
         }
-
-        KnowledgeDocumentEntity pending = repository.updateDocumentStatus(
-            doc.id(),
-            KnowledgeDocumentStatus.PENDING,
-            "二进制文档（PDF/DOCX）解析需开启 baosys-ai-runtime 后点击「重建索引」",
-            0
-        );
-        return toDocResponse(pending);
     }
 
     private RuntimeModelPayload resolveOptionalModel(ModelType type, Long preferredId) {

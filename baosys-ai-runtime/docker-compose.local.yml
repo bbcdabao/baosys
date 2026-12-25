@@ -6,7 +6,7 @@ services:
       dockerfile: Dockerfile
     container_name: baosys-ai-runtime
     ports:
-      - "127.0.0.1:9093:9093"
+      - "127.0.0.1:${AI_RUNTIME_PORT:-5050}:9093"
     environment:
       TZ: Asia/Shanghai
       AI_RUNTIME_INTERNAL_TOKEN: "${AI_RUNTIME_INTERNAL_TOKEN:-baosys-local-dev-runtime-token}"

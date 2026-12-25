@@ -32,8 +32,7 @@ baosys:
       connect-timeout-ms: ${AI_HTTP_CONNECT_TIMEOUT_MS:10000}
       read-timeout-ms: ${AI_HTTP_READ_TIMEOUT_MS:30000}
     runtime:
-      # Phase 1 灰度开关：开启后新会话与空闲会话走 Python LangGraph 执行面（真流式 SSE + Checkpointer）。
-      enabled: ${AI_RUNTIME_ENABLED:false}
+      # Python LangGraph 执行面（baosys-ai-runtime）内网连接配置。
       base-url: ${AI_RUNTIME_BASE_URL:http://127.0.0.1:9093}
       internal-token: ${AI_RUNTIME_INTERNAL_TOKEN:}
       connect-timeout-ms: ${AI_RUNTIME_CONNECT_TIMEOUT_MS:5000}
