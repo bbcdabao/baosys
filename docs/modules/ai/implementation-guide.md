@@ -17,60 +17,78 @@ BaoSys AI 采用 **“Java 控制面 × Python LangGraph 执行面 × 单一 Pos
 
 ### 1.2 系统落地架构全景图
 
+#### （1）总体分层与核心链路
+
 ```mermaid
 flowchart TB
-    subgraph Client["前端入口层 (Vue 3 + TypeScript + Arco Design)"]
-        AiUI["baosys-ai-ui\n工作台 · Vue Flow 画布编排 · 知识库 · 审计"]
-        FloatUI["@baosys/common-ui/ai\n全平台悬浮助手 BaoAiAssistant (SSE 真流式)"]
-    end
+    AiUI["前端工作台\nbaosys-ai-ui (Vue 3 · 画布 · 知识库)"]
+    FloatUI["全平台悬浮助手\nBaoAiAssistant (SSE 真流式)"]
 
-    Nginx["Nginx 统一反向代理\n/baosys-ai/* & /api/baosys-ai/*\n(proxy_buffering off 支持 SSE)"]
-    AiWeb["baosys-ai-web (WebFlux 网关 · 8082)\n入口权限 AI · CSRF · SPA 宿主 · API 代理"]
+    Nginx["Nginx 反向代理\n/baosys-ai/* · proxy_buffering off"]
+    AiWeb["baosys-ai-web · 8082\nWebFlux 网关 · 入口权限 AI · CSRF"]
 
-    subgraph JavaCtrl["Java 控制面: baosys-ai-service (Java 25 + Spring Boot 4.2 · 9092)"]
-        ChatGw["LangGraphChatGateway\n权限裁剪 · fastModel 解析 · pageContext 透传\nTTL 过期清理 · SSE 代理 · 消息归档"]
-        VoiceSvc["VoiceAppService\nASR 转写 / 分句流式 TTS"]
-        CtrlSvc["中台管理服务\n模型 · 目标服务 · 接口连接器 · 可视化工作流\n知识库 (虚拟线程异步入库) · 审计"]
-        Vault["SensitiveSlotVault\n密码 AES-256-GCM 内存保险箱 (10m TTL)\n签发 vault://tk_* 匿名票据"]
-        SafeExec["受控内部执行器 (/internal/v1/executor/*)\n白名单防 SSRF · JWT 透传 · 解封即焚 · 脱敏审计"]
-    end
+    JavaCtrl["Java 控制面: baosys-ai-service (Java 25 · 9092)\n权限裁剪 · 快慢模型 · 语音 · 密码保险箱 · 防 SSRF · 脱敏审计"]
+    PyRuntime["Python 执行面: baosys-ai-runtime (Python 3.12 · 5050)\nLangGraph 主图 · 两阶段路由 · DAG 编译器 · 企业 RAG 引擎"]
 
-    subgraph PyRuntime["Python 执行面: baosys-ai-runtime (Python 3.12 + FastAPI + LangGraph · 5050/9093)"]
-        MainGraph["LangGraph 顶层主图 (main_graph.py)\n两阶段语义路由 · 意图澄清 · 三路分发"]
-        DslComp["可视化 DAG 编译器 (compiler.py)\n8 种节点 · LRU 缓存 · 取消短路 · 终态流式\nDry-Run 可恢复中断会话池"]
-        RagSvc["企业 RAG 引擎 (store.py / rag_subgraph.py)\n多格式解析 · 事务切片入库 · 多轮追问扩展\npgvector + pg_trgm 中文混合检索 + Rerank"]
-        LlmCli["动态模型客户端\nLLM / Embedding / Rerank (按次下发配置)"]
-    end
-
-    subgraph PG["PostgreSQL 17 单一数据底座"]
-        SchemaAi[("schema: ai\n14 张业务表 · Flyway V1~V6\npgvector + pg_trgm GIN 索引")]
-        SchemaRt[("schema: ai_runtime\nAsyncPostgresSaver 断点检查点")]
-    end
-
-    ModelCloud["外部 / 本地大模型\n通义百炼 · DeepSeek · OpenAI · Ollama / vLLM"]
-    TargetBiz["下游 BaoSys 业务子系统\nbaosys-manager / 任意业务系统"]
+    PG[("PostgreSQL 17 单一底座\nschema: ai (14 表 / pgvector / pg_trgm)\nschema: ai_runtime (Checkpointer)")]
+    ModelCloud["外部 / 本地大模型\n百炼 · DeepSeek · OpenAI · Ollama"]
+    TargetBiz["下游 BaoSys 业务系统\nbaosys-manager / 任意业务"]
 
     AiUI --> Nginx
     FloatUI --> Nginx
     Nginx --> AiWeb
-    AiWeb --> ChatGw
-    AiWeb --> VoiceSvc
-    AiWeb --> CtrlSvc
-    AiUI -. "密码旁路直传 (不经 LLM / 不落库)" .-> Vault
-    FloatUI -. "密码旁路直传" .-> Vault
-    ChatGw -- "内网 HTTP/SSE + X-Internal-Token" --> MainGraph
-    CtrlSvc -- "Dry-Run / KB 入库 / KB 检索" --> PyRuntime
-    MainGraph --> DslComp
-    MainGraph --> RagSvc
-    MainGraph --> LlmCli
-    DslComp -- "受控回调 (/http · /template-steps · /widget-options)" --> SafeExec
-    Vault -. "校验归属 · 解封即焚" .-> SafeExec
-    SafeExec -- "透传用户 Bearer JWT" --> TargetBiz
+    AiWeb --> JavaCtrl
+    JavaCtrl <-- "内网 HTTP/SSE + X-Internal-Token\n受控回调执行 (解封即焚 / JWT 透传)" --> PyRuntime
+    JavaCtrl --> PG
+    PyRuntime --> PG
+    JavaCtrl -- "ASR / TTS" --> ModelCloud
+    PyRuntime -- "LLM / Embedding / Rerank" --> ModelCloud
+    JavaCtrl -- "白名单 + 透传用户 JWT" --> TargetBiz
+```
+
+#### （2）双核内部模块与安全边界
+
+```mermaid
+flowchart TB
+    Entry["baosys-ai-web · 8082 (网关入口)"]
+
+    subgraph JavaCtrl["Java 控制面 · baosys-ai-service (9092)"]
+        ChatGw["LangGraphChatGateway\n权限裁剪 · 快慢模型 · SSE"]
+        CtrlSvc["中台管理 & 语音\n模型 · 工作流 · KB · ASR/TTS"]
+        Vault["SensitiveSlotVault\n密码 AES-256-GCM 保险箱"]
+        SafeExec["受控内部执行器\n防 SSRF · JWT 透传 · 审计"]
+        Vault -. "校验归属 · 解封即焚" .-> SafeExec
+    end
+
+    subgraph PyRuntime["Python 执行面 · baosys-ai-runtime (5050)"]
+        MainGraph["LangGraph 顶层主图\n两阶段路由 · 意图澄清"]
+        DslComp["DAG 工作流编译器\n8 种节点 · 取消短路 · Dry-Run"]
+        RagSvc["企业 RAG 引擎\n切片入库 · 混合检索 · Rerank"]
+        LlmCli["动态模型客户端\nLLM · Embedding · Rerank"]
+        MainGraph --> DslComp
+        MainGraph --> RagSvc
+        MainGraph --> LlmCli
+    end
+
+    SchemaAi[("PG schema: ai\n14 表 · pgvector · pg_trgm")]
+    SchemaRt[("PG schema: ai_runtime\nLangGraph 断点")]
+    ModelCloud["外部 / 本地大模型\n百炼 · DeepSeek · Ollama"]
+    TargetBiz["下游业务系统\nbaosys-manager 等"]
+
+    Entry --> ChatGw
+    Entry --> CtrlSvc
+    Entry -. "密码旁路 (不经 LLM)" .-> Vault
+
+    ChatGw -- "HTTP/SSE + Token" --> MainGraph
+    CtrlSvc -- "Dry-Run / 知识库" --> RagSvc
+    SafeExec <-- "受控回调" --> DslComp
+
+    CtrlSvc --> SchemaAi
+    RagSvc --> SchemaAi
+    MainGraph --> SchemaRt
     LlmCli --> ModelCloud
-    VoiceSvc --> ModelCloud
-    JavaCtrl <--> SchemaAi
-    RagSvc <--> SchemaAi
-    MainGraph <--> SchemaRt
+    CtrlSvc -- "ASR / TTS" --> ModelCloud
+    SafeExec -- "透传用户 JWT" --> TargetBiz
 ```
 
 ### 1.3 代码模块清单与依赖边界
@@ -148,7 +166,7 @@ sequenceDiagram
     participant Web as baosys-ai-web (8082)
     participant Java as baosys-ai-service (9092)
     participant Vault as SensitiveSlotVault (内存保险箱)
-    participant Py as baosys-ai-runtime (5050/9093)
+    participant Py as baosys-ai-runtime (5050)
     participant LLM as 大模型 (快模型/主模型)
     participant Biz as 下游业务系统 (如 baosys-manager)
 
