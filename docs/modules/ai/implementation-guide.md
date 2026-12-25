@@ -49,46 +49,62 @@ flowchart TB
 #### （2）双核内部模块与安全边界
 
 ```mermaid
-flowchart TB
-    Entry["baosys-ai-web · 8082 (网关入口)"]
+flowchart LR
+    Entry["baosys-ai-web · 8082\n网关入口 · AI 权限 & CSRF"]
 
-    subgraph JavaCtrl["Java 控制面 · baosys-ai-service (9092)"]
-        ChatGw["LangGraphChatGateway\n权限裁剪 · 快慢模型 · SSE"]
-        CtrlSvc["中台管理 & 语音\n模型 · 工作流 · KB · ASR/TTS"]
-        Vault["SensitiveSlotVault\n密码 AES-256-GCM 保险箱"]
-        SafeExec["受控内部执行器\n防 SSRF · JWT 透传 · 审计"]
+    subgraph JavaCtrl["Java 控制面 · 受信安全域 (9092 · 持密钥/JWT/保险箱)"]
+        direction TB
+        ChatGw["LangGraphChatGateway\n权限前置裁剪 · 快慢模型 · SSE"]
+        CtrlSvc["中台管理 & 语音服务\n模型 · 工作流 · KB · ASR/TTS"]
+        Vault["SensitiveSlotVault\nAES-256-GCM 内存保险箱 (10m TTL)"]
+        SafeExec["受控内部执行器\n白名单防 SSRF · JWT 透传 · 脱敏审计"]
         Vault -. "校验归属 · 解封即焚" .-> SafeExec
     end
 
-    subgraph PyRuntime["Python 执行面 · baosys-ai-runtime (5050)"]
+    subgraph PyRuntime["Python 执行面 · 无密钥隔离域 (5050 · 零密钥/仅内网)"]
+        direction TB
         MainGraph["LangGraph 顶层主图\n两阶段路由 · 意图澄清"]
         DslComp["DAG 工作流编译器\n8 种节点 · 取消短路 · Dry-Run"]
-        RagSvc["企业 RAG 引擎\n切片入库 · 混合检索 · Rerank"]
+        RagSvc["企业 RAG 引擎\n文档解析 · 混合检索 · Rerank"]
         LlmCli["动态模型客户端\nLLM · Embedding · Rerank"]
         MainGraph --> DslComp
         MainGraph --> RagSvc
         MainGraph --> LlmCli
     end
 
-    SchemaAi[("PG schema: ai\n14 表 · pgvector · pg_trgm")]
-    SchemaRt[("PG schema: ai_runtime\nLangGraph 断点")]
+    subgraph PG["PostgreSQL 17 单一底座"]
+        direction TB
+        SchemaAi[("schema: ai\n14 业务表 · pgvector · pg_trgm")]
+        SchemaRt[("schema: ai_runtime\nLangGraph Checkpointer")]
+    end
+
     ModelCloud["外部 / 本地大模型\n百炼 · DeepSeek · Ollama"]
     TargetBiz["下游业务系统\nbaosys-manager 等"]
 
+    %% 入口流量
     Entry --> ChatGw
     Entry --> CtrlSvc
-    Entry -. "密码旁路 (不经 LLM)" .-> Vault
+    Entry -. "密码旁路（明文绝不经 Python/LLM）" .-> Vault
 
-    ChatGw -- "HTTP/SSE + Token" --> MainGraph
-    CtrlSvc -- "Dry-Run / 知识库" --> RagSvc
-    SafeExec <-- "受控回调" --> DslComp
+    %% 双核内网零信任交互 (X-Internal-Token)
+    ChatGw -- "HTTP/SSE + X-Internal-Token" --> MainGraph
+    CtrlSvc -- "Dry-Run 沙箱" --> DslComp
+    CtrlSvc -- "文档入库 / 检索" --> RagSvc
+    DslComp -. "受控回调（仅传 vault:// 票据）" .-> SafeExec
 
-    CtrlSvc --> SchemaAi
+    %% 存储与外部调用
+    JavaCtrl -- "配置 / 会话 / 脱敏审计" --> SchemaAi
     RagSvc --> SchemaAi
     MainGraph --> SchemaRt
-    LlmCli --> ModelCloud
+    LlmCli -- "LLM / Embedding / Rerank" --> ModelCloud
     CtrlSvc -- "ASR / TTS" --> ModelCloud
-    SafeExec -- "透传用户 JWT" --> TargetBiz
+    SafeExec -- "白名单 + 透传用户 JWT" --> TargetBiz
+
+    %% 信任域边界样式（兼顾亮/暗主题）
+    style JavaCtrl fill:#2563eb14,stroke:#2563eb,stroke-width:2px
+    style PyRuntime fill:#7c3aed14,stroke:#7c3aed,stroke-width:2px,stroke-dasharray:6 4
+    style PG fill:#0d948814,stroke:#0d9488,stroke-width:1.5px
+    style Vault fill:#dc262618,stroke:#dc2626,stroke-width:1.5px
 ```
 
 ### 1.3 代码模块清单与依赖边界
