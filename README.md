@@ -68,12 +68,12 @@
 
 | 你会爱上的 4 个硬核特性 | 说明 |
 | :--- | :--- |
-| **🎛️ 任意模型自由切换** | 原生深度适配**阿里云百炼（通义千问 `qwen-plus` / `qwen3-asr-flash` / `qwen3-tts-flash`）**，同时兼容 OpenAI 协议生态（DeepSeek / OpenAI / Ollama / vLLM）；界面增删改查、AES-256-GCM 密钥加密、一键连通性测试与音色试听 |
-| **🧩 零代码接口模板编排** | 4-Tab 可视化编排器：配置意图触发、参数槽位采集顺序、缺失反问话术、正则校验、**动态联动查表消歧**、二次确认与语音播报模板，并支持**在线沙箱调试（Dry-Run）**；内置一键导入 4 套 Manager 真实演示模板 |
-| **🎙️ 零依赖双向语音交互** | 前端原生 `AudioContext` 实时录制 16kHz WAV（无需 FFmpeg），对接云端 ASR / 分句队列 TTS，未配云端语音模型时无缝降级至浏览器原生语音 |
-| **🌐 全局悬浮助手零侵入** | `@baosys/common-ui/ai` 已自动集成至公共布局，拥有 `AI:chat:use` 权限的用户在 **Manager 或任意新子系统右下角** 均可随时唤起 AI 语音助手 |
+| **🧩 可视化 LangGraph 工作流编排** | 基于 `@vue-flow/core` + Dagre 智能排版的专业画布，提供 **8 类积木节点**（大模型、知识库、条件分支、人机安全交互、受控 HTTP 接口、子工作流等）、**上游变量一键插入**、**可视化 `IF/ELSE` 条件构建器**、**可恢复中断的交互式沙箱调试台（Dry-Run）** 与不可变版本回滚；支持接口连接器**一键生成标准可视化工作流** |
+| **🎛️ 多模型热插拔与快慢分层** | 原生深度适配**阿里云百炼（通义千问 `qwen-plus` / `qwen-turbo` / `qwen3-asr-flash` / `qwen3-tts-flash`）**，同时兼容 OpenAI 协议生态（DeepSeek / OpenAI / Ollama / vLLM）；支持 5 类模型、AES-256-GCM 密钥加密、自动快慢模型分流与一键连通性测试 |
+| **📚 权限隔离知识库 + 双向语音** | 单一 PostgreSQL 17 底座支持 `pgvector` + `pg_trgm` 中文混合检索、多轮追问溯源与大文件虚拟线程异步入库；内置零 FFmpeg 浏览器 WAV 录音与分句流式 TTS（未配云端语音时自动降级浏览器原生语音） |
+| **🌐 全平台流式悬浮助手零侵入** | `@baosys/common-ui/ai` 已默认集成至公共布局，拥有 `AI:chat:use` 权限的用户在 **Manager 或任意新子系统右下角** 均可随时唤起 SSE 真流式 AI 助手（自动感知页面上下文、支持引用溯源与密码安全直传） |
 
-👉 **想看完整工作流图、安全机制、演示场景与 3 分钟上手步骤？请阅读专属文档：[《BaoSys AI 智能中台（`baosys-ai`）完整介绍》](docs/modules/ai/README.md)**
+👉 **想看业务全景介绍与工程落地细节？请阅读专属文档：[《BaoSys AI 业务详细介绍》](docs/modules/ai/README.md) · [《落地详细说明与工程指南》](docs/modules/ai/implementation-guide.md)**
 
 ---
 
@@ -82,22 +82,32 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshots/login-light.png" alt="共享登录页（亮色）" /><br />
-      <sub><b>统一共享登录页</b> · 支持目标页回跳、中英文与亮/暗色切换</sub>
+      <img src="docs/assets/screenshots/ai-workflow-editor-light.png" alt="可视化 AI 工作流编排画布" /><br />
+      <sub><b>可视化 AI 工作流编排画布</b> · 8 类积木节点、Dagre 智能排版、上游变量一键插入与受控业务接口</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshots/users-light.png" alt="用户与多子系统权限管理" /><br />
-      <sub><b>用户与多子系统权限管理</b> · 账号启停、多平台标签与权限分配</sub>
+      <img src="docs/assets/screenshots/ai-workflow-condition-light.png" alt="可视化 IF/ELSE 条件分支构建器" /><br />
+      <sub><b>可视化 IF / ELSE 条件分支</b> · 零手写表达式、默认兜底分支与交互式沙箱调试</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshots/sessions-dark.png" alt="登录会话管理（暗色主题）" /><br />
-      <sub><b>登录会话管理与强制下线（暗色主题）</b> · 查看有效会话并即时撤销</sub>
+      <img src="docs/assets/screenshots/ai-templates-light.png" alt="接口模板与一键生成工作流" /><br />
+      <sub><b>接口连接器与一键生成工作流</b> · 多步 REST 编排、风险分级与一键转为可视化工作流</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshots/systems-light.png" alt="已授权子系统与细粒度权限树" /><br />
-      <sub><b>已授权子系统目录树</b> · 直观区分「系统入口权限」与「接口操作权限」</sub>
+      <img src="docs/assets/screenshots/ai-chat-light.png" alt="AI 智能对话与语音工作台" /><br />
+      <sub><b>AI 智能对话与语音工作台</b> · SSE 真流式交互、意图澄清卡、知识库溯源与双向语音</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshots/users-light.png" alt="用户权限管理与全局 AI 悬浮助手" /><br />
+      <sub><b>多子系统用户权限 &amp; 全局 AI 悬浮助手</b> · 账号多平台授权，右下角悬浮助手零侵入赋能</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshots/systems-light.png" alt="已授权子系统目录树" /><br />
+      <sub><b>已授权子系统目录树</b> · 直观区分「后台管理 / AI 智能中台」系统入口与细粒度操作权限</sub>
     </td>
   </tr>
 </table>

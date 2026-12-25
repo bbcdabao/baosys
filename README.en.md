@@ -53,22 +53,32 @@ As you build admin consoles, workflow apps, and internal tools, rebuilding authe
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshots/login-light.png" alt="Shared Sign-In (Light)" /><br />
-      <sub><b>Shared Sign-In</b> · Return-to-target redirect, i18n &amp; theme toggle</sub>
+      <img src="docs/assets/screenshots/ai-workflow-editor-light.png" alt="Visual AI Workflow Editor" /><br />
+      <sub><b>Visual AI Workflow Canvas</b> · 8 node types, Dagre auto-layout, upstream variable chips &amp; governed HTTP APIs</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshots/users-light.png" alt="User & Multi-Subsystem Permissions" /><br />
-      <sub><b>User &amp; Permission Management</b> · Account status, subsystem tags &amp; grants</sub>
+      <img src="docs/assets/screenshots/ai-workflow-condition-light.png" alt="Visual IF/ELSE Condition Builder" /><br />
+      <sub><b>Visual IF / ELSE Condition Builder</b> · Zero hand-typed expressions, default fallback &amp; interactive Dry-Run</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshots/sessions-dark.png" alt="Login Sessions (Dark Mode)" /><br />
-      <sub><b>Session Management &amp; Revocation (Dark Mode)</b> · Inspect &amp; kick active logins</sub>
+      <img src="docs/assets/screenshots/ai-templates-light.png" alt="API Connectors & One-Click Workflow Generation" /><br />
+      <sub><b>API Connectors &amp; One-Click Workflow</b> · Multi-step REST flows, risk levels &amp; instant visual workflow generation</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshots/ai-chat-light.png" alt="AI Chat & Voice Workbench" /><br />
+      <sub><b>AI Chat &amp; Voice Workbench</b> · Live SSE streaming, intent clarification, RAG citations &amp; bidirectional voice</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshots/users-light.png" alt="User Permissions & Global AI Floating Assistant" /><br />
+      <sub><b>User &amp; Multi-Subsystem Grants + Floating AI Assistant</b> · Cross-subsystem authorization with zero-intrusion AI launcher</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/assets/screenshots/systems-light.png" alt="Authorized Subsystems Tree" /><br />
-      <sub><b>Authorized Subsystems Tree</b> · Clear separation of entry vs. API permissions</sub>
+      <sub><b>Authorized Subsystems Tree</b> · Clear separation of MGR &amp; AI entry and fine-grained API permissions</sub>
     </td>
   </tr>
 </table>
