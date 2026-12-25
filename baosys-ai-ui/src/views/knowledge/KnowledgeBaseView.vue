@@ -716,9 +716,7 @@ const stopDocsPolling = (): void => {
 
 const scheduleDocsPollingIfNeeded = (kbId: number): void => {
   stopDocsPolling()
-  const hasInFlight = documents.value.some(
-    (d) => d.status === 'INDEXING' || d.status === 'PENDING'
-  )
+  const hasInFlight = documents.value.some((d) => d.status === 'INDEXING' || d.status === 'PENDING')
   if (!hasInFlight) return
   docsPollTimer = setTimeout(async () => {
     if (selectedKbId.value !== kbId) return

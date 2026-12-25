@@ -505,149 +505,151 @@
 
               <template v-else>
                 <a-row :gutter="8">
-                <a-col :span="14">
-                  <a-form-item label="目标白名单服务">
-                    <a-select
-                      :model-value="strCfg(selectedNode, 'targetServiceCode', 'MGR')"
-                      allow-create
-                      allow-search
-                      placeholder="选择已登记目标服务"
-                      @change="(v) => setCfg(selectedNode!, 'targetServiceCode', String(v || ''))"
-                    >
-                      <a-option
-                        v-for="svc in targetServices"
-                        :key="svc.id"
-                        :value="svc.serviceCode"
-                        :label="`${svc.serviceCode} · ${svc.name}`"
+                  <a-col :span="14">
+                    <a-form-item label="目标白名单服务">
+                      <a-select
+                        :model-value="strCfg(selectedNode, 'targetServiceCode', 'MGR')"
+                        allow-create
+                        allow-search
+                        placeholder="选择已登记目标服务"
+                        @change="(v) => setCfg(selectedNode!, 'targetServiceCode', String(v || ''))"
                       >
-                        <div class="opt-row">
-                          <span>{{ svc.serviceCode }} · {{ svc.name }}</span>
-                          <span class="opt-sub">{{ svc.baseUrl }}</span>
-                        </div>
-                      </a-option>
-                    </a-select>
-                  </a-form-item>
-                </a-col>
-                <a-col :span="10">
-                  <a-form-item label="HTTP 方法">
-                    <a-select
-                      :model-value="strCfg(selectedNode, 'method', 'GET')"
-                      @change="(v) => setCfg(selectedNode!, 'method', v)"
+                        <a-option
+                          v-for="svc in targetServices"
+                          :key="svc.id"
+                          :value="svc.serviceCode"
+                          :label="`${svc.serviceCode} · ${svc.name}`"
+                        >
+                          <div class="opt-row">
+                            <span>{{ svc.serviceCode }} · {{ svc.name }}</span>
+                            <span class="opt-sub">{{ svc.baseUrl }}</span>
+                          </div>
+                        </a-option>
+                      </a-select>
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="10">
+                    <a-form-item label="HTTP 方法">
+                      <a-select
+                        :model-value="strCfg(selectedNode, 'method', 'GET')"
+                        @change="(v) => setCfg(selectedNode!, 'method', v)"
+                      >
+                        <a-option value="GET">GET</a-option>
+                        <a-option value="POST">POST</a-option>
+                        <a-option value="PUT">PUT</a-option>
+                        <a-option value="PATCH">PATCH</a-option>
+                        <a-option value="DELETE">DELETE</a-option>
+                      </a-select>
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+
+                <a-form-item label="请求路径 (path)">
+                  <a-input
+                    :model-value="strCfg(selectedNode, 'path', '/api/baosys-manager/v1/users')"
+                    placeholder="/api/baosys-manager/v1/users/{{n_extract.id}}"
+                    @input="(v) => setCfg(selectedNode!, 'path', v)"
+                  />
+                </a-form-item>
+
+                <a-form-item label="响应提取路径 (responseExtractPath)">
+                  <a-input
+                    :model-value="strCfg(selectedNode, 'responseExtractPath', '')"
+                    placeholder="留空取完整响应，如 data 或 data.items"
+                    @input="(v) => setCfg(selectedNode!, 'responseExtractPath', v)"
+                  />
+                </a-form-item>
+
+                <!-- Query Key-Value Editor -->
+                <div class="kv-section">
+                  <div class="kv-header">
+                    <span>Query 参数</span>
+                    <a-button
+                      size="mini"
+                      type="text"
+                      @click="addKvRow('query')"
                     >
-                      <a-option value="GET">GET</a-option>
-                      <a-option value="POST">POST</a-option>
-                      <a-option value="PUT">PUT</a-option>
-                      <a-option value="PATCH">PATCH</a-option>
-                      <a-option value="DELETE">DELETE</a-option>
-                    </a-select>
-                  </a-form-item>
-                </a-col>
-              </a-row>
-
-              <a-form-item label="请求路径 (path)">
-                <a-input
-                  :model-value="strCfg(selectedNode, 'path', '/api/baosys-manager/v1/users')"
-                  placeholder="/api/baosys-manager/v1/users/{{n_extract.id}}"
-                  @input="(v) => setCfg(selectedNode!, 'path', v)"
-                />
-              </a-form-item>
-
-              <a-form-item label="响应提取路径 (responseExtractPath)">
-                <a-input
-                  :model-value="strCfg(selectedNode, 'responseExtractPath', '')"
-                  placeholder="留空取完整响应，如 data 或 data.items"
-                  @input="(v) => setCfg(selectedNode!, 'responseExtractPath', v)"
-                />
-              </a-form-item>
-
-              <!-- Query Key-Value Editor -->
-              <div class="kv-section">
-                <div class="kv-header">
-                  <span>Query 参数</span>
-                  <a-button
-                    size="mini"
-                    type="text"
-                    @click="addKvRow('query')"
+                      + 添加
+                    </a-button>
+                  </div>
+                  <div
+                    v-for="(row, idx) in queryRows"
+                    :key="`q-${idx}`"
+                    class="kv-row"
                   >
-                    + 添加
-                  </a-button>
+                    <a-input
+                      v-model="row.key"
+                      size="mini"
+                      placeholder="参数名"
+                      @input="syncKvToCfg('query')"
+                    />
+                    <a-input
+                      v-model="row.value"
+                      size="mini"
+                      placeholder="值或 {{变量}}"
+                      @input="syncKvToCfg('query')"
+                    />
+                    <a-button
+                      size="mini"
+                      type="text"
+                      status="danger"
+                      @click="removeKvRow('query', idx)"
+                    >
+                      删
+                    </a-button>
+                  </div>
                 </div>
-                <div
-                  v-for="(row, idx) in queryRows"
-                  :key="`q-${idx}`"
-                  class="kv-row"
-                >
-                  <a-input
-                    v-model="row.key"
-                    size="mini"
-                    placeholder="参数名"
-                    @input="syncKvToCfg('query')"
-                  />
-                  <a-input
-                    v-model="row.value"
-                    size="mini"
-                    placeholder="值或 {{变量}}"
-                    @input="syncKvToCfg('query')"
-                  />
-                  <a-button
-                    size="mini"
-                    type="text"
-                    status="danger"
-                    @click="removeKvRow('query', idx)"
-                  >
-                    删
-                  </a-button>
-                </div>
-              </div>
 
-              <!-- Headers Key-Value Editor -->
-              <div class="kv-section">
-                <div class="kv-header">
-                  <span>自定义 Headers（可选）</span>
-                  <a-button
-                    size="mini"
-                    type="text"
-                    @click="addKvRow('headers')"
+                <!-- Headers Key-Value Editor -->
+                <div class="kv-section">
+                  <div class="kv-header">
+                    <span>自定义 Headers（可选）</span>
+                    <a-button
+                      size="mini"
+                      type="text"
+                      @click="addKvRow('headers')"
+                    >
+                      + 添加
+                    </a-button>
+                  </div>
+                  <div
+                    v-for="(row, idx) in headerRows"
+                    :key="`h-${idx}`"
+                    class="kv-row"
                   >
-                    + 添加
-                  </a-button>
+                    <a-input
+                      v-model="row.key"
+                      size="mini"
+                      placeholder="Header 名"
+                      @input="syncKvToCfg('headers')"
+                    />
+                    <a-input
+                      v-model="row.value"
+                      size="mini"
+                      placeholder="Header 值"
+                      @input="syncKvToCfg('headers')"
+                    />
+                    <a-button
+                      size="mini"
+                      type="text"
+                      status="danger"
+                      @click="removeKvRow('headers', idx)"
+                    >
+                      删
+                    </a-button>
+                  </div>
                 </div>
-                <div
-                  v-for="(row, idx) in headerRows"
-                  :key="`h-${idx}`"
-                  class="kv-row"
-                >
-                  <a-input
-                    v-model="row.key"
-                    size="mini"
-                    placeholder="Header 名"
-                    @input="syncKvToCfg('headers')"
-                  />
-                  <a-input
-                    v-model="row.value"
-                    size="mini"
-                    placeholder="Header 值"
-                    @input="syncKvToCfg('headers')"
-                  />
-                  <a-button
-                    size="mini"
-                    type="text"
-                    status="danger"
-                    @click="removeKvRow('headers', idx)"
-                  >
-                    删
-                  </a-button>
-                </div>
-              </div>
 
-              <a-form-item label="敏感脱敏字段 (sensitiveKeys)">
-                <a-input-tag
-                  :model-value="strArrayCfg(selectedNode, 'sensitiveKeys')"
-                  placeholder="回车添加，如 password"
-                  allow-clear
-                  @change="(v) => setCfg(selectedNode!, 'sensitiveKeys', Array.isArray(v) ? v : [])"
-                />
-              </a-form-item>
+                <a-form-item label="敏感脱敏字段 (sensitiveKeys)">
+                  <a-input-tag
+                    :model-value="strArrayCfg(selectedNode, 'sensitiveKeys')"
+                    placeholder="回车添加，如 password"
+                    allow-clear
+                    @change="
+                      (v) => setCfg(selectedNode!, 'sensitiveKeys', Array.isArray(v) ? v : [])
+                    "
+                  />
+                </a-form-item>
 
                 <a-form-item
                   v-if="strCfg(selectedNode, 'method', 'GET') !== 'GET'"
@@ -765,7 +767,8 @@
             <template v-else-if="selectedNode.type === 'start'">
               <a-alert type="info">
                 工作流唯一入口，自动向后续节点注入 <code>{{ startUserQueryToken }}</code> 与
-                <code>{{ startPageContextToken }}</code>。
+                <code>{{ startPageContextToken }}</code
+                >。
               </a-alert>
             </template>
           </a-form>
@@ -1019,7 +1022,11 @@ const edgeUpstreamVars = computed(() => {
   const fromAncestors = resolveUpstreamVariables(sourceNode.id, props.allNodes, props.allEdges)
   // 如果边直接连在非 condition 节点（如 human_input / llm）后面，把 sourceNode 自身输出也加入
   if (sourceNode.type !== 'condition') {
-    const withSource = resolveUpstreamVariables(props.selectedEdge.target, props.allNodes, props.allEdges)
+    const withSource = resolveUpstreamVariables(
+      props.selectedEdge.target,
+      props.allNodes,
+      props.allEdges
+    )
     return withSource.length > 0 ? withSource : fromAncestors
   }
   return fromAncestors

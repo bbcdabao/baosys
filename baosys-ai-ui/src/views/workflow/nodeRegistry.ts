@@ -217,10 +217,7 @@ export function getNodeConfigIssues(node: WorkflowNode): string[] {
   return issues
 }
 
-export function summarizeNodeConfig(
-  node: WorkflowNode,
-  kbNameById?: Map<number, string>
-): string {
+export function summarizeNodeConfig(node: WorkflowNode, kbNameById?: Map<number, string>): string {
   const cfg = node.config || {}
   if (node.type === 'llm') {
     const role = String(cfg.modelRole || 'DEFAULT')
@@ -330,9 +327,7 @@ export function resolveUpstreamVariables(
       pushVar('text', '模型输出文本')
       if (n.config?.jsonMode) {
         const declared = Array.isArray(n.config?.outputFields)
-          ? (n.config.outputFields as unknown[])
-              .map((f) => String(f || '').trim())
-              .filter(Boolean)
+          ? (n.config.outputFields as unknown[]).map((f) => String(f || '').trim()).filter(Boolean)
           : []
         // 同时兼容从 prompt 中自动嗅探到的 JSON 键名（例如 {"username": string}）
         const inferred = extractDeclaredJsonKeysFromPrompt(String(n.config?.prompt || ''))
@@ -417,9 +412,7 @@ export function parseConditionExpression(expr?: string | null): ParsedCondition 
   }
 
   const combinator: 'AND' | 'OR' = hasOr ? 'OR' : 'AND'
-  const parts = hasOr
-    ? raw.split(/\s+OR\s+|\s*\|\|\s*/i)
-    : raw.split(/\s+AND\s+|\s*&&\s*/i)
+  const parts = hasOr ? raw.split(/\s+OR\s+|\s*\|\|\s*/i) : raw.split(/\s+AND\s+|\s*&&\s*/i)
 
   const clauses: ConditionClause[] = []
   for (const part of parts) {

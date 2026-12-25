@@ -455,7 +455,8 @@ export default {
     validatePassed: 'DSL valid ({nodes} nodes / {edges} edges, mode: {mode})',
     validateFailed: 'Validation found {count} error(s)',
     paletteTitle: 'Node Palette (Drag or Click)',
-    canvasHint: 'Pan canvas · Scroll to zoom · Drag handle to connect · Delete to remove · Ctrl+Z undo',
+    canvasHint:
+      'Pan canvas · Scroll to zoom · Drag handle to connect · Delete to remove · Ctrl+Z undo',
     connectCancel: 'Connecting from "{node}": click target node, or click here to cancel',
     autoLayout: 'Auto Layout',
     fitView: 'Fit View',

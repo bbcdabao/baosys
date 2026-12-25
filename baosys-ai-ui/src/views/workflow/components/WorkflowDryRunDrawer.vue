@@ -288,7 +288,9 @@ const interruptPayload = computed<Record<string, unknown> | null>(
   () => result.value?.interruptPayload ?? null
 )
 
-const interruptType = computed(() => String(interruptPayload.value?.type || 'USER_INPUT').toUpperCase())
+const interruptType = computed(() =>
+  String(interruptPayload.value?.type || 'USER_INPUT').toUpperCase()
+)
 const interruptNodeId = computed(() => String(interruptPayload.value?.nodeId || ''))
 
 const interruptWorkflow = computed<Record<string, unknown> | null>(() => {
@@ -316,7 +318,9 @@ const interruptField = computed<InterruptWidgetField | null>(() => {
 })
 
 const confirmMaskedParams = computed(() => {
-  const pending = interruptWorkflow.value?.pendingConfirmation as Record<string, unknown> | undefined
+  const pending = interruptWorkflow.value?.pendingConfirmation as
+    | Record<string, unknown>
+    | undefined
   return pending?.maskedParams ?? null
 })
 

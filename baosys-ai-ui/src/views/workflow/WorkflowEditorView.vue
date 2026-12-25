@@ -604,7 +604,9 @@ const effectiveMode = computed(() => {
 const traceByNodeId = computed<Record<string, WorkflowDryRunNodeTrace>>(() => {
   const map: Record<string, WorkflowDryRunNodeTrace> = {}
   const active =
-    replayedTraces.value.length > 0 ? replayedTraces.value : (liveDryRunResult.value?.nodeTraces ?? [])
+    replayedTraces.value.length > 0
+      ? replayedTraces.value
+      : (liveDryRunResult.value?.nodeTraces ?? [])
   for (const tr of active) {
     map[tr.nodeId] = tr
   }
@@ -640,8 +642,7 @@ const flowEdges = computed<Edge[]>(() =>
   dsl.edges.map((e) => {
     const isSelected = selectedEdgeId.value === e.id
     const isTraversed = Boolean(traceByNodeId.value[e.source] && traceByNodeId.value[e.target])
-    const labelText =
-      e.label?.trim() || (e.isDefault ? 'ELSE (默认)' : e.condition?.trim() || '')
+    const labelText = e.label?.trim() || (e.isDefault ? 'ELSE (默认)' : e.condition?.trim() || '')
     const displayLabel = labelText.length > 26 ? `${labelText.slice(0, 24)}…` : labelText
     const strokeColor = isSelected ? '#165dff' : isTraversed ? '#00b42a' : '#86909c'
 
@@ -798,7 +799,9 @@ const addNode = (type: WorkflowNodeType, explicitPos?: { x: number; y: number })
   }
   const id = generateNodeId(type)
   const last = dsl.nodes[dsl.nodes.length - 1]
-  const pos = explicitPos ?? (last?.position ? { x: last.position.x + 280, y: last.position.y } : { x: 80, y: 180 })
+  const pos =
+    explicitPos ??
+    (last?.position ? { x: last.position.x + 280, y: last.position.y } : { x: 80, y: 180 })
 
   dsl.nodes.push({
     id,
