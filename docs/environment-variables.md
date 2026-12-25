@@ -2,7 +2,7 @@
 
 **简体中文** | [English](environment-variables.en.md)
 
-本文集中说明 BaoSys 当前使用的环境变量。变量主要分为三类：
+本文集中说明 BaoSys 当前使用的环境变量（全平台端口规划与本地调试端口总览请参见 **[端口总览](ports.md)**）。变量主要分为三类：
 
 - Java Service/Web 启动变量，由 Spring `application.yml` 或共享配置读取。
 - 系统目录变量，用于拼接子系统 UI 地址，在 Service 启动时加载。

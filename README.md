@@ -212,7 +212,7 @@ mvn verify -DskipTests
 # bash startup.sh   # Linux / macOS
 ```
 
-启动完成后访问 `http://localhost:8080/baosys-manager/` 即可体验完整后台管理界面，访问 `http://localhost:8082/baosys-ai/` 即可配置 AI 模型与接口模板（详见 **[AI 智能中台 3 分钟体验指南](docs/modules/ai/README.md#-3-分钟快速体验)**）。
+启动完成后访问 `http://localhost:8080/baosys-manager/` 即可体验完整后台管理界面，访问 `http://localhost:8082/baosys-ai/` 即可配置 AI 模型与接口模板（完整本地端口清单见 **[端口总览](docs/ports.md)**，AI 使用流程见 **[AI 智能中台 3 分钟体验指南](docs/modules/ai/README.md#-3-分钟快速体验)**）。
 
 <details>
 <summary><b>展开查看：前后端热更新开发模式 & 最小第二子系统样例（examples/notes）</b></summary>
@@ -266,9 +266,10 @@ flowchart TB
 | `baosys-manager-web` | API 网关与前端静态资源宿主（默认 `8080`） |
 | `baosys-manager-ui` | Vue 3 管理端（开发服务器默认 `5173`） |
 | `baosys-ai/baosys-ai-api` | AI 智能中台接口契约、DTO 与枚举 |
-| `baosys-ai/baosys-ai-service` | 多模型管理、接口模板工作流、安全保险箱、ASR/TTS 语音与脱敏审计服务（默认 `9092`，独立 schema `ai`） |
-| `baosys-ai-web` | AI 智能中台 WebFlux 网关与前端静态资源宿主（默认 `8082`） |
-| `baosys-ai-ui` | AI 对话工作台、模型中心、可视化接口模板编排与审计前端（开发服务器默认 `5175`） |
+| `baosys-ai/baosys-ai-service` | AI 控制面与安全网关（模型、接口模板、工作流、知识库、密码保险箱、ASR/TTS 语音与脱敏审计，独立 schema `ai`） |
+| `baosys-ai-runtime` | Python FastAPI + LangGraph 执行面（顶层主图、DAG 工作流、向量 RAG 与 Checkpointer，端口见 [docs/ports.md](docs/ports.md)） |
+| `baosys-ai-web` | AI 智能中台 WebFlux 网关与前端静态资源宿主 |
+| `baosys-ai-ui` | AI 对话工作台、模型中心、可视化工作流与模板编排、知识库及审计前端 |
 | `examples/notes` | 可选构建（`-Pexamples`）的最小第二子系统样例（API/Service/Web/UI），系统编码 `DEMO` |
 | `cicd` | 独立自包含的单机 Jenkins CI/CD + 运行环境一键部署包（推送/轮询双触发、可选内置 PostgreSQL 与 Nginx 路径路由） |
 
@@ -281,9 +282,11 @@ flowchart TB
 | 分类 | 文档 | 说明 |
 | :--- | :--- | :--- |
 | **🤖 AI 智能中台** | **[BaoSys AI 智能中台（`baosys-ai`）介绍](docs/modules/ai/README.md)** | 语音交互、任意模型热插拔、多步 RESTful 工作流与对话小组件、安全隔离与 3 分钟体验指南 |
+| | **[AI 子系统落地全景与工程指南](docs/modules/ai/implementation-guide.md)** | 双核架构全景图、LangGraph 主图与 8 种 DAG 节点、RAG 管线、14 张表设计与排查速查 |
 | | **[企业级 AI 助手“双核解耦”架构规划](docs/aiplan/enterprise-ai-architecture.md)** | “业务执行层（手脚）× 企业模型大脑层（认知）”双核解耦蓝图、LUI+GUI 混合交互与演进路线 |
 | **🚀 部署与上手** | **[单机 CI/CD 一键部署](cicd/README.md)** | 一台 Linux 服务器搭建 Jenkins + 本机运行环境、推送/轮询配置与秒级回滚 |
 | | [启动与部署](docs/development.md) | 本地开发启动、签名密钥准备、Nginx 公网 HTTPS 与端到端回归测试 |
+| | **[本地开发与部署端口总览](docs/ports.md)** | 全平台本地调试、Vite 热更新、Python Runtime、中间件与预留端口唯一总表 |
 | | [环境变量配置说明](docs/environment-variables.md) | 后端、系统目录、前端构建与测试的全部环境变量速查 |
 | **🧩 扩展与接入** | **[新子系统接入规范](docs/subsystem-integration-guide.md)** | 新增独立业务子系统的完整改动清单、权限/安全/前端/代理规范与验收标准 |
 | | [最小第二子系统样例](examples/notes/README.md) | 可运行的 `DEMO` 笔记子系统完整参考实现（`-Pexamples`） |

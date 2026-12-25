@@ -1,6 +1,6 @@
 # 启动与部署
 
-前端开发参见 [前端公共开发规范](frontend-conventions.md)，适用于 Manager 及后续接入的平台应用。
+前端开发参见 [前端公共开发规范](frontend-conventions.md)，全平台本地与部署端口清单集中维护在 **[端口总览](ports.md)**。
 
 **简体中文** | [English](development.en.md)
 
@@ -20,7 +20,7 @@ npm --prefix baosys-manager-ui ci
 
 ## 一键启动打包产物
 
-执行 `mvn verify`（或 `mvn install`）后，Linux 使用 `bash startup.sh`（Bash 4.3+），Windows 使用 `.\startup.bat`。脚本按自身位置定位 `out`，默认自动扫描并启动 `out/` 下的全部可执行 JAR（按 `baosys-manager.jar` → 其余后台服务 → `baosys-manager-web.jar` → 其余 `-web.jar` 顺序，排除 `*-sources.jar` / `*-javadoc.jar`），通过绝对 JAR 路径在 `.run/` 中运行；控制台日志仍输出到当前终端。按 Ctrl+C 或任一应用退出时，停止本次启动的其余进程，并返回退出码。
+执行 `mvn verify`（或 `mvn install`）后，Linux 使用 `bash startup.sh`（Bash 4.3+），Windows 使用 `.\startup.bat`。脚本按自身位置定位 `out`，默认自动扫描并启动 `out/` 下的全部可执行 JAR（按 `baosys-manager.jar` → 其余后台服务 → `baosys-manager-web.jar` → 其余 `-web.jar` 顺序，排除 `*-sources.jar` / `*-javadoc.jar`），通过绝对 JAR 路径在 `.run/` 中运行；当启动列表包含 `baosys-ai.jar` 时，脚本还会自动联动拉起 `baosys-ai-runtime`（本地默认端口与全部服务端口详见 **[端口总览](ports.md)**）。按 Ctrl+C 或任一应用退出时，停止本次启动的其余进程（含本次拉起的本地容器），并返回退出码。
 
 可在脚本后列出 `out` 下的 JAR 文件名以仅启动指定子集，例如 `bash startup.sh baosys-manager.jar "custom app.jar"` 或 `.\startup.bat baosys-manager.jar "custom app.jar"`。文件名支持空格，不接受目录路径；全部文件检查通过后才创建运行文件。
 

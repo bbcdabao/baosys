@@ -118,20 +118,13 @@ flowchart LR
 # 1. 编译打包全部模块（包含 baosys-manager 与 baosys-ai，产物输出至根目录 out/）
 mvn verify -DskipTests
 
-# 2. 一键自动拉起 out/ 目录下的全部服务（含 Manager 9090/8080 与 AI 9092/8082；也可按需传参指定 JAR）
+# 2. 一键自动拉起 out/ 目录下的全部服务，并自动联动拉起 baosys-ai-runtime（也可按需传参指定 JAR）
 .\startup.bat
 ```
 
-| 模块 | 默认端口 | 路径入口 / 说明 |
-| :--- | :---: | :--- |
-| `baosys-manager-service` | `9090` | 认证中心与用户管理服务 |
-| `baosys-manager-web` | `8080` | `http://localhost:8080/baosys-manager/` |
-| `baosys-ai-service` | `9092` | AI 控制面与安全网关（模型、模板、工作流、知识库、语音、密码保险箱与审计，独立 PG schema `ai`） |
-| `baosys-ai-runtime` | `5050`（本地） / `9093`（生产容器内网） | Python LangGraph 执行面（对话主图、DAG 工作流与向量 RAG；`startup.bat` 自动按 `.venv`/`uv`/Docker 联动拉起） |
-| `baosys-ai-web` | `8082` | `http://localhost:8082/baosys-ai/` |
-| `baosys-ai-ui`（开发模式） | `5175` | `npm --prefix baosys-ai-ui run dev` |
-
-> 💡 生产环境通过 [docs/nginx-path-routing.conf](../../nginx-path-routing.conf) 同源挂载 `/baosys-manager/` 与 `/baosys-ai/`，Manager 页面右下角的悬浮助手即可直接与 `/api/baosys-ai/` 同源通信；本地开发时 `baosys-manager-ui`（`5173`）的 Vite 代理已预置 `/api/baosys-ai` → `http://localhost:8082`。
+> 📋 **完整端口列表与访问入口**（Manager、AI 控制面/网关、`baosys-ai-runtime`、Vite 开发端及 PostgreSQL）统一维护于 **[本地开发与部署端口总览](../../ports.md)**。
+>
+> 💡 生产环境通过 [docs/nginx-path-routing.conf](../../nginx-path-routing.conf) 同源挂载 `/baosys-manager/` 与 `/baosys-ai/`，Manager 页面右下角的悬浮助手即可直接与 `/api/baosys-ai/` 同源通信；本地开发时 `baosys-manager-ui` 的 Vite 代理已预置 `/api/baosys-ai` 转发至 AI 网关。
 
 ### 第 2 步：在 AI 工作台完成一次性配置
 

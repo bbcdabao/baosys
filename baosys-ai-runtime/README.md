@@ -2,7 +2,7 @@
 
 BaoSys AI 智能中台的 **LangGraph 执行面**（Python 3.12 + FastAPI + LangGraph + PostgreSQL Checkpointer），与 Java 控制面 `baosys-ai-service` 解耦协作：
 
-- 本地开发默认监听 `127.0.0.1:5050`（避开 Java 子系统 `909x` 端口段；生产 Docker 容器内网仍监听 `9093`，不暴露公网与 Nginx）；
+- 端口规划与本地/生产对照详见 **[全平台端口总览](../docs/ports.md)**（本地开发默认 `5050`，生产 Docker 容器内网 `9093`，不暴露至公网与 Nginx）；
 - 所有内部调用强制校验 `X-Internal-Token` 并透传 `X-Trace-Id`；
 - 严格遵循安全红线：**API Key、用户 JWT 与敏感密码明文绝不写入 LangGraph `State` 或 Checkpointer 数据库**。
 

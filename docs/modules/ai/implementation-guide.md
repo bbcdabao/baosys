@@ -2,7 +2,7 @@
 
 > 本文基于仓库**当前已落地的真实代码、数据库迁移脚本（V1 ~ V5）与部署配置**整理，面向研发、架构与运维人员，帮助你从宏观架构到具体实现彻底看懂 BaoSys AI 智能中台。
 >
-> **相关文档导航**：[模块简介与快速上手](./README.md) · [Python 执行面启动说明](../../../baosys-ai-runtime/README.md) · [LangGraph 升级设计方案](../../aiplan/langgraph-ai-hub-architecture.md) · [企业级双核解耦理念](../../aiplan/enterprise-ai-architecture.md) · [环境变量大全](../../environment-variables.md)
+> **相关文档导航**：[模块简介与快速上手](./README.md) · [全平台端口总览](../../ports.md) · [Python 执行面启动说明](../../../baosys-ai-runtime/README.md) · [LangGraph 升级设计方案](../../aiplan/langgraph-ai-hub-architecture.md) · [企业级双核解耦理念](../../aiplan/enterprise-ai-architecture.md) · [环境变量大全](../../environment-variables.md)
 
 ---
 
@@ -77,14 +77,16 @@ flowchart TB
 
 ### 1.2 仓库模块组成速览
 
-| 模块目录 | 技术栈 | 默认端口 | 核心定位与职责 |
-| :--- | :--- | :---: | :--- |
-| [baosys-ai/baosys-ai-api](../../../baosys-ai/baosys-ai-api) | 纯 Java（零 Web 依赖） | — | 定义全部 REST 接口契约（8 个 `*Api`）、请求/响应 DTO 与枚举 |
-| [baosys-ai/baosys-ai-service](../../../baosys-ai/baosys-ai-service) | Java 25 + Spring Boot MVC + Flyway | `9092` | **AI 控制面与安全网关**：模型/服务/模板/工作流/知识库/审计管理、语音 ASR/TTS、密码保险箱、会话管理与流式代理、受控下游执行器 |
-| [baosys-ai-web](../../../baosys-ai-web) | Spring WebFlux Gateway | `8082` | **Web 网关与 SPA 宿主**：强制校验 `AI` 系统入口权限、CSRF 防护、托管 `baosys-ai-ui` 静态产物并将 `/api/baosys-ai/*` 代理至 `9092` |
-| [baosys-ai-ui](../../../baosys-ai-ui) | Vue 3 + TypeScript + Arco Design | `5175` (dev) | **AI 管理工作台**：智能对话台、模型中心、目标服务、可视化工作流画布、接口模板 4-Tab 编排器、知识库管理、调用审计 |
-| [baosys-common-ui/src/ai](../../../baosys-common-ui/src/ai) | Vue 3 公共组件包 | — | **全平台悬浮助手**：`<BaoAiAssistant />` 及 GenUI 卡片组件，零侵入嵌入 `baosys-manager` 等任意子系统右下角 |
-| [baosys-ai-runtime](../../../baosys-ai-runtime) | Python 3.12 + FastAPI + LangGraph | `5050` (本地) / `9093` (容器内网) | **LangGraph 执行面**：顶层主图、两阶段路由、模板子图、DAG 工作流编译器、RAG 文档解析与混合检索、PG Checkpointer |
+> 各模块本地与生产容器端口统一维护于 **[本地开发与部署端口总览](../../ports.md)**。
+
+| 模块目录 | 技术栈 | 核心定位与职责 |
+| :--- | :--- | :--- |
+| [baosys-ai/baosys-ai-api](../../../baosys-ai/baosys-ai-api) | 纯 Java（零 Web 依赖） | 定义全部 REST 接口契约（8 个 `*Api`）、请求/响应 DTO 与枚举 |
+| [baosys-ai/baosys-ai-service](../../../baosys-ai/baosys-ai-service) | Java 25 + Spring Boot MVC + Flyway | **AI 控制面与安全网关**：模型/服务/模板/工作流/知识库/审计管理、语音 ASR/TTS、密码保险箱、会话管理与流式代理、受控下游执行器 |
+| [baosys-ai-web](../../../baosys-ai-web) | Spring WebFlux Gateway | **Web 网关与 SPA 宿主**：强制校验 `AI` 系统入口权限、CSRF 防护、托管 `baosys-ai-ui` 静态产物并代理 `/api/baosys-ai/*` |
+| [baosys-ai-ui](../../../baosys-ai-ui) | Vue 3 + TypeScript + Arco Design | **AI 管理工作台**：智能对话台、模型中心、目标服务、可视化工作流画布、接口模板 4-Tab 编排器、知识库管理、调用审计 |
+| [baosys-common-ui/src/ai](../../../baosys-common-ui/src/ai) | Vue 3 公共组件包 | **全平台悬浮助手**：`<BaoAiAssistant />` 及 GenUI 卡片组件，零侵入嵌入 `baosys-manager` 等任意子系统右下角 |
+| [baosys-ai-runtime](../../../baosys-ai-runtime) | Python 3.12 + FastAPI + LangGraph | **LangGraph 执行面**：顶层主图、两阶段路由、模板子图、DAG 工作流编译器、RAG 文档解析与混合检索、PG Checkpointer |
 
 ---
 
@@ -451,7 +453,7 @@ mvn verify -DskipTests
 .\startup.bat
 ```
 
-[scripts/startup.ps1](../../../scripts/startup.ps1)（及 [startup.sh](../../../startup.sh)）在检测到启动列表包含 `baosys-ai.jar` 时，会自动完成以下联动：
+[scripts/startup.ps1](../../../scripts/startup.ps1)（及 [startup.sh](../../../startup.sh)）在检测到启动列表包含 `baosys-ai.jar` 时，会自动完成以下联动（完整端口映射见 **[端口总览](../../ports.md)**）：
 1. 自动对齐 `AI_RUNTIME_BASE_URL`（本地默认 `http://127.0.0.1:5050`，避开 Java `909x` 端口段）与 `AI_RUNTIME_INTERNAL_TOKEN`（优先读取 `baosys-ai-runtime/.env`，否则默认 `baosys-local-dev-runtime-token`）；
 2. 若 `127.0.0.1:5050/health` 已运行，直接复用现有实例；
 3. 否则按 **`.venv` → `uv` → `docker compose`** 顺序自动拉起 `baosys-ai-runtime`，按 `Ctrl+C` 时按进程树清理并停止本次拉起的容器。
