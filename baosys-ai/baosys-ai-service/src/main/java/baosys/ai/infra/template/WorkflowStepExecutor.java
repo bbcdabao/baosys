@@ -4,6 +4,11 @@ import baosys.ai.api.module.payloads.TargetAuthMode;
 import baosys.ai.api.module.payloads.WorkflowStepPayload;
 import baosys.ai.api.module.responses.WorkflowStepExecutionView;
 import baosys.ai.app.error.AiBusinessException;
+import baosys.ai.infra.crypto.AesGcmCryptoService;
+import baosys.ai.infra.crypto.AiCryptoProperties;
+import baosys.ai.infra.outbound.OutboundEndpointResolver;
+import baosys.ai.infra.outbound.OutboundPathGuard;
+import baosys.ai.infra.outbound.OutboundStaticHeaderService;
 import baosys.ai.infra.persistence.ApiTemplateEntity;
 import baosys.ai.infra.persistence.TargetServiceEntity;
 import baosys.ai.infra.persistence.TargetServiceRepository;
@@ -12,6 +17,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -29,6 +35,8 @@ public class WorkflowStepExecutor {
     private final TargetServiceRepository targetServiceRepository;
     private final SafeTemplateRenderer renderer;
     private final TargetApiExecutor targetApiExecutor;
+    private final OutboundEndpointResolver endpointResolver;
+    private final OutboundStaticHeaderService staticHeaderService;
     private final ObjectMapper objectMapper;
 
     public WorkflowStepExecutor(
@@ -37,9 +45,33 @@ public class WorkflowStepExecutor {
         TargetApiExecutor targetApiExecutor,
         ObjectMapper objectMapper
     ) {
+        this(
+            targetServiceRepository,
+            renderer,
+            targetApiExecutor,
+            OutboundEndpointResolver.staticOnly(),
+            new OutboundStaticHeaderService(
+                new AesGcmCryptoService(new AiCryptoProperties()),
+                objectMapper
+            ),
+            objectMapper
+        );
+    }
+
+    @Autowired
+    public WorkflowStepExecutor(
+        TargetServiceRepository targetServiceRepository,
+        SafeTemplateRenderer renderer,
+        TargetApiExecutor targetApiExecutor,
+        OutboundEndpointResolver endpointResolver,
+        OutboundStaticHeaderService staticHeaderService,
+        ObjectMapper objectMapper
+    ) {
         this.targetServiceRepository = targetServiceRepository;
         this.renderer = renderer;
         this.targetApiExecutor = targetApiExecutor;
+        this.endpointResolver = endpointResolver;
+        this.staticHeaderService = staticHeaderService;
         this.objectMapper = objectMapper;
     }
 
@@ -114,9 +146,13 @@ public class WorkflowStepExecutor {
                 ? stepOutputs
                 : buildPreviewExtraVars(steps, step, stepOutputs);
 
+            String resolvedBaseUrl = executeHttp
+                ? endpointResolver.resolveBaseUrl(service).baseUrl()
+                : endpointResolver.resolvePreviewBaseUrl(service);
+
             RenderedHttpRequest rendered = renderer.renderWithExtraVariables(
                 step.httpMethod(),
-                service.baseUrl(),
+                resolvedBaseUrl,
                 step.pathTemplate(),
                 step.queryTemplate(),
                 step.headersTemplate(),
@@ -170,7 +206,17 @@ public class WorkflowStepExecutor {
                 continue;
             }
 
+            OutboundPathGuard.validateResolvedUrl(
+                rendered.resolvedUrl(),
+                resolvedBaseUrl,
+                staticHeaderService.parseAllowedPathPrefixes(service.allowedPathPrefixesJson()),
+                service.serviceCode()
+            );
+
             TargetAuthMode stepAuthMode = step.authMode() != null ? step.authMode() : template.authMode();
+            Map<String, String> staticHeaders = stepAuthMode == TargetAuthMode.STATIC_HEADER
+                ? staticHeaderService.decryptHeaders(service.staticHeadersCiphertext())
+                : Map.of();
             String extractPath = step.responseExtractPath() != null && !step.responseExtractPath().isBlank()
                 ? step.responseExtractPath()
                 : template.responseExtractPath();
@@ -184,6 +230,9 @@ public class WorkflowStepExecutor {
                     template.targetSystemCode(),
                     stepAuthMode,
                     bearerToken,
+                    staticHeaders,
+                    service.effectiveResponseProtocol(),
+                    service.successCodes(),
                     service.timeoutMs(),
                     extractPath,
                     rendered,

@@ -1,6 +1,9 @@
 package baosys.ai.app.services;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import baosys.ai.app.error.AiBusinessException;
 
 import baosys.ai.api.module.payloads.CollectionStrategy;
 import baosys.ai.api.module.payloads.HttpMethodType;
@@ -240,5 +243,22 @@ class InternalExecutorServiceTest {
         assertThat(vault.hasValidTicket(101L, "sess-http", ticket)).isFalse();
         assertThat(audits).hasSize(1);
         assertThat(audits.get(0).maskedRequestJson()).doesNotContain("OneTime#99");
+    }
+
+    @Test
+    void blocksProtectedActuatorPathInGenericControlledHttp() {
+        assertThatThrownBy(() -> service.executeTargetHttp(
+            new InternalExecutorService.HttpExecutionCommand(
+                101L, 3L, "sess-blocked", "MGR", "wf:probe_actuator",
+                HttpMethodType.GET, "/actuator/env",
+                Map.of(), Map.of(), null,
+                TargetAuthMode.USER_JWT_PASSTHROUGH,
+                Map.of(), List.of(), null, null, false
+            ),
+            "jwt-user-token-101"
+        ))
+            .isInstanceOf(AiBusinessException.class)
+            .extracting("code")
+            .isEqualTo("AI_403_102");
     }
 }

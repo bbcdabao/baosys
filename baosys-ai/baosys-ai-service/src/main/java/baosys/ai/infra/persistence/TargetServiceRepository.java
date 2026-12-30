@@ -1,6 +1,8 @@
 package baosys.ai.infra.persistence;
 
 import baosys.ai.api.module.payloads.TargetAuthMode;
+import baosys.ai.api.module.payloads.TargetResponseProtocol;
+import baosys.ai.api.module.payloads.TargetRouteMode;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -12,14 +14,18 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 /**
- * {@code ai_target_service} 持久化仓库。
+ * {@code ai_target_service}（AI 出站配置）持久化仓库。
  */
 @Repository
 public class TargetServiceRepository {
 
     private static final String SELECT_COLUMNS = """
-        id, service_code, name, system_code, base_url, default_auth_mode,
-        timeout_ms, enabled, created_by, created_at, updated_at
+        id, service_code, name, system_code, route_mode, base_url,
+        discovery_service_id, discovery_scheme, context_path,
+        default_auth_mode, static_headers_ciphertext, static_headers_mask_json::text,
+        response_protocol, success_codes, allowed_path_prefixes_json::text,
+        health_check_path, description, timeout_ms, enabled,
+        created_by, created_at, updated_at
         """;
 
     private static final RowMapper<TargetServiceEntity> ROW_MAPPER = TargetServiceRepository::mapRow;
@@ -85,16 +91,30 @@ public class TargetServiceRepository {
     public TargetServiceEntity insert(TargetServiceEntity entity) {
         return jdbcTemplate.queryForObject(
             "INSERT INTO ai_target_service ("
-                + "service_code, name, system_code, base_url, default_auth_mode, "
-                + "timeout_ms, enabled, created_by"
-                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                + "service_code, name, system_code, route_mode, base_url, "
+                + "discovery_service_id, discovery_scheme, context_path, "
+                + "default_auth_mode, static_headers_ciphertext, static_headers_mask_json, "
+                + "response_protocol, success_codes, allowed_path_prefixes_json, "
+                + "health_check_path, description, timeout_ms, enabled, created_by"
+                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?::jsonb, ?, ?, ?, ?, ?) "
                 + "RETURNING " + SELECT_COLUMNS,
             ROW_MAPPER,
             entity.serviceCode(),
             entity.name(),
             entity.systemCode(),
+            entity.effectiveRouteMode().name(),
             entity.baseUrl(),
+            entity.discoveryServiceId(),
+            entity.discoveryScheme() == null ? "http" : entity.discoveryScheme(),
+            entity.contextPath(),
             entity.defaultAuthMode().name(),
+            entity.staticHeadersCiphertext(),
+            entity.staticHeadersMaskJson() == null ? "{}" : entity.staticHeadersMaskJson(),
+            entity.effectiveResponseProtocol().name(),
+            entity.successCodes(),
+            entity.allowedPathPrefixesJson() == null ? "[]" : entity.allowedPathPrefixesJson(),
+            entity.healthCheckPath(),
+            entity.description(),
             entity.timeoutMs(),
             entity.enabled(),
             entity.createdBy()
@@ -104,19 +124,46 @@ public class TargetServiceRepository {
     public TargetServiceEntity update(TargetServiceEntity entity) {
         return jdbcTemplate.queryForObject(
             "UPDATE ai_target_service SET "
-                + "name = ?, system_code = ?, base_url = ?, default_auth_mode = ?, "
-                + "timeout_ms = ?, enabled = ?, updated_at = NOW() "
+                + "name = ?, system_code = ?, route_mode = ?, base_url = ?, "
+                + "discovery_service_id = ?, discovery_scheme = ?, context_path = ?, "
+                + "default_auth_mode = ?, static_headers_ciphertext = ?, "
+                + "static_headers_mask_json = ?::jsonb, response_protocol = ?, "
+                + "success_codes = ?, allowed_path_prefixes_json = ?::jsonb, "
+                + "health_check_path = ?, description = ?, timeout_ms = ?, enabled = ?, "
+                + "updated_at = NOW() "
                 + "WHERE id = ? "
                 + "RETURNING " + SELECT_COLUMNS,
             ROW_MAPPER,
             entity.name(),
             entity.systemCode(),
+            entity.effectiveRouteMode().name(),
             entity.baseUrl(),
+            entity.discoveryServiceId(),
+            entity.discoveryScheme() == null ? "http" : entity.discoveryScheme(),
+            entity.contextPath(),
             entity.defaultAuthMode().name(),
+            entity.staticHeadersCiphertext(),
+            entity.staticHeadersMaskJson() == null ? "{}" : entity.staticHeadersMaskJson(),
+            entity.effectiveResponseProtocol().name(),
+            entity.successCodes(),
+            entity.allowedPathPrefixesJson() == null ? "[]" : entity.allowedPathPrefixesJson(),
+            entity.healthCheckPath(),
+            entity.description(),
             entity.timeoutMs(),
             entity.enabled(),
             entity.id()
         );
+    }
+
+    public Optional<TargetServiceEntity> updateEnabled(long id, boolean enabled) {
+        List<TargetServiceEntity> rows = jdbcTemplate.query(
+            "UPDATE ai_target_service SET enabled = ?, updated_at = NOW() "
+                + "WHERE id = ? RETURNING " + SELECT_COLUMNS,
+            ROW_MAPPER,
+            enabled,
+            id
+        );
+        return rows.stream().findFirst();
     }
 
     public int deleteById(long id) {
@@ -141,8 +188,13 @@ public class TargetServiceRepository {
         if (keyword != null && !keyword.isBlank()) {
             String pattern = "%" + keyword.trim().toLowerCase() + "%";
             sql.append(
-                " AND (LOWER(service_code) LIKE ? OR LOWER(name) LIKE ? OR LOWER(base_url) LIKE ?)"
+                " AND (LOWER(service_code) LIKE ? OR LOWER(name) LIKE ? "
+                    + "OR LOWER(COALESCE(base_url, '')) LIKE ? "
+                    + "OR LOWER(COALESCE(discovery_service_id, '')) LIKE ? "
+                    + "OR LOWER(COALESCE(description, '')) LIKE ?)"
             );
+            params.add(pattern);
+            params.add(pattern);
             params.add(pattern);
             params.add(pattern);
             params.add(pattern);
@@ -150,13 +202,28 @@ public class TargetServiceRepository {
     }
 
     private static TargetServiceEntity mapRow(ResultSet rs, int rowNum) throws SQLException {
+        String routeModeRaw = rs.getString("route_mode");
+        String protocolRaw = rs.getString("response_protocol");
         return new TargetServiceEntity(
             rs.getLong("id"),
             rs.getString("service_code"),
             rs.getString("name"),
             rs.getString("system_code"),
+            routeModeRaw == null ? TargetRouteMode.STATIC_URL : TargetRouteMode.valueOf(routeModeRaw),
             rs.getString("base_url"),
+            rs.getString("discovery_service_id"),
+            rs.getString("discovery_scheme"),
+            rs.getString("context_path"),
             TargetAuthMode.valueOf(rs.getString("default_auth_mode")),
+            rs.getString("static_headers_ciphertext"),
+            rs.getString("static_headers_mask_json"),
+            protocolRaw == null
+                ? TargetResponseProtocol.BAOSYS_STANDARD
+                : TargetResponseProtocol.valueOf(protocolRaw),
+            rs.getString("success_codes"),
+            rs.getString("allowed_path_prefixes_json"),
+            rs.getString("health_check_path"),
+            rs.getString("description"),
             rs.getInt("timeout_ms"),
             rs.getBoolean("enabled"),
             rs.getLong("created_by"),

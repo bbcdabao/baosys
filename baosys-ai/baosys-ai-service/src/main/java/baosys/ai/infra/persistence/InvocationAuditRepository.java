@@ -95,6 +95,50 @@ public class InvocationAuditRepository {
         return rows.stream().findFirst();
     }
 
+    public List<SystemStatsRow> aggregateBySystemSince(OffsetDateTime since) {
+        return jdbcTemplate.query(
+            """
+                SELECT target_system_code,
+                       COUNT(*) AS total_calls,
+                       COALESCE(SUM(CASE WHEN success THEN 1 ELSE 0 END), 0) AS success_calls,
+                       COALESCE(ROUND(AVG(latency_ms))::integer, 0) AS avg_latency_ms,
+                       COALESCE(MAX(latency_ms), 0) AS max_latency_ms,
+                       COALESCE(SUM(COALESCE(prompt_tokens, 0)), 0) AS total_prompt_tokens,
+                       COALESCE(SUM(COALESCE(completion_tokens, 0)), 0) AS total_completion_tokens,
+                       MAX(created_at) AS last_called_at
+                FROM ai_invocation_audit
+                WHERE created_at >= ?
+                GROUP BY target_system_code
+                ORDER BY total_calls DESC, target_system_code ASC
+                """,
+            (rs, rowNum) -> new SystemStatsRow(
+                rs.getString("target_system_code"),
+                rs.getLong("total_calls"),
+                rs.getLong("success_calls"),
+                rs.getInt("avg_latency_ms"),
+                rs.getInt("max_latency_ms"),
+                rs.getLong("total_prompt_tokens"),
+                rs.getLong("total_completion_tokens"),
+                rs.getObject("last_called_at", OffsetDateTime.class)
+            ),
+            since
+        );
+    }
+
+    /**
+     * 按子系统维度聚合的原始统计行。
+     */
+    public record SystemStatsRow(
+        String targetSystemCode,
+        long totalCalls,
+        long successCalls,
+        int avgLatencyMs,
+        int maxLatencyMs,
+        long totalPromptTokens,
+        long totalCompletionTokens,
+        OffsetDateTime lastCalledAt
+    ) {}
+
     private static void appendFilters(
         StringBuilder sql,
         List<Object> params,

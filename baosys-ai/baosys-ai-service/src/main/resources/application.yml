@@ -40,3 +40,8 @@ baosys:
     kb:
       storage-dir: ${AI_KB_STORAGE_DIR:./data/kb-docs}
       max-file-size-bytes: ${AI_KB_MAX_FILE_SIZE_BYTES:15728640}
+    outbound:
+      probe-timeout-ms: ${AI_OUTBOUND_PROBE_TIMEOUT_MS:5000}
+      # 可选：本地开发未启动注册中心时，为 SERVICE_DISCOVERY 模式的服务名指定静态回退基址。
+      # 示例：discovery-overrides: { baosys-manager: "http://127.0.0.1:9090" }
+      discovery-overrides: {}

@@ -283,8 +283,127 @@ class AiIntegrationTest {
         )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.total").value(1))
-            .andExpect(jsonPath("$.data.items[0].serviceCode").value("MGR_GATEWAY"));
+            .andExpect(jsonPath("$.data.items[0].serviceCode").value("MGR_GATEWAY"))
+            .andExpect(jsonPath("$.data.items[0].routeMode").value("STATIC_URL"));
 
+        // 一键熔断启停。
+        mvc.perform(
+            put("/v1/target-services/" + svcId + "/enabled")
+                .header("Authorization", "Bearer admin-101")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"enabled\":false}")
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.enabled").value(false));
+
+        // 7. AI 出站增强：服务发现模式 + 外部系统加密静态头 + 连通性探活 + 发现列表。
+        mvc.perform(
+            get("/v1/target-services/discovered-services")
+                .header("Authorization", "Bearer read-only-101")
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.discoveryAvailable").isBoolean());
+
+        String discoveryResp = mvc.perform(
+            post("/v1/target-services")
+                .header("Authorization", "Bearer admin-101")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of(
+                    "serviceCode", "MGR_DISCOVERY",
+                    "name", "Manager 服务发现",
+                    "systemCode", "MGR",
+                    "routeMode", "SERVICE_DISCOVERY",
+                    "discoveryServiceId", "baosys-manager",
+                    "discoveryScheme", "http",
+                    "contextPath", "/baosys-manager",
+                    "allowedPathPrefixes", List.of("/v1")
+                )))
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.routeMode").value("SERVICE_DISCOVERY"))
+            .andExpect(jsonPath("$.data.displayEndpoint").value("lb://baosys-manager/baosys-manager"))
+            .andExpect(jsonPath("$.data.allowedPathPrefixes[0]").value("/v1"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        long discoveryId = mapper.readTree(discoveryResp).path("data").path("id").asLong();
+
+        String extResp = mvc.perform(
+            post("/v1/target-services")
+                .header("Authorization", "Bearer admin-101")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(mapper.writeValueAsString(Map.of(
+                    "serviceCode", "EXT_STUB",
+                    "name", "外部测试服务",
+                    "systemCode", "EXT",
+                    "routeMode", "STATIC_URL",
+                    "baseUrl", "http://127.0.0.1:" + stubModelServer.getAddress().getPort(),
+                    "defaultAuthMode", "STATIC_HEADER",
+                    "staticHeaders", Map.of("Authorization", "Bearer ext-key-12345678"),
+                    "responseProtocol", "HTTP_STATUS_ONLY",
+                    "healthCheckPath", "/compatible-mode/v1/chat/completions"
+                )))
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.hasStaticHeaders").value(true))
+            .andExpect(jsonPath("$.data.staticHeadersMask.Authorization").value("Bearer ext-****5678"))
+            .andExpect(jsonPath("$.data.responseProtocol").value("HTTP_STATUS_ONLY"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        long extId = mapper.readTree(extResp).path("data").path("id").asLong();
+
+        String storedHeadersCipher = jdbc.queryForObject(
+            "SELECT static_headers_ciphertext FROM ai_target_service WHERE id = ?",
+            String.class,
+            extId
+        );
+        assertThat(storedHeadersCipher).startsWith("v1:").doesNotContain("ext-key-12345678");
+
+        mvc.perform(
+            post("/v1/target-services/" + extId + "/test")
+                .header("Authorization", "Bearer admin-101")
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.reachable").value(true))
+            .andExpect(jsonPath("$.data.httpStatus").value(200));
+
+        // 8. 按子系统维度出站调用聚合统计（read-only-101 仅持 AI:service:list 亦可访问）。
+        jdbc.update(
+            "INSERT INTO ai_invocation_audit ("
+                + "trace_id, account_id, template_code, target_system_code, http_method, "
+                + "resolved_url, masked_request_json, http_status, success, latency_ms, "
+                + "prompt_tokens, completion_tokens"
+                + ") VALUES (?, ?, ?, ?, ?, ?, '{}'::jsonb, ?, ?, ?, ?, ?)",
+            "t1", 101L, "MGR_USER_LIST", "MGR", "GET", "http://127.0.0.1:9090/v1/users",
+            200, true, 120, 100, 50
+        );
+        jdbc.update(
+            "INSERT INTO ai_invocation_audit ("
+                + "trace_id, account_id, template_code, target_system_code, http_method, "
+                + "resolved_url, masked_request_json, http_status, success, latency_ms, "
+                + "prompt_tokens, completion_tokens"
+                + ") VALUES (?, ?, ?, ?, ?, ?, '{}'::jsonb, ?, ?, ?, ?, ?)",
+            "t2", 101L, "EXT_ORDER", "EXT", "POST", "https://ext.example/orders",
+            500, false, 300, 80, 20
+        );
+
+        mvc.perform(
+            get("/v1/audits/stats")
+                .param("days", "7")
+                .header("Authorization", "Bearer read-only-101")
+        )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalCalls").value(2))
+            .andExpect(jsonPath("$.data.successCalls").value(1))
+            .andExpect(jsonPath("$.data.failedCalls").value(1))
+            .andExpect(jsonPath("$.data.successRate").value(50.0))
+            .andExpect(jsonPath("$.data.systems.length()").value(2));
+
+        mvc.perform(delete("/v1/target-services/" + discoveryId).header("Authorization", "Bearer admin-101"))
+            .andExpect(status().isOk());
+        mvc.perform(delete("/v1/target-services/" + extId).header("Authorization", "Bearer admin-101"))
+            .andExpect(status().isOk());
         mvc.perform(delete("/v1/target-services/" + svcId).header("Authorization", "Bearer admin-101"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value("SUCCESS"));

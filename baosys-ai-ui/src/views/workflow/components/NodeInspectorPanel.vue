@@ -522,7 +522,7 @@
                         >
                           <div class="opt-row">
                             <span>{{ svc.serviceCode }} · {{ svc.name }}</span>
-                            <span class="opt-sub">{{ svc.baseUrl }}</span>
+                            <span class="opt-sub">{{ svc.displayEndpoint || svc.baseUrl }}</span>
                           </div>
                         </a-option>
                       </a-select>

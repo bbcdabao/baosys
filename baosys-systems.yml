@@ -33,9 +33,9 @@ baosys:
         - code: AI:model:manage
           name: { zh-CN: 管理 AI 模型配置, en-US: Manage AI models }
         - code: AI:service:list
-          name: { zh-CN: 查看目标服务白名单, en-US: View target services }
+          name: { zh-CN: 查看 AI 出站配置, en-US: View AI outbound services }
         - code: AI:service:manage
-          name: { zh-CN: 管理目标服务白名单, en-US: Manage target services }
+          name: { zh-CN: 管理 AI 出站配置, en-US: Manage AI outbound services }
         - code: AI:template:list
           name: { zh-CN: 查看接口模板, en-US: View API templates }
         - code: AI:template:create

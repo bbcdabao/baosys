@@ -88,7 +88,9 @@
                     :key="svc.id"
                     :value="svc.id"
                   >
-                    {{ svc.serviceCode }} · {{ svc.name }} ({{ svc.baseUrl }})
+                    {{ svc.serviceCode }} · {{ svc.name }} ({{
+                      svc.displayEndpoint || svc.baseUrl
+                    }})
                   </a-option>
                 </a-select>
               </a-form-item>

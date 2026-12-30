@@ -8,6 +8,11 @@ import baosys.ai.api.module.payloads.TargetAuthMode;
 import baosys.ai.api.module.payloads.WidgetOptionItem;
 import baosys.ai.api.module.payloads.WidgetRemoteSourceConfig;
 import baosys.ai.api.module.responses.WorkflowWidgetField;
+import baosys.ai.infra.crypto.AesGcmCryptoService;
+import baosys.ai.infra.crypto.AiCryptoProperties;
+import baosys.ai.infra.outbound.OutboundEndpointResolver;
+import baosys.ai.infra.outbound.OutboundPathGuard;
+import baosys.ai.infra.outbound.OutboundStaticHeaderService;
 import baosys.ai.infra.persistence.ApiTemplateEntity;
 import baosys.ai.infra.persistence.ApiTemplateSlotEntity;
 import baosys.ai.infra.persistence.TargetServiceEntity;
@@ -22,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -40,6 +46,8 @@ public class WidgetOptionLoader {
 
     private final TargetServiceRepository targetServiceRepository;
     private final TargetApiExecutor targetApiExecutor;
+    private final OutboundEndpointResolver endpointResolver;
+    private final OutboundStaticHeaderService staticHeaderService;
     private final ObjectMapper objectMapper;
 
     public WidgetOptionLoader(
@@ -47,8 +55,30 @@ public class WidgetOptionLoader {
         TargetApiExecutor targetApiExecutor,
         ObjectMapper objectMapper
     ) {
+        this(
+            targetServiceRepository,
+            targetApiExecutor,
+            OutboundEndpointResolver.staticOnly(),
+            new OutboundStaticHeaderService(
+                new AesGcmCryptoService(new AiCryptoProperties()),
+                objectMapper
+            ),
+            objectMapper
+        );
+    }
+
+    @Autowired
+    public WidgetOptionLoader(
+        TargetServiceRepository targetServiceRepository,
+        TargetApiExecutor targetApiExecutor,
+        OutboundEndpointResolver endpointResolver,
+        OutboundStaticHeaderService staticHeaderService,
+        ObjectMapper objectMapper
+    ) {
         this.targetServiceRepository = targetServiceRepository;
         this.targetApiExecutor = targetApiExecutor;
+        this.endpointResolver = endpointResolver;
+        this.staticHeaderService = staticHeaderService;
         this.objectMapper = objectMapper;
     }
 
@@ -175,10 +205,6 @@ public class WidgetOptionLoader {
         if (service == null || !service.enabled()) {
             return List.of();
         }
-        String baseUrl = service.baseUrl().endsWith("/")
-            ? service.baseUrl().substring(0, service.baseUrl().length() - 1)
-            : service.baseUrl();
-        String url = baseUrl + cleanPath;
         TargetAuthMode authMode = template.authMode() == null
             ? service.defaultAuthMode()
             : template.authMode();
@@ -187,12 +213,25 @@ public class WidgetOptionLoader {
             return List.of();
         }
 
+        String url = null;
         try {
+            OutboundPathGuard.validateBusinessPath(
+                cleanPath,
+                staticHeaderService.parseAllowedPathPrefixes(service.allowedPathPrefixesJson()),
+                service.serviceCode()
+            );
+            String baseUrl = endpointResolver.resolveBaseUrl(service).baseUrl();
+            url = baseUrl + cleanPath;
+            Map<String, String> staticHeaders = authMode == TargetAuthMode.STATIC_HEADER
+                ? staticHeaderService.decryptHeaders(service.staticHeadersCiphertext())
+                : Map.of();
+
             String rawJson = targetApiExecutor.fetchReadOnlyJson(
                 remoteSource.httpMethod() == null ? HttpMethodType.GET : remoteSource.httpMethod(),
                 url,
                 authMode,
                 bearerToken,
+                staticHeaders,
                 Math.min(service.timeoutMs(), 5000)
             );
             if (rawJson == null || rawJson.isBlank()) {

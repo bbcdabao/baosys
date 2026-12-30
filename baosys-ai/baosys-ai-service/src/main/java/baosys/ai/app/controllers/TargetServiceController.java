@@ -1,10 +1,13 @@
 package baosys.ai.app.controllers;
 
-import baosys.ai.app.services.TargetServiceAppService;
 import baosys.ai.api.module.contract.TargetServiceApi;
 import baosys.ai.api.module.payloads.CreateTargetServiceRequest;
+import baosys.ai.api.module.payloads.SetTargetServiceEnabledRequest;
 import baosys.ai.api.module.payloads.UpdateTargetServiceRequest;
+import baosys.ai.api.module.responses.DiscoveredServicesResponse;
 import baosys.ai.api.module.responses.TargetServiceResponse;
+import baosys.ai.api.module.responses.TargetServiceTestResponse;
+import baosys.ai.app.services.TargetServiceAppService;
 import baosys.common.api.ApiResponse;
 import baosys.common.api.PageResponse;
 import baosys.common.web.TraceIds;
@@ -13,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 下游目标服务白名单管理控制器。
+ * AI 出站配置（原下游目标服务白名单）管理控制器。
  */
 @RestController
 @RequestMapping(TargetServiceApi.PREFIX)
@@ -43,6 +46,13 @@ public class TargetServiceController implements TargetServiceApi {
 
     @Override
     @PreAuthorize("hasAuthority('AI:service:list')")
+    public ApiResponse<DiscoveredServicesResponse> listDiscoveredServices() {
+        CurrentAccount.requireAccountId();
+        return ApiResponse.success(appService.listDiscoveredServices(), TraceIds.current());
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:service:list')")
     public ApiResponse<TargetServiceResponse> getById(long id) {
         CurrentAccount.requireAccountId();
         return ApiResponse.success(appService.getById(id), TraceIds.current());
@@ -60,6 +70,26 @@ public class TargetServiceController implements TargetServiceApi {
     public ApiResponse<TargetServiceResponse> update(long id, UpdateTargetServiceRequest request) {
         CurrentAccount.requireAccountId();
         return ApiResponse.success(appService.update(id, request), TraceIds.current());
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:service:manage')")
+    public ApiResponse<TargetServiceResponse> setEnabled(
+        long id,
+        SetTargetServiceEnabledRequest request
+    ) {
+        CurrentAccount.requireAccountId();
+        return ApiResponse.success(
+            appService.setEnabled(id, Boolean.TRUE.equals(request.enabled())),
+            TraceIds.current()
+        );
+    }
+
+    @Override
+    @PreAuthorize("hasAuthority('AI:service:manage')")
+    public ApiResponse<TargetServiceTestResponse> testConnectivity(long id) {
+        CurrentAccount.requireAccountId();
+        return ApiResponse.success(appService.testConnectivity(id), TraceIds.current());
     }
 
     @Override

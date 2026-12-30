@@ -19,6 +19,11 @@ import baosys.ai.api.module.responses.ApiTemplateSummaryResponse;
 import baosys.ai.api.module.responses.DryRunTemplateResponse;
 import baosys.ai.api.module.responses.TemplateSlotResponse;
 import baosys.ai.api.module.responses.WorkflowStepExecutionView;
+import baosys.ai.infra.crypto.AesGcmCryptoService;
+import baosys.ai.infra.crypto.AiCryptoProperties;
+import baosys.ai.infra.outbound.OutboundEndpointResolver;
+import baosys.ai.infra.outbound.OutboundPathGuard;
+import baosys.ai.infra.outbound.OutboundStaticHeaderService;
 import baosys.ai.infra.persistence.ApiTemplateEntity;
 import baosys.ai.infra.persistence.ApiTemplateRepository;
 import baosys.ai.infra.persistence.ApiTemplateSlotEntity;
@@ -63,6 +68,8 @@ public class ApiTemplateAppService {
     private final SafeTemplateRenderer renderer;
     private final TargetApiExecutor executor;
     private final WorkflowStepExecutor stepExecutor;
+    private final OutboundEndpointResolver endpointResolver;
+    private final OutboundStaticHeaderService staticHeaderService;
     private final ObjectMapper objectMapper;
 
     public ApiTemplateAppService(
@@ -80,6 +87,11 @@ public class ApiTemplateAppService {
             renderer,
             executor,
             new WorkflowStepExecutor(targetServiceRepository, renderer, executor, objectMapper),
+            OutboundEndpointResolver.staticOnly(),
+            new OutboundStaticHeaderService(
+                new AesGcmCryptoService(new AiCryptoProperties()),
+                objectMapper
+            ),
             objectMapper
         );
     }
@@ -92,6 +104,8 @@ public class ApiTemplateAppService {
         SafeTemplateRenderer renderer,
         TargetApiExecutor executor,
         WorkflowStepExecutor stepExecutor,
+        OutboundEndpointResolver endpointResolver,
+        OutboundStaticHeaderService staticHeaderService,
         ObjectMapper objectMapper
     ) {
         this.templateRepository = templateRepository;
@@ -100,6 +114,8 @@ public class ApiTemplateAppService {
         this.renderer = renderer;
         this.executor = executor;
         this.stepExecutor = stepExecutor;
+        this.endpointResolver = endpointResolver;
+        this.staticHeaderService = staticHeaderService;
         this.objectMapper = objectMapper;
     }
 
@@ -367,9 +383,14 @@ public class ApiTemplateAppService {
             return dryRunMultiStep(accountId, bearerToken, template, slotSpecs, workflowSteps, request);
         }
 
+        boolean executeHttp = Boolean.TRUE.equals(request.executeHttp());
+        String resolvedBaseUrl = executeHttp
+            ? endpointResolver.resolveBaseUrl(service).baseUrl()
+            : endpointResolver.resolvePreviewBaseUrl(service);
+
         RenderedHttpRequest rendered = renderer.render(
             template.httpMethod(),
-            service.baseUrl(),
+            resolvedBaseUrl,
             template.pathTemplate(),
             parseStringMap(template.queryTemplateJson()),
             parseStringMap(template.headersTemplateJson()),
@@ -381,9 +402,10 @@ public class ApiTemplateAppService {
         Map<String, String> previewHeaders = new LinkedHashMap<>(rendered.maskedHeaders());
         if (template.authMode() == TargetAuthMode.USER_JWT_PASSTHROUGH) {
             previewHeaders.put("Authorization", "Bearer ****** (透传当前用户 JWT)");
+        } else if (template.authMode() == TargetAuthMode.STATIC_HEADER) {
+            previewHeaders.putAll(staticHeaderService.parseMaskMap(service.staticHeadersMaskJson()));
         }
 
-        boolean executeHttp = Boolean.TRUE.equals(request.executeHttp());
         if (!executeHttp || !rendered.isReadyToExecute()) {
             return new DryRunTemplateResponse(
                 template.templateCode(),
@@ -408,9 +430,20 @@ public class ApiTemplateAppService {
             throw new AiBusinessException(
                 HttpStatus.BAD_REQUEST,
                 "AI_400_108",
-                "绑定的目标服务白名单已停用: " + service.serviceCode()
+                "绑定的出站服务已停用: " + service.serviceCode()
             );
         }
+
+        OutboundPathGuard.validateResolvedUrl(
+            rendered.resolvedUrl(),
+            resolvedBaseUrl,
+            staticHeaderService.parseAllowedPathPrefixes(service.allowedPathPrefixesJson()),
+            service.serviceCode()
+        );
+
+        Map<String, String> staticHeaders = template.authMode() == TargetAuthMode.STATIC_HEADER
+            ? staticHeaderService.decryptHeaders(service.staticHeadersCiphertext())
+            : Map.of();
 
         TargetApiExecutor.TargetExecutionResult result = executor.execute(
             new TargetApiExecutor.ExecutionCommand(
@@ -421,6 +454,9 @@ public class ApiTemplateAppService {
                 template.targetSystemCode(),
                 template.authMode(),
                 bearerToken,
+                staticHeaders,
+                service.effectiveResponseProtocol(),
+                service.successCodes(),
                 service.timeoutMs(),
                 template.responseExtractPath(),
                 rendered,
@@ -711,7 +747,7 @@ public class ApiTemplateAppService {
             entity.targetServiceId(),
             service.serviceCode(),
             service.name(),
-            service.baseUrl(),
+            service.displayEndpoint(),
             entity.intentDescription(),
             parseStringList(entity.sampleUtterancesJson()),
             entity.requiredPermission(),

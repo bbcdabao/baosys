@@ -1,6 +1,6 @@
 # BaoSys AI 子系统（`baosys-ai`）落地详细说明与工程指南
 
-> 本文基于仓库**当前最新落地的真实代码、Flyway 数据库迁移脚本（V1 ~ V6）与部署编排配置**编写，面向架构师、研发工程师与运维人员，全面覆盖架构设计、LangGraph 主图与子图实现、工作流画布与编译器细节、RAG 混合检索、安全隔离、数据库表结构、API 契约、部署运维及测试验证。
+> 本文基于仓库**当前最新落地的真实代码、Flyway 数据库迁移脚本（V1 ~ V7）与部署编排配置**编写，面向架构师、研发工程师与运维人员，全面覆盖架构设计、LangGraph 主图与子图实现、工作流画布与编译器细节、RAG 混合检索、安全隔离、数据库表结构、API 契约、部署运维及测试验证。
 >
 > **相关文档导航**：[业务详细介绍](./README.md) · [全平台端口总览](../../ports.md) · [Python 执行面启动说明](../../../baosys-ai-runtime/README.md) · [环境变量配置说明](../../environment-variables.md) · [新子系统接入规范](../../subsystem-integration-guide.md)
 
@@ -310,12 +310,12 @@ flowchart TB
 1. **入口网关校验**：`baosys-ai-web`（8082）强制校验 `AI` 系统入口权限与 CSRF；
 2. **两级 RBAC + 身份透传**：Java 侧按当前 JWT 权限前置过滤工作流与知识库，下游业务调用原样透传用户 Bearer JWT，由目标业务服务 `@PreAuthorize` 再次独立鉴权；
 3. **密码内存保险箱（[SensitiveSlotVault.java](../../../baosys-ai/baosys-ai-service/src/main/java/baosys/ai/infra/workflow/SensitiveSlotVault.java)）**：`PASSWORD` 明文以 AES-256-GCM 暂存于 Java 内存（10m TTL），Python 仅持有 `vault://tk_*` 匿名票据，回调解封后即焚；
-4. **内网零信任与防 SSRF**：Python 端口不对外暴露，Java ↔ Python 双向强制校验 `X-Internal-Token`；所有下游 HTTP 调用强制命中 `ai_target_service` 白名单与 [SafeUrlValidator](../../../baosys-ai/baosys-ai-service/src/main/java/baosys/ai/infra/http/SafeUrlValidator.java)；
+4. **内网零信任与出站安全护栏**：Python 端口不对外暴露，Java ↔ Python 双向强制校验 `X-Internal-Token`；所有下游 HTTP 调用强制命中 `ai_target_service` AI 出站配置（支持 `STATIC_URL` 与 `SERVICE_DISCOVERY` 双模式寻址、服务级 AES-256-GCM 加密 `STATIC_HEADER`、响应协议适配）与 [OutboundPathGuard](../../../baosys-ai/baosys-ai-service/src/main/java/baosys/ai/infra/outbound/OutboundPathGuard.java)（全局拦截 `/actuator/**`、`/internal/**`、`/oauth2/**`、`/.well-known/**` 并支持可选路径前缀白名单）；
 5. **脱敏审计与状态隔离**：`MainGraphState` / `DslGraphState` 严禁存入 `apiKey`、`bearerToken`、原始密码；每次下游调用自动写入脱敏审计 `ai_invocation_audit` 并贯通 `X-Trace-Id`。
 
 ---
 
-## 5. 数据库全景设计（PostgreSQL 17 · Flyway V1 ~ V6）
+## 5. 数据库全景设计（PostgreSQL 17 · Flyway V1 ~ V7）
 
 AI 子系统使用两个独立 Schema，与 `manager` 完全隔离：
 - **`schema: ai`**（由 Java Flyway 托管，迁移记录表 `flyway_schema_history_ai`）：承载全部 14 张业务表与索引；
@@ -344,7 +344,7 @@ erDiagram
     ai_workflow_run ||--o{ ai_workflow_node_run : "节点级轨迹"
 ```
 
-### 5.2 Flyway 迁移脚本演进（V1 ~ V6）
+### 5.2 Flyway 迁移脚本演进（V1 ~ V7）
 
 | 版本脚本 | 涉及表 / 对象 | 核心职责 |
 | :--- | :--- | :--- |
@@ -354,6 +354,7 @@ erDiagram
 | [V4__knowledge_base_pgvector.sql](../../../baosys-ai/baosys-ai-service/src/main/resources/db/migration/V4__knowledge_base_pgvector.sql) | `ai_knowledge_base`、`ai_kb_document`、`ai_kb_chunk` | 知识库元数据、文档状态、切片表（含 `TSVECTOR` 及自动探测 `pgvector` 的 `embedding_vec` 列） |
 | [V5__visual_workflow_dsl.sql](../../../baosys-ai/baosys-ai-service/src/main/resources/db/migration/V5__visual_workflow_dsl.sql) | `ai_workflow`、`ai_workflow_version`、`ai_workflow_run`、`ai_workflow_node_run` | 可视化工作流草稿、不可变版本快照、运行记录与节点级输入/输出/耗时轨迹 |
 | [V6__kb_trgm_chinese_search.sql](../../../baosys-ai/baosys-ai-service/src/main/resources/db/migration/V6__kb_trgm_chinese_search.sql) | `pg_trgm` 扩展 + `idx_ai_kb_chunk_content_trgm` | 安全尝试启用 `pg_trgm` 并为 `ai_kb_chunk.content` 建立 `GIN (gin_trgm_ops)` 中文检索索引，不可用时优雅跳过 |
+| [V7__outbound_service_enhancement.sql](../../../baosys-ai/baosys-ai-service/src/main/resources/db/migration/V7__outbound_service_enhancement.sql) | 扩展 `ai_target_service` + `idx_ai_invocation_audit_system_created` | AI 出站配置升级：`route_mode`（静态 URL / 微服务发现）、服务级加密静态头、外部响应成功判定协议、允许路径前缀白名单、探活路径与子系统调用统计索引 |
 
 ---
 
@@ -366,11 +367,11 @@ erDiagram
 | [ChatApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/ChatApi.java) | `/v1/chat` | `GET /sessions`、`GET/DELETE /sessions/{uuid}`、`POST /turns`（同步，支持 `pageContext`）、`POST /turns/stream`（**SSE 真流式**）、`POST /turns/{uuid}/secure-slot`、`POST /turns/{uuid}/widget-input`、`POST /turns/{uuid}/edit-slot/{key}`、`POST /turns/{uuid}/confirm`、`POST /turns/{uuid}/cancel` |
 | [VoiceApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/VoiceApi.java) | `/v1/voice` | `GET /capabilities`、`POST /asr`、`POST /tts`、`POST /tts/stream` |
 | [ModelProviderApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/ModelProviderApi.java) | `/v1/models` | `GET/POST /`、`GET/PUT/DELETE /{id}`、`PUT /{id}/default`、`POST /{id}/test` |
-| [TargetServiceApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/TargetServiceApi.java) | `/v1/target-services` | `GET/POST /`、`GET/PUT/DELETE /{id}` |
+| [TargetServiceApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/TargetServiceApi.java) | `/v1/target-services` | `GET/POST /`、`GET /discovered-services`、`GET/PUT/DELETE /{id}`、`PUT /{id}/enabled`（一键熔断）、`POST /{id}/test`（探活） |
 | [ApiTemplateApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/ApiTemplateApi.java) | `/v1/templates` | `GET/POST /`、`GET/PUT/DELETE /{id}`、`POST /{id}/clone`、`PUT /{id}/enabled`、`POST /dry-run` |
 | [VisualWorkflowApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/VisualWorkflowApi.java) | `/v1/workflows` | `GET/POST /`、`GET/PUT/DELETE /{id}`、`POST /{id}/validate`、`POST /{id}/publish`、`GET /{id}/versions`、`POST /{id}/rollback`、`POST /{id}/dry-run`（支持 `dryRunId` 中断恢复）、`POST /from-template/{templateId}`（**接口一键生成工作流**）、`POST /presets/import`、`GET /runs`、`GET /runs/{runId}` |
 | [KnowledgeBaseApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/KnowledgeBaseApi.java) | `/v1/knowledge-bases` | `GET/POST /`、`PUT/DELETE /{id}`、`GET /{id}/documents`、`POST /{id}/documents/text`、`POST /{id}/documents/upload`（异步入库）、`POST /{id}/documents/{docId}/reindex`、`DELETE /{id}/documents/{docId}`、`GET /{id}/documents/{docId}/chunks`、`POST /search` |
-| [InvocationAuditApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/InvocationAuditApi.java) | `/v1/audits` | `GET /`（分页检索）、`GET /{id}`（脱敏详情） |
+| [InvocationAuditApi](../../../baosys-ai/baosys-ai-api/src/main/java/baosys/ai/api/module/contract/InvocationAuditApi.java) | `/v1/audits` | `GET /`（分页检索）、`GET /stats`（按子系统维度聚合统计）、`GET /{id}`（脱敏详情） |
 
 ### 6.2 Java ↔ Python 内网双向协议（强制校验 `X-Internal-Token`）
 

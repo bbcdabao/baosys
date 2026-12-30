@@ -8,6 +8,11 @@ import baosys.ai.api.module.responses.LookupCandidate;
 import baosys.ai.api.module.responses.WorkflowStepExecutionView;
 import baosys.ai.api.module.responses.WorkflowWidgetField;
 import baosys.ai.app.error.AiBusinessException;
+import baosys.ai.infra.crypto.AesGcmCryptoService;
+import baosys.ai.infra.crypto.AiCryptoProperties;
+import baosys.ai.infra.outbound.OutboundEndpointResolver;
+import baosys.ai.infra.outbound.OutboundPathGuard;
+import baosys.ai.infra.outbound.OutboundStaticHeaderService;
 import baosys.ai.infra.persistence.ApiTemplateEntity;
 import baosys.ai.infra.persistence.ApiTemplateRepository;
 import baosys.ai.infra.persistence.ApiTemplateSlotEntity;
@@ -28,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
@@ -55,6 +61,8 @@ public class InternalExecutorService {
     private final WorkflowStepExecutor stepExecutor;
     private final SensitiveSlotVault sensitiveVault;
     private final WidgetOptionLoader widgetOptionLoader;
+    private final OutboundEndpointResolver endpointResolver;
+    private final OutboundStaticHeaderService staticHeaderService;
     private final ObjectMapper objectMapper;
 
     public InternalExecutorService(
@@ -67,6 +75,36 @@ public class InternalExecutorService {
         WidgetOptionLoader widgetOptionLoader,
         ObjectMapper objectMapper
     ) {
+        this(
+            templateRepository,
+            targetServiceRepository,
+            renderer,
+            targetApiExecutor,
+            stepExecutor,
+            sensitiveVault,
+            widgetOptionLoader,
+            OutboundEndpointResolver.staticOnly(),
+            new OutboundStaticHeaderService(
+                new AesGcmCryptoService(new AiCryptoProperties()),
+                objectMapper
+            ),
+            objectMapper
+        );
+    }
+
+    @Autowired
+    public InternalExecutorService(
+        ApiTemplateRepository templateRepository,
+        TargetServiceRepository targetServiceRepository,
+        SafeTemplateRenderer renderer,
+        TargetApiExecutor targetApiExecutor,
+        WorkflowStepExecutor stepExecutor,
+        SensitiveSlotVault sensitiveVault,
+        WidgetOptionLoader widgetOptionLoader,
+        OutboundEndpointResolver endpointResolver,
+        OutboundStaticHeaderService staticHeaderService,
+        ObjectMapper objectMapper
+    ) {
         this.templateRepository = templateRepository;
         this.targetServiceRepository = targetServiceRepository;
         this.renderer = renderer;
@@ -74,6 +112,8 @@ public class InternalExecutorService {
         this.stepExecutor = stepExecutor;
         this.sensitiveVault = sensitiveVault;
         this.widgetOptionLoader = widgetOptionLoader;
+        this.endpointResolver = endpointResolver;
+        this.staticHeaderService = staticHeaderService;
         this.objectMapper = objectMapper;
     }
 
@@ -211,9 +251,10 @@ public class InternalExecutorService {
             ))
             .toList();
 
+        String resolvedBaseUrl = endpointResolver.resolveBaseUrl(service).baseUrl();
         RenderedHttpRequest rendered = renderer.render(
             cmd.httpMethod() == null ? HttpMethodType.GET : cmd.httpMethod(),
-            service.baseUrl(),
+            resolvedBaseUrl,
             cmd.pathTemplate(),
             cmd.queryTemplate() == null ? Map.of() : cmd.queryTemplate(),
             cmd.headersTemplate() == null ? Map.of() : cmd.headersTemplate(),
@@ -233,7 +274,17 @@ public class InternalExecutorService {
             );
         }
 
+        OutboundPathGuard.validateResolvedUrl(
+            rendered.resolvedUrl(),
+            resolvedBaseUrl,
+            staticHeaderService.parseAllowedPathPrefixes(service.allowedPathPrefixesJson()),
+            service.serviceCode()
+        );
+
         TargetAuthMode authMode = cmd.authMode() != null ? cmd.authMode() : service.defaultAuthMode();
+        Map<String, String> staticHeaders = authMode == TargetAuthMode.STATIC_HEADER
+            ? staticHeaderService.decryptHeaders(service.staticHeadersCiphertext())
+            : Map.of();
         TargetApiExecutor.TargetExecutionResult exec = targetApiExecutor.execute(
             new TargetApiExecutor.ExecutionCommand(
                 cmd.accountId(),
@@ -245,6 +296,9 @@ public class InternalExecutorService {
                 service.systemCode(),
                 authMode,
                 bearerToken,
+                staticHeaders,
+                service.effectiveResponseProtocol(),
+                service.successCodes(),
                 service.timeoutMs(),
                 cmd.responseExtractPath(),
                 rendered,
@@ -338,9 +392,10 @@ public class InternalExecutorService {
         List<ApiTemplateSlotEntity> lookupSlots = templateRepository.findSlotsByTemplateId(lookupTemplate.id());
         List<SafeTemplateRenderer.SlotSpec> specs = lookupSlots.stream().map(this::toSlotSpec).toList();
 
+        String lookupBaseUrl = endpointResolver.resolveBaseUrl(service).baseUrl();
         RenderedHttpRequest rendered = renderer.render(
             lookupTemplate.httpMethod(),
-            service.baseUrl(),
+            lookupBaseUrl,
             lookupTemplate.pathTemplate(),
             parseStringMap(lookupTemplate.queryTemplateJson()),
             parseStringMap(lookupTemplate.headersTemplateJson()),
@@ -353,6 +408,17 @@ public class InternalExecutorService {
             return List.of();
         }
 
+        OutboundPathGuard.validateResolvedUrl(
+            rendered.resolvedUrl(),
+            lookupBaseUrl,
+            staticHeaderService.parseAllowedPathPrefixes(service.allowedPathPrefixesJson()),
+            service.serviceCode()
+        );
+
+        Map<String, String> lookupStaticHeaders = lookupTemplate.authMode() == TargetAuthMode.STATIC_HEADER
+            ? staticHeaderService.decryptHeaders(service.staticHeadersCiphertext())
+            : Map.of();
+
         TargetApiExecutor.TargetExecutionResult exec = targetApiExecutor.execute(
             new TargetApiExecutor.ExecutionCommand(
                 cmd.accountId(),
@@ -362,6 +428,9 @@ public class InternalExecutorService {
                 lookupTemplate.targetSystemCode(),
                 lookupTemplate.authMode(),
                 bearerToken,
+                lookupStaticHeaders,
+                service.effectiveResponseProtocol(),
+                service.successCodes(),
                 service.timeoutMs(),
                 lookupTemplate.responseExtractPath(),
                 rendered,
