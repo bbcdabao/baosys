@@ -299,8 +299,8 @@ flowchart TB
 - **无 FFmpeg 语音管线**：前端浏览器内基于 `AudioContext` 采集 PCM 直出 16kHz 单声道 WAV，后端 [VoiceAppService.java](../../../baosys-ai/baosys-ai-service/src/main/java/baosys/ai/app/services/VoiceAppService.java) 负责 ASR 转写与分句流式 TTS（经 `VoiceTextSanitizer` 自动清洗 Markdown/代码块）；未配置云端语音模型时自动降级浏览器原生 Speech API。
 
 ### 4.4 前端工作台路由与全平台悬浮助手
-- **`baosys-ai-ui` 7 大视图路由（[baosys-ai-ui/src/router/index.ts](../../../baosys-ai-ui/src/router/index.ts)）**：
-  - `/chat`（`AI:chat:use`）、`/models`（`AI:model:list`）、`/services`（`AI:service:list`）、`/workflows` 与 `/workflows/:id/editor`（`AI:workflow:list`）、`/templates`（`AI:template:list`）、`/knowledge`（`AI:kb:list`）、`/audits`（`AI:audit:list`）。
+- **`baosys-ai-ui` 8 大视图路由（[baosys-ai-ui/src/router/index.ts](../../../baosys-ai-ui/src/router/index.ts)）**：
+  - `/overview`（AI 能力全景默认首页，仅需 `AI` 入口权限）、`/chat`（`AI:chat:use`）、`/models`（`AI:model:list`）、`/services`（`AI:service:list`）、`/workflows` 与 `/workflows/:id/editor`（`AI:workflow:list`）、`/templates`（`AI:template:list`）、`/knowledge`（`AI:kb:list`）、`/audits`（`AI:audit:list`）。
 - **公共悬浮助手（[BaoAiAssistant.vue](../../../baosys-common-ui/src/ai/BaoAiAssistant.vue)）**：
   - 已切换为 `/chat/turns/stream` **真流式 SSE**，内置 CSRF Token 获取、`401` 自动 `refreshLogin` 重试、`AbortController` 关闭抽屉/新对话自动中止流；
   - 自动采集并透传 `pageContext: { path, hash, title, systemCode }`；
@@ -312,6 +312,14 @@ flowchart TB
 3. **密码内存保险箱（[SensitiveSlotVault.java](../../../baosys-ai/baosys-ai-service/src/main/java/baosys/ai/infra/workflow/SensitiveSlotVault.java)）**：`PASSWORD` 明文以 AES-256-GCM 暂存于 Java 内存（10m TTL），Python 仅持有 `vault://tk_*` 匿名票据，回调解封后即焚；
 4. **内网零信任与出站安全护栏**：Python 端口不对外暴露，Java ↔ Python 双向强制校验 `X-Internal-Token`；所有下游 HTTP 调用强制命中 `ai_target_service` AI 出站配置（支持 `STATIC_URL` 与 `SERVICE_DISCOVERY` 双模式寻址、服务级 AES-256-GCM 加密 `STATIC_HEADER`、响应协议适配）与 [OutboundPathGuard](../../../baosys-ai/baosys-ai-service/src/main/java/baosys/ai/infra/outbound/OutboundPathGuard.java)（全局拦截 `/actuator/**`、`/internal/**`、`/oauth2/**`、`/.well-known/**` 并支持可选路径前缀白名单）；
 5. **脱敏审计与状态隔离**：`MainGraphState` / `DslGraphState` 严禁存入 `apiKey`、`bearerToken`、原始密码；每次下游调用自动写入脱敏审计 `ai_invocation_audit` 并贯通 `X-Trace-Id`。
+
+#### 受控出站代理调用链路（Java MVC 控制面居中收口 × Python 沙盒执行）
+
+![BaoSys AI 受控出站代理调用链路](./ai-outbound-proxy-callflow.svg)
+
+> **核心架构亮点**：
+> - **Python 执行面内网零直连“沙盒”**：`baosys-ai-runtime` 完全运行在内网沙盒中——它**既不需要知道下游服务的真实 IP 与寻址方式、也不接触外部系统 API Key、更拿不到明文密码**，所有出站动作必须携带 `X-Internal-Token` 反向回调 Java 控制面受控代发；
+> - **Java MVC + Java 25 虚拟线程统一出站代理**：区别于负责纯转发的 WebFlux 入站网关（`baosys-ai-web`），AI 出站代理与数据库、密码内存保险箱、路径护栏、AES-GCM 静态头解密及脱敏审计紧密耦合；依托全局开启的 Java 25 虚拟线程（`spring.threads.virtual.enabled=true`），同步 `RestClient` 阻塞等待下游响应时自动释放载体线程，兼得高并发 IO 吞吐与同步代码的简单、稳定、易排错。
 
 ---
 

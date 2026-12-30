@@ -5,6 +5,7 @@ import {
   IconCloud,
   IconHistory,
   IconMessage,
+  IconMindMapping,
   IconRobot
 } from '@arco-design/web-vue/es/icon'
 import type {} from '@baosys/common-ui/layout'
@@ -35,7 +36,19 @@ export const router = createRouter({
         },
         {
           path: '',
-          redirect: { name: 'chat' }
+          redirect: { name: 'overview' }
+        },
+        {
+          path: 'overview',
+          name: 'overview',
+          component: () => import('@/views/overview/AiOverviewView.vue'),
+          meta: {
+            titleKey: 'menu.overview',
+            menu: {
+              icon: IconMindMapping,
+              order: 1
+            }
+          }
         },
         {
           path: 'chat',
@@ -141,7 +154,7 @@ export const router = createRouter({
     },
     {
       path: '/:pathMatch(.*)*',
-      redirect: { name: 'chat' }
+      redirect: { name: 'overview' }
     }
   ]
 })
