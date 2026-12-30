@@ -39,7 +39,7 @@ export default {
     models: 'AI Models',
     services: 'AI Outbound Services',
     workflows: 'Visual Workflows',
-    templates: 'API Templates & Workflows',
+    templates: 'API Templates',
     knowledge: 'Knowledge Bases (RAG)',
     audits: 'Invocation Audits'
   },
@@ -204,7 +204,7 @@ export default {
     successCodesRequired: 'At least one success code is required for custom code protocol'
   },
   template: {
-    title: 'API Templates & Slot Workflows',
+    title: 'API Template Management',
     description:
       'Visually configure how backend APIs connect to AI: intent matching, ordered slot-filling prompts, password masking, lookup chaining, confirmation, and dry-run testing.',
     createButton: 'Add Template',

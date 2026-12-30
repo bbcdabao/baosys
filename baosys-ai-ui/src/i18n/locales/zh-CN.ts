@@ -39,7 +39,7 @@ export default {
     models: 'AI 模型中心',
     services: 'AI 出站配置',
     workflows: '可视化工作流编排',
-    templates: '接口模板与工作流',
+    templates: '接口模板管理',
     knowledge: '企业知识库 (RAG)',
     audits: '调用审计日志'
   },
@@ -203,7 +203,7 @@ export default {
     successCodesRequired: '自定义成功码协议必须填写至少一个成功码'
   },
   template: {
-    title: '接口模板与引导工作流',
+    title: '接口模板管理',
     description:
       '可视化配置后台接口如何对接 AI：支持意图触发、有序槽位引导反问、敏感密码保护、前置联动查询、高危二次确认与沙箱调试',
     createButton: '新增模板',
