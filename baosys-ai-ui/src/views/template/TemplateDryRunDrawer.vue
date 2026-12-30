@@ -2,7 +2,7 @@
   <a-drawer
     :visible="visible"
     :title="`${t('template.dryRunTitle')} · ${detail?.templateCode ?? ''}`"
-    :width="720"
+    width="min(720px, 100vw)"
     :footer="false"
     unmount-on-close
     @cancel="emit('update:visible', false)"
@@ -173,10 +173,9 @@ import { Message } from '@arco-design/web-vue'
 import { reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { WorkflowStepTimeline } from '@baosys/common-ui/ai'
-import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import { dryRunTemplate } from '@/api/template'
 import type { ApiTemplateDetail, DryRunTemplateResult } from '@/types/template'
-import { RequestError } from '@/utils/request'
+import { formatActionError } from '@/utils/error'
 
 const props = defineProps<{
   visible: boolean
@@ -232,12 +231,7 @@ const run = async (executeHttp: boolean): Promise<void> => {
       executeHttp
     })
   } catch (error) {
-    const base = formatErrorMessage(error, t, t('common.serviceUnavailable'))
-    const msg =
-      error instanceof RequestError && error.traceId
-        ? `${base} (${t('common.traceIdLabel')}: ${error.traceId})`
-        : base
-    Message.error(msg)
+    Message.error(formatActionError(error, t))
   } finally {
     running.value = false
   }

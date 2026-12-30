@@ -1,9 +1,6 @@
 <template>
   <PageContainer>
-    <PageHeader
-      :title="t('kb.title')"
-      :subtitle="t('kb.description')"
-    >
+    <PageHeader :description="t('kb.description')">
       <template #actions>
         <a-space>
           <a-button
@@ -36,8 +33,16 @@
           @press-enter="loadKnowledgeBases"
         />
 
+        <PageState
+          v-if="kbLoadError"
+          :error="true"
+          :message="kbLoadError"
+          :retry-label="t('common.retry')"
+          @retry="loadKnowledgeBases"
+        />
+
         <div
-          v-if="knowledgeBases.length === 0 && !loadingKbs"
+          v-else-if="knowledgeBases.length === 0 && !loadingKbs"
           class="kb-empty"
         >
           {{ t('kb.emptyKbs') }}
@@ -87,18 +92,14 @@
               >
                 {{ t('common.edit') }}
               </a-button>
-              <a-popconfirm
-                :content="t('kb.deleteKbConfirm', { name: kb.name })"
-                @ok="handleDeleteKb(kb.id)"
+              <a-button
+                size="mini"
+                type="text"
+                status="danger"
+                @click="confirmDeleteKb(kb)"
               >
-                <a-button
-                  size="mini"
-                  type="text"
-                  status="danger"
-                >
-                  {{ t('common.delete') }}
-                </a-button>
-              </a-popconfirm>
+                {{ t('common.delete') }}
+              </a-button>
             </div>
           </div>
         </div>
@@ -106,7 +107,7 @@
 
       <!-- 右侧文档管理 & 在线召回命中测试 -->
       <section class="kb-main">
-        <PageCard>
+        <PageCard :bordered="false">
           <a-tabs v-model:active-key="activeTab">
             <a-tab-pane
               key="docs"
@@ -157,7 +158,17 @@
                   </a-space>
                 </div>
 
+                <PageState
+                  v-if="docLoadError"
+                  :error="true"
+                  :message="docLoadError"
+                  :retry-label="t('common.retry')"
+                  @retry="selectedKbId !== null && loadDocuments(selectedKbId)"
+                />
+
                 <a-table
+                  v-else
+                  table-layout-fixed
                   :data="documents"
                   :loading="loadingDocs"
                   :pagination="false"
@@ -167,13 +178,19 @@
                   <template #columns>
                     <a-table-column
                       :title="t('kb.docTitle')"
-                      data-index="title"
-                    />
-                    <a-table-column
-                      :title="t('kb.fileName')"
-                      data-index="fileName"
-                      :width="180"
-                    />
+                      ellipsis
+                      tooltip
+                    >
+                      <template #cell="{ record }">
+                        <button
+                          type="button"
+                          class="table-detail-link"
+                          @click="openDocDetails(record)"
+                        >
+                          {{ record.title }}
+                        </button>
+                      </template>
+                    </a-table-column>
                     <a-table-column
                       :title="t('kb.docStatus')"
                       :width="120"
@@ -200,44 +217,6 @@
                       data-index="chunkCount"
                       :width="90"
                     />
-                    <a-table-column
-                      :title="t('common.actions')"
-                      :width="220"
-                    >
-                      <template #cell="{ record }">
-                        <a-space size="mini">
-                          <a-button
-                            size="mini"
-                            type="text"
-                            @click="openChunksDrawer(record)"
-                          >
-                            {{ t('kb.previewChunks') }}
-                          </a-button>
-                          <a-button
-                            v-if="canManage"
-                            size="mini"
-                            type="text"
-                            :loading="reindexingId === record.id"
-                            @click="handleReindex(record.id)"
-                          >
-                            {{ t('kb.reindex') }}
-                          </a-button>
-                          <a-popconfirm
-                            v-if="canManage"
-                            :content="t('kb.deleteDocConfirm', { title: record.title })"
-                            @ok="handleDeleteDoc(record.id)"
-                          >
-                            <a-button
-                              size="mini"
-                              type="text"
-                              status="danger"
-                            >
-                              {{ t('common.delete') }}
-                            </a-button>
-                          </a-popconfirm>
-                        </a-space>
-                      </template>
-                    </a-table-column>
                   </template>
                 </a-table>
               </template>
@@ -348,13 +327,79 @@
       </section>
     </div>
 
-    <!-- 新建 / 编辑知识库弹窗 -->
-    <a-modal
+    <!-- 文档详情抽屉 -->
+    <DetailsDrawer
+      v-model:visible="docDetailsVisible"
+      :title="t('kb.docDetailsTitle')"
+    >
+      <template v-if="selectedDoc">
+        <a-descriptions
+          :column="1"
+          layout="vertical"
+          size="small"
+          bordered
+        >
+          <a-descriptions-item :label="t('kb.docTitle')">
+            {{ selectedDoc.title }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('kb.fileName')">
+            {{ selectedDoc.fileName || '-' }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('kb.docStatus')">
+            <a-tag :color="docStatusColor(selectedDoc.status)">
+              {{ selectedDoc.status }}
+            </a-tag>
+            <div
+              v-if="selectedDoc.errorMessage"
+              style="margin-top: 4px; color: rgb(var(--danger-6)); font-size: 12px"
+            >
+              {{ selectedDoc.errorMessage }}
+            </div>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('kb.chunkCount')">
+            {{ selectedDoc.chunkCount }}
+          </a-descriptions-item>
+        </a-descriptions>
+
+        <a-space
+          wrap
+          class="detail-actions"
+        >
+          <a-button
+            size="small"
+            type="text"
+            @click="openChunksFromDocDetails(selectedDoc)"
+          >
+            {{ t('kb.previewChunks') }}
+          </a-button>
+          <a-button
+            v-if="canManage"
+            size="small"
+            type="text"
+            :loading="reindexingId === selectedDoc.id"
+            @click="handleReindex(selectedDoc.id)"
+          >
+            {{ t('kb.reindex') }}
+          </a-button>
+          <a-button
+            v-if="canManage"
+            size="small"
+            type="text"
+            status="danger"
+            @click="confirmDeleteDoc(selectedDoc)"
+          >
+            {{ t('common.delete') }}
+          </a-button>
+        </a-space>
+      </template>
+    </DetailsDrawer>
+
+    <!-- 新建 / 编辑知识库抽屉 -->
+    <a-drawer
       v-model:visible="kbModalVisible"
       :title="editingKbId === null ? t('kb.createTitle') : t('kb.editTitle')"
-      :ok-loading="savingKb"
-      width="620px"
-      @ok="handleSaveKb"
+      width="min(600px, 100vw)"
+      unmount-on-close
     >
       <a-form
         :model="kbForm"
@@ -479,15 +524,26 @@
           </a-col>
         </a-row>
       </a-form>
-    </a-modal>
+      <template #footer>
+        <a-space>
+          <a-button @click="kbModalVisible = false">{{ t('common.cancel') }}</a-button>
+          <a-button
+            type="primary"
+            :loading="savingKb"
+            @click="handleSaveKb"
+          >
+            {{ t('common.save') }}
+          </a-button>
+        </a-space>
+      </template>
+    </a-drawer>
 
-    <!-- 在线粘贴文本/Markdown 弹窗 -->
-    <a-modal
+    <!-- 在线粘贴文本/Markdown 抽屉 -->
+    <a-drawer
       v-model:visible="textModalVisible"
       :title="t('kb.addTextDoc')"
-      :ok-loading="savingTextDoc"
-      width="680px"
-      @ok="handleSaveTextDoc"
+      width="min(640px, 100vw)"
+      unmount-on-close
     >
       <a-form
         :model="textForm"
@@ -513,14 +569,27 @@
           />
         </a-form-item>
       </a-form>
-    </a-modal>
+      <template #footer>
+        <a-space>
+          <a-button @click="textModalVisible = false">{{ t('common.cancel') }}</a-button>
+          <a-button
+            type="primary"
+            :loading="savingTextDoc"
+            @click="handleSaveTextDoc"
+          >
+            {{ t('common.save') }}
+          </a-button>
+        </a-space>
+      </template>
+    </a-drawer>
 
     <!-- 切片预览抽屉 -->
     <a-drawer
       v-model:visible="chunksDrawerVisible"
       :title="t('kb.chunksDrawerTitle', { title: activeDocTitle })"
-      width="640px"
+      width="min(640px, 100vw)"
       :footer="false"
+      unmount-on-close
     >
       <a-spin
         :loading="loadingChunks"
@@ -560,11 +629,16 @@
 </template>
 
 <script setup lang="ts">
-import { Message } from '@arco-design/web-vue'
+import { Message, Modal } from '@arco-design/web-vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { PageCard, PageContainer, PageHeader } from '@baosys/common-ui/components'
-import { formatErrorMessage } from '@baosys/common-ui/i18n'
+import {
+  DetailsDrawer,
+  PageCard,
+  PageContainer,
+  PageHeader,
+  PageState
+} from '@baosys/common-ui/components'
 import {
   createKnowledgeBase,
   createTextKnowledgeDocument,
@@ -579,6 +653,7 @@ import {
   uploadKnowledgeDocumentFile
 } from '@/api/knowledge'
 import { listModels } from '@/api/model'
+import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useAuthStore } from '@/store/auth'
 import type {
   KnowledgeBaseItem,
@@ -589,15 +664,20 @@ import type {
   KnowledgeVisibilityScope
 } from '@/types/knowledge'
 import type { ModelProvider } from '@/types/model'
+import { formatActionError } from '@/utils/error'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const kbLatest = useLatestRequest()
+const docLatest = useLatestRequest()
+const chunksLatest = useLatestRequest()
 
 const canManage = computed(() => auth.currentUser?.permissions.includes('AI:kb:manage') === true)
 const canSearch = computed(() => auth.currentUser?.permissions.includes('AI:kb:search') === true)
 
 const keyword = ref('')
 const loadingKbs = ref(false)
+const kbLoadError = ref('')
 const knowledgeBases = ref<KnowledgeBaseItem[]>([])
 const selectedKbId = ref<number | null>(null)
 const activeTab = ref('docs')
@@ -606,6 +686,7 @@ const embeddingModels = ref<ModelProvider[]>([])
 const rerankModels = ref<ModelProvider[]>([])
 
 const loadingDocs = ref(false)
+const docLoadError = ref('')
 const documents = ref<KnowledgeDocumentItem[]>([])
 const uploadingFile = ref(false)
 const reindexingId = ref<number | null>(null)
@@ -638,6 +719,18 @@ const chunksDrawerVisible = ref(false)
 const activeDocTitle = ref('')
 const loadingChunks = ref(false)
 const chunks = ref<KnowledgeChunkItem[]>([])
+const docDetailsVisible = ref(false)
+const selectedDoc = ref<KnowledgeDocumentItem | null>(null)
+
+const openDocDetails = (doc: KnowledgeDocumentItem): void => {
+  selectedDoc.value = doc
+  docDetailsVisible.value = true
+}
+
+const openChunksFromDocDetails = (doc: KnowledgeDocumentItem): void => {
+  docDetailsVisible.value = false
+  void openChunksDrawer(doc)
+}
 
 const searchQuery = ref('')
 const searchKbIds = ref<number[]>([])
@@ -670,8 +763,7 @@ const docStatusColor = (status: KnowledgeDocumentStatus): string => {
   return 'orange'
 }
 
-const formatErr = (error: unknown): string =>
-  formatErrorMessage(error, t, t('common.serviceUnavailable'))
+const formatErr = (error: unknown): string => formatActionError(error, t)
 
 const loadModelsForSelect = async (): Promise<void> => {
   try {
@@ -679,6 +771,7 @@ const loadModelsForSelect = async (): Promise<void> => {
       listModels({ modelType: 'EMBEDDING', page: 0, size: 50 }),
       listModels({ modelType: 'RERANK', page: 0, size: 50 })
     ])
+    if (!kbLatest.isAlive()) return
     embeddingModels.value = emb.items
     rerankModels.value = rerank.items
   } catch {
@@ -687,9 +780,12 @@ const loadModelsForSelect = async (): Promise<void> => {
 }
 
 const loadKnowledgeBases = async (): Promise<void> => {
+  const reqId = kbLatest.begin()
   loadingKbs.value = true
+  kbLoadError.value = ''
   try {
     const list = await listKnowledgeBases(keyword.value.trim() || undefined)
+    if (!kbLatest.isCurrent(reqId)) return
     knowledgeBases.value = list
     if (list.length > 0 && !list.some((k) => k.id === selectedKbId.value)) {
       selectedKbId.value = list[0].id
@@ -697,11 +793,13 @@ const loadKnowledgeBases = async (): Promise<void> => {
     } else if (list.length === 0) {
       selectedKbId.value = null
       documents.value = []
+      docLoadError.value = ''
     }
   } catch (error) {
-    Message.error(formatErr(error))
+    if (!kbLatest.isCurrent(reqId)) return
+    kbLoadError.value = formatErr(error)
   } finally {
-    loadingKbs.value = false
+    if (kbLatest.isCurrent(reqId)) loadingKbs.value = false
   }
 }
 
@@ -737,14 +835,19 @@ const scheduleDocsPollingIfNeeded = (kbId: number): void => {
 
 const loadDocuments = async (kbId: number): Promise<void> => {
   stopDocsPolling()
+  const reqId = docLatest.begin()
   loadingDocs.value = true
+  docLoadError.value = ''
   try {
-    documents.value = await listKnowledgeDocuments(kbId)
+    const list = await listKnowledgeDocuments(kbId)
+    if (!docLatest.isCurrent(reqId) || selectedKbId.value !== kbId) return
+    documents.value = list
     scheduleDocsPollingIfNeeded(kbId)
   } catch (error) {
-    Message.error(formatErr(error))
+    if (!docLatest.isCurrent(reqId)) return
+    docLoadError.value = formatErr(error)
   } finally {
-    loadingDocs.value = false
+    if (docLatest.isCurrent(reqId)) loadingDocs.value = false
   }
 }
 
@@ -827,14 +930,24 @@ const handleSaveKb = async (): Promise<void> => {
   }
 }
 
-const handleDeleteKb = async (id: number): Promise<void> => {
-  try {
-    await deleteKnowledgeBase(id)
-    Message.success(t('common.deleteSuccess'))
-    await loadKnowledgeBases()
-  } catch (error) {
-    Message.error(formatErr(error))
-  }
+const confirmDeleteKb = (kb: KnowledgeBaseItem): void => {
+  Modal.confirm({
+    title: t('common.confirmDeleteTitle'),
+    content: t('kb.deleteKbConfirm', { name: kb.name }),
+    okButtonProps: { status: 'danger' },
+    onBeforeOk: async () => {
+      try {
+        await deleteKnowledgeBase(kb.id)
+        if (!kbLatest.isAlive()) return false
+        Message.success(t('common.deleteSuccess'))
+        await loadKnowledgeBases()
+        return true
+      } catch (error) {
+        if (kbLatest.isAlive()) Message.error(formatErr(error))
+        return false
+      }
+    }
+  })
 }
 
 const openTextModal = (): void => {
@@ -878,7 +991,7 @@ const handleFileSelected = async (event: Event): Promise<void> => {
   try {
     const uploaded = await uploadKnowledgeDocumentFile(selectedKbId.value, file)
     if (uploaded.status === 'INDEXING' || uploaded.status === 'PENDING') {
-      Message.info('文件已上传，后台正在异步切分与向量化索引，列表将自动刷新...')
+      Message.info(t('kb.uploadAsyncHint'))
     } else {
       Message.success(t('kb.uploadSuccess'))
     }
@@ -896,7 +1009,7 @@ const handleReindex = async (docId: number): Promise<void> => {
   try {
     const updated = await reindexKnowledgeDocument(selectedKbId.value, docId)
     if (updated.status === 'INDEXING' || updated.status === 'PENDING') {
-      Message.info('已提交后台异步重建索引，状态将自动刷新...')
+      Message.info(t('kb.reindexAsyncHint'))
     } else {
       Message.success(t('kb.reindexSuccess'))
     }
@@ -908,28 +1021,46 @@ const handleReindex = async (docId: number): Promise<void> => {
   }
 }
 
-const handleDeleteDoc = async (docId: number): Promise<void> => {
+const confirmDeleteDoc = (doc: KnowledgeDocumentItem): void => {
   if (!selectedKbId.value) return
-  try {
-    await deleteKnowledgeDocument(selectedKbId.value, docId)
-    Message.success(t('common.deleteSuccess'))
-    await Promise.all([loadDocuments(selectedKbId.value), loadKnowledgeBases()])
-  } catch (error) {
-    Message.error(formatErr(error))
-  }
+  const kbId = selectedKbId.value
+  Modal.confirm({
+    title: t('common.confirmDeleteTitle'),
+    content: t('kb.deleteDocConfirm', { title: doc.title }),
+    okButtonProps: { status: 'danger' },
+    onBeforeOk: async () => {
+      try {
+        await deleteKnowledgeDocument(kbId, doc.id)
+        if (!docLatest.isAlive()) return false
+        Message.success(t('common.deleteSuccess'))
+        if (selectedDoc.value?.id === doc.id) {
+          docDetailsVisible.value = false
+          selectedDoc.value = null
+        }
+        await Promise.all([loadDocuments(kbId), loadKnowledgeBases()])
+        return true
+      } catch (error) {
+        if (docLatest.isAlive()) Message.error(formatErr(error))
+        return false
+      }
+    }
+  })
 }
 
 const openChunksDrawer = async (doc: KnowledgeDocumentItem): Promise<void> => {
   if (!selectedKbId.value) return
+  const reqId = chunksLatest.begin()
   activeDocTitle.value = doc.title
   chunksDrawerVisible.value = true
   loadingChunks.value = true
   try {
-    chunks.value = await listKnowledgeChunks(selectedKbId.value, doc.id, 100)
+    const list = await listKnowledgeChunks(selectedKbId.value, doc.id, 100)
+    if (!chunksLatest.isCurrent(reqId)) return
+    chunks.value = list
   } catch (error) {
-    Message.error(formatErr(error))
+    if (chunksLatest.isCurrent(reqId)) Message.error(formatErr(error))
   } finally {
-    loadingChunks.value = false
+    if (chunksLatest.isCurrent(reqId)) loadingChunks.value = false
   }
 }
 

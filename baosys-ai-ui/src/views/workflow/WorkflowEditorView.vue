@@ -281,8 +281,9 @@
     <a-drawer
       v-model:visible="runsVisible"
       :title="t('workflow.runsDrawerTitle')"
-      width="620px"
+      width="min(620px, 100vw)"
       :footer="false"
+      unmount-on-close
     >
       <a-spin
         :loading="runsLoading"

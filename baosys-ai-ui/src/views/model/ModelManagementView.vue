@@ -1,9 +1,6 @@
 <template>
   <PageContainer>
-    <PageHeader
-      :title="t('model.title')"
-      :subtitle="t('model.description')"
-    >
+    <PageHeader :description="t('model.description')">
       <template #actions>
         <a-space>
           <a-button
@@ -23,7 +20,7 @@
       </template>
     </PageHeader>
 
-    <PageCard>
+    <PageCard :bordered="false">
       <FilterToolbar :model="filterModel">
         <a-form-item hide-label>
           <a-radio-group
@@ -63,21 +60,27 @@
 
       <a-table
         v-else
+        table-layout-fixed
         :data="items"
         :loading="loading"
         :pagination="pagination"
-        :scroll="{ x: 1120 }"
         row-key="id"
         @page-change="handlePageChange"
       >
         <template #columns>
           <a-table-column
             :title="t('model.name')"
-            :width="220"
+            :width="380"
           >
             <template #cell="{ record }">
               <div class="model-name-cell">
-                <span class="model-title">{{ record.name }}</span>
+                <button
+                  type="button"
+                  class="table-detail-link"
+                  @click="openDetails(record)"
+                >
+                  {{ record.name }}
+                </button>
                 <a-tag
                   v-if="record.isDefault"
                   color="arcoblue"
@@ -92,7 +95,7 @@
 
           <a-table-column
             :title="t('model.modelType')"
-            :width="110"
+            :width="120"
           >
             <template #cell="{ record }">
               <a-tag :color="typeTagColor(record.modelType)">
@@ -102,48 +105,15 @@
           </a-table-column>
 
           <a-table-column
-            :title="t('model.protocol')"
-            :width="180"
-            data-index="protocol"
-          />
-
-          <a-table-column
             :title="t('model.modelName')"
-            :width="180"
             data-index="modelName"
             ellipsis
             tooltip
           />
 
           <a-table-column
-            :title="t('model.baseUrl')"
-            :width="240"
-            data-index="baseUrl"
-            ellipsis
-            tooltip
-          />
-
-          <a-table-column
-            :title="t('model.apiKey')"
-            :width="140"
-          >
-            <template #cell="{ record }">
-              <span v-if="record.hasApiKey">{{
-                record.apiKeyMask || t('model.apiKeyConfigured')
-              }}</span>
-              <a-tag
-                v-else
-                color="gray"
-                size="small"
-              >
-                {{ t('model.apiKeyUnset') }}
-              </a-tag>
-            </template>
-          </a-table-column>
-
-          <a-table-column
             :title="t('common.status')"
-            :width="95"
+            :width="100"
           >
             <template #cell="{ record }">
               <a-tag :color="record.enabled ? 'green' : 'gray'">
@@ -151,70 +121,126 @@
               </a-tag>
             </template>
           </a-table-column>
-
-          <a-table-column
-            v-if="canManage"
-            :title="t('common.actions')"
-            :width="240"
-            fixed="right"
-          >
-            <template #cell="{ record }">
-              <a-space size="mini">
-                <a-button
-                  size="small"
-                  type="text"
-                  :loading="testingId === record.id"
-                  @click="handleTest(record)"
-                >
-                  {{ testingId === record.id ? t('model.testing') : t('model.testConnection') }}
-                </a-button>
-                <a-button
-                  v-if="record.modelType === 'TTS'"
-                  size="small"
-                  type="text"
-                  :loading="previewingId === record.id"
-                  @click="handlePreviewVoice(record)"
-                >
-                  {{ t('model.previewVoice') }}
-                </a-button>
-                <a-button
-                  v-if="!record.isDefault"
-                  size="small"
-                  type="text"
-                  @click="handleSetDefault(record)"
-                >
-                  {{ t('model.setDefault') }}
-                </a-button>
-                <a-button
-                  size="small"
-                  type="text"
-                  @click="openEdit(record)"
-                >
-                  {{ t('common.edit') }}
-                </a-button>
-                <a-button
-                  size="small"
-                  type="text"
-                  status="danger"
-                  @click="confirmDelete(record)"
-                >
-                  {{ t('common.delete') }}
-                </a-button>
-              </a-space>
-            </template>
-          </a-table-column>
         </template>
       </a-table>
     </PageCard>
 
-    <a-modal
+    <DetailsDrawer
+      v-model:visible="detailsVisible"
+      :title="t('model.detailsTitle')"
+    >
+      <template v-if="selectedModel">
+        <a-descriptions
+          :column="1"
+          layout="vertical"
+          size="small"
+          bordered
+        >
+          <a-descriptions-item :label="t('model.name')">
+            <a-space size="small">
+              <span>{{ selectedModel.name }}</span>
+              <a-tag
+                v-if="selectedModel.isDefault"
+                color="arcoblue"
+                size="small"
+              >
+                {{ t('model.defaultTag') }}
+              </a-tag>
+            </a-space>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('model.providerCode')">
+            {{ selectedModel.providerCode }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('model.modelType')">
+            <a-tag :color="typeTagColor(selectedModel.modelType)">
+              {{ selectedModel.modelType }}
+            </a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('model.protocol')">
+            {{ selectedModel.protocol }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('model.modelName')">
+            {{ selectedModel.modelName }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('model.baseUrl')">
+            {{ selectedModel.baseUrl }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('model.apiKey')">
+            <span v-if="selectedModel.hasApiKey">
+              {{ selectedModel.apiKeyMask || t('model.apiKeyConfigured') }}
+            </span>
+            <a-tag
+              v-else
+              color="gray"
+              size="small"
+            >
+              {{ t('model.apiKeyUnset') }}
+            </a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('model.priority')">
+            {{ selectedModel.priority }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('common.status')">
+            <a-tag :color="selectedModel.enabled ? 'green' : 'gray'">
+              {{ selectedModel.enabled ? t('common.enabled') : t('common.disabled') }}
+            </a-tag>
+          </a-descriptions-item>
+        </a-descriptions>
+
+        <a-space
+          v-if="canManage"
+          wrap
+          class="detail-actions"
+        >
+          <a-button
+            size="small"
+            type="text"
+            :loading="testingId === selectedModel.id"
+            @click="handleTest(selectedModel)"
+          >
+            {{ testingId === selectedModel.id ? t('model.testing') : t('model.testConnection') }}
+          </a-button>
+          <a-button
+            v-if="selectedModel.modelType === 'TTS'"
+            size="small"
+            type="text"
+            :loading="previewingId === selectedModel.id"
+            @click="handlePreviewVoice(selectedModel)"
+          >
+            {{ t('model.previewVoice') }}
+          </a-button>
+          <a-button
+            v-if="!selectedModel.isDefault"
+            size="small"
+            type="text"
+            @click="handleSetDefault(selectedModel)"
+          >
+            {{ t('model.setDefault') }}
+          </a-button>
+          <a-button
+            size="small"
+            type="text"
+            @click="openEditFromDetails(selectedModel)"
+          >
+            {{ t('common.edit') }}
+          </a-button>
+          <a-button
+            size="small"
+            type="text"
+            status="danger"
+            @click="confirmDelete(selectedModel)"
+          >
+            {{ t('common.delete') }}
+          </a-button>
+        </a-space>
+      </template>
+    </DetailsDrawer>
+
+    <a-drawer
       v-model:visible="modalVisible"
       :title="editingId ? t('model.editTitle') : t('model.createTitle')"
-      :width="680"
-      :ok-loading="submitting"
-      :ok-text="t('common.save')"
-      :cancel-text="t('common.cancel')"
-      @before-ok="handleSubmit"
+      width="min(620px, 100vw)"
+      unmount-on-close
     >
       <div
         v-if="!editingId"
@@ -402,22 +428,34 @@
           </a-checkbox>
         </a-space>
       </a-form>
-    </a-modal>
+      <template #footer>
+        <a-space>
+          <a-button @click="modalVisible = false">{{ t('common.cancel') }}</a-button>
+          <a-button
+            type="primary"
+            :loading="submitting"
+            @click="submitDrawer"
+          >
+            {{ t('common.save') }}
+          </a-button>
+        </a-space>
+      </template>
+    </a-drawer>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
 import { Message, Modal } from '@arco-design/web-vue'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  DetailsDrawer,
   FilterToolbar,
   PageCard,
   PageContainer,
   PageHeader,
   PageState
 } from '@baosys/common-ui/components'
-import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import {
   createModel,
   deleteModel,
@@ -432,7 +470,7 @@ import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useVoicePlayer } from '@/composables/useVoicePlayer'
 import { useAuthStore } from '@/store/auth'
 import type { ModelProtocol, ModelProvider, ModelType } from '@/types/model'
-import { RequestError } from '@/utils/request'
+import { formatActionError as formatErrorWithTrace } from '@/utils/error'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -457,6 +495,25 @@ const testingId = ref<number | null>(null)
 const modalVisible = ref(false)
 const submitting = ref(false)
 const editingId = ref<number | null>(null)
+const detailsVisible = ref(false)
+const selectedModel = ref<ModelProvider | null>(null)
+
+const openDetails = (record: ModelProvider): void => {
+  selectedModel.value = record
+  detailsVisible.value = true
+}
+
+const openEditFromDetails = (record: ModelProvider): void => {
+  openEdit(record)
+  void nextTick(() => {
+    detailsVisible.value = false
+  })
+}
+
+const submitDrawer = async (): Promise<void> => {
+  const ok = await handleSubmit()
+  if (ok) modalVisible.value = false
+}
 
 const form = reactive({
   providerCode: '',
@@ -507,13 +564,7 @@ const typeTagColor = (type: ModelType): string => {
   }
 }
 
-const formatActionError = (error: unknown): string => {
-  const base = formatErrorMessage(error, t, t('common.serviceUnavailable'))
-  if (error instanceof RequestError && error.traceId) {
-    return `${base} (${t('common.traceIdLabel')}: ${error.traceId})`
-  }
-  return base
-}
+const formatActionError = (error: unknown): string => formatErrorWithTrace(error, t)
 
 const loadList = async (): Promise<void> => {
   const reqId = latest.begin()
@@ -762,6 +813,7 @@ const handleSetDefault = async (record: ModelProvider): Promise<void> => {
     await setDefaultModel(record.id)
     if (!latest.isAlive()) return
     Message.success(t('model.setDefaultSuccess'))
+    detailsVisible.value = false
     void loadList()
   } catch (error) {
     if (latest.isAlive()) Message.error(formatActionError(error))
@@ -819,6 +871,10 @@ const confirmDelete = (record: ModelProvider): void => {
         await deleteModel(record.id)
         if (!latest.isAlive()) return false
         Message.success(t('common.deleteSuccess'))
+        if (selectedModel.value?.id === record.id) {
+          detailsVisible.value = false
+          selectedModel.value = null
+        }
         void loadList()
         return true
       } catch (error) {
@@ -839,8 +895,8 @@ onMounted(loadList)
   gap: 6px;
 }
 
-.model-title {
-  font-weight: 500;
+.model-name-cell :deep(.arco-tag) {
+  flex-shrink: 0;
 }
 
 .model-code-sub {

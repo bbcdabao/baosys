@@ -1,15 +1,14 @@
 <template>
-  <div class="workflow-list-page">
-    <a-card
-      :bordered="false"
-      class="header-card"
-    >
-      <div class="header-row">
-        <div>
-          <h2 class="page-title">{{ t('workflow.title') }}</h2>
-          <p class="page-desc">{{ t('workflow.description') }}</p>
-        </div>
+  <PageContainer>
+    <PageHeader :description="t('workflow.description')">
+      <template #actions>
         <a-space>
+          <a-button
+            :loading="loading"
+            @click="loadList"
+          >
+            {{ t('common.refresh') }}
+          </a-button>
           <a-button
             v-if="canImportPresets"
             :loading="importing"
@@ -21,90 +20,72 @@
           <a-button
             v-if="canCreate"
             type="primary"
-            @click="openCreateModal"
+            @click="openCreateDrawer"
           >
             <template #icon><icon-plus /></template>
             {{ t('workflow.createButton') }}
           </a-button>
         </a-space>
-      </div>
+      </template>
+    </PageHeader>
 
-      <div class="toolbar-row">
-        <a-input-search
-          v-model="keyword"
-          :placeholder="t('workflow.searchPlaceholder')"
-          allow-clear
-          style="width: 320px"
-          @search="loadList"
-          @clear="loadList"
-          @press-enter="loadList"
-        />
-        <a-button
-          :loading="loading"
-          @click="loadList"
-        >
-          <template #icon><icon-refresh /></template>
-          {{ t('common.refresh') }}
-        </a-button>
-      </div>
-    </a-card>
+    <PageCard :bordered="false">
+      <FilterToolbar :model="filterModel">
+        <a-form-item hide-label>
+          <a-input-search
+            v-model="filterModel.keyword"
+            :placeholder="t('workflow.searchPlaceholder')"
+            allow-clear
+            style="width: 320px"
+            @search="loadList"
+            @clear="loadList"
+            @press-enter="loadList"
+          />
+        </a-form-item>
+      </FilterToolbar>
 
-    <a-card
-      :bordered="false"
-      class="table-card"
-    >
+      <PageState
+        v-if="loadError"
+        :error="true"
+        :message="loadError"
+        :retry-label="t('common.retry')"
+        @retry="loadList"
+      />
+
       <a-table
+        v-else
+        table-layout-fixed
         :data="workflows"
         :loading="loading"
         :pagination="false"
         row-key="id"
-        :bordered="false"
       >
         <template #empty>
           <a-empty :description="t('workflow.empty')" />
         </template>
         <template #columns>
-          <a-table-column
-            :title="t('workflow.name')"
-            :width="260"
-          >
+          <a-table-column :title="t('workflow.name')">
             <template #cell="{ record }">
               <div class="wf-name-cell">
-                <a-link @click="goEditor(record.id)">{{ record.name }}</a-link>
+                <button
+                  type="button"
+                  class="table-detail-link"
+                  @click="openDetails(record)"
+                >
+                  {{ record.name }}
+                </button>
                 <div class="wf-code">{{ record.workflowCode }}</div>
               </div>
             </template>
           </a-table-column>
 
           <a-table-column
-            :title="t('workflow.desc')"
-            ellipsis
-            tooltip
-          >
-            <template #cell="{ record }">
-              <span>{{ record.description || '-' }}</span>
-            </template>
-          </a-table-column>
-
-          <a-table-column
             :title="t('workflow.targetSystem')"
-            :width="110"
+            :width="115"
             align="center"
           >
             <template #cell="{ record }">
               <a-tag color="arcoblue">{{ record.targetSystemCode }}</a-tag>
-            </template>
-          </a-table-column>
-
-          <a-table-column
-            :title="t('workflow.exposureMode')"
-            :width="140"
-            align="center"
-          >
-            <template #cell="{ record }">
-              <a-tag :color="record.effectiveExposureMode === 'TOOL' ? 'green' : 'purple'">
-                {{ record.effectiveExposureMode }}
-              </a-tag>
             </template>
           </a-table-column>
 
@@ -123,18 +104,9 @@
               <a-tag
                 v-else
                 color="gray"
-                >{{ t('workflow.unpublished') }}</a-tag
               >
-            </template>
-          </a-table-column>
-
-          <a-table-column
-            :title="t('workflow.nodeCount')"
-            :width="90"
-            align="center"
-          >
-            <template #cell="{ record }">
-              {{ record.nodeCount }}
+                {{ t('workflow.unpublished') }}
+              </a-tag>
             </template>
           </a-table-column>
 
@@ -144,57 +116,103 @@
             align="center"
           >
             <template #cell="{ record }">
-              <a-tag :color="record.enabled ? 'green' : 'red'">
+              <a-tag :color="record.enabled ? 'green' : 'gray'">
                 {{ record.enabled ? t('common.enabled') : t('common.disabled') }}
               </a-tag>
             </template>
           </a-table-column>
-
-          <a-table-column
-            :title="t('common.actions')"
-            :width="250"
-            align="right"
-          >
-            <template #cell="{ record }">
-              <a-space size="mini">
-                <a-button
-                  type="primary"
-                  size="small"
-                  @click="goEditor(record.id)"
-                >
-                  {{ t('workflow.openEditor') }}
-                </a-button>
-                <a-button
-                  size="small"
-                  @click="openVersionsDrawer(record)"
-                >
-                  {{ t('workflow.versions') }}
-                </a-button>
-                <a-popconfirm
-                  v-if="canDelete"
-                  :content="t('workflow.deleteConfirm', { name: record.name })"
-                  type="warning"
-                  @ok="handleDelete(record)"
-                >
-                  <a-button
-                    size="small"
-                    status="danger"
-                    >{{ t('common.delete') }}</a-button
-                  >
-                </a-popconfirm>
-              </a-space>
-            </template>
-          </a-table-column>
         </template>
       </a-table>
-    </a-card>
+    </PageCard>
 
-    <a-modal
+    <DetailsDrawer
+      v-model:visible="detailsVisible"
+      :title="t('workflow.detailsTitle')"
+    >
+      <template v-if="selectedWorkflow">
+        <a-descriptions
+          :column="1"
+          layout="vertical"
+          size="small"
+          bordered
+        >
+          <a-descriptions-item :label="t('workflow.name')">
+            {{ selectedWorkflow.name }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('workflow.code')">
+            {{ selectedWorkflow.workflowCode }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('workflow.desc')">
+            {{ selectedWorkflow.description || '-' }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('workflow.targetSystem')">
+            <a-tag color="arcoblue">{{ selectedWorkflow.targetSystemCode }}</a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('workflow.exposureMode')">
+            <a-tag :color="selectedWorkflow.effectiveExposureMode === 'TOOL' ? 'green' : 'purple'">
+              {{ selectedWorkflow.effectiveExposureMode }}
+            </a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('workflow.publishedVersion')">
+            <a-tag
+              v-if="selectedWorkflow.publishedVersion"
+              color="cyan"
+            >
+              v{{ selectedWorkflow.publishedVersion }}
+            </a-tag>
+            <a-tag
+              v-else
+              color="gray"
+            >
+              {{ t('workflow.unpublished') }}
+            </a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('workflow.nodeCount')">
+            {{ selectedWorkflow.nodeCount }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('common.status')">
+            <a-tag :color="selectedWorkflow.enabled ? 'green' : 'gray'">
+              {{ selectedWorkflow.enabled ? t('common.enabled') : t('common.disabled') }}
+            </a-tag>
+          </a-descriptions-item>
+        </a-descriptions>
+
+        <a-space
+          wrap
+          class="detail-actions"
+        >
+          <a-button
+            type="primary"
+            size="small"
+            @click="goEditor(selectedWorkflow.id)"
+          >
+            {{ t('workflow.openEditor') }}
+          </a-button>
+          <a-button
+            size="small"
+            type="text"
+            @click="openVersionsFromDetails(selectedWorkflow)"
+          >
+            {{ t('workflow.versions') }}
+          </a-button>
+          <a-button
+            v-if="canDelete"
+            size="small"
+            type="text"
+            status="danger"
+            @click="confirmDelete(selectedWorkflow)"
+          >
+            {{ t('common.delete') }}
+          </a-button>
+        </a-space>
+      </template>
+    </DetailsDrawer>
+
+    <a-drawer
       v-model:visible="createVisible"
       :title="t('workflow.createButton')"
-      :ok-loading="creating"
-      width="560px"
-      @ok="handleCreate"
+      width="min(560px, 100vw)"
+      unmount-on-close
     >
       <a-form
         :model="createForm"
@@ -228,7 +246,7 @@
         >
           <a-input
             v-model="createForm.name"
-            placeholder="例如：外包人员入职建号审批流"
+            :placeholder="t('workflow.namePlaceholder')"
           />
         </a-form-item>
 
@@ -253,7 +271,7 @@
             <a-form-item :label="t('workflow.requiredPermission')">
               <a-input
                 v-model="createForm.requiredPermission"
-                placeholder="如 MGR:user:add"
+                :placeholder="t('workflow.requiredPermissionPlaceholder')"
               />
             </a-form-item>
           </a-col>
@@ -263,17 +281,30 @@
           <a-textarea
             v-model="createSamplesText"
             :auto-size="{ minRows: 2, maxRows: 4 }"
-            placeholder="每行输入一条示例话术"
+            :placeholder="t('workflow.samplesPlaceholder')"
           />
         </a-form-item>
       </a-form>
-    </a-modal>
+      <template #footer>
+        <a-space>
+          <a-button @click="createVisible = false">{{ t('common.cancel') }}</a-button>
+          <a-button
+            type="primary"
+            :loading="creating"
+            @click="handleCreate"
+          >
+            {{ t('common.save') }}
+          </a-button>
+        </a-space>
+      </template>
+    </a-drawer>
 
     <a-drawer
       v-model:visible="versionsVisible"
       :title="t('workflow.versionsTitle', { name: activeWorkflow?.name ?? '' })"
-      width="560px"
+      width="min(560px, 100vw)"
       :footer="false"
+      unmount-on-close
     >
       <a-spin
         :loading="versionsLoading"
@@ -301,18 +332,14 @@
                   </a-tag>
                   <span class="version-time">{{ formatTime(ver.publishedAt) }}</span>
                 </a-space>
-                <a-popconfirm
+                <a-button
                   v-if="canPublish && ver.status !== 'PUBLISHED'"
-                  :content="t('workflow.rollbackConfirm', { version: ver.version })"
-                  type="warning"
-                  @ok="handleRollback(ver)"
+                  size="mini"
+                  type="outline"
+                  @click="confirmRollback(ver)"
                 >
-                  <a-button
-                    size="mini"
-                    type="outline"
-                    >{{ t('workflow.rollback') }}</a-button
-                  >
-                </a-popconfirm>
+                  {{ t('workflow.rollback') }}
+                </a-button>
               </div>
               <div class="version-summary">{{ ver.changeSummary || '-' }}</div>
               <div class="version-meta">
@@ -323,10 +350,23 @@
         </a-timeline>
       </a-spin>
     </a-drawer>
-  </div>
+  </PageContainer>
 </template>
 
 <script setup lang="ts">
+import { Message, Modal } from '@arco-design/web-vue'
+import { IconDownload, IconPlus } from '@arco-design/web-vue/es/icon'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+import {
+  DetailsDrawer,
+  FilterToolbar,
+  PageCard,
+  PageContainer,
+  PageHeader,
+  PageState
+} from '@baosys/common-ui/components'
 import {
   createWorkflow,
   deleteWorkflow,
@@ -335,21 +375,20 @@ import {
   listWorkflows,
   rollbackWorkflow
 } from '@/api/workflow'
+import { useLatestRequest } from '@/composables/useLatestRequest'
 import { useAuthStore } from '@/store/auth'
 import type {
   WorkflowExposureMode,
   WorkflowSummaryItem,
   WorkflowVersionItem
 } from '@/types/workflow'
-import { Message } from '@arco-design/web-vue'
-import { IconDownload, IconPlus, IconRefresh } from '@arco-design/web-vue/es/icon'
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { formatActionError } from '@/utils/error'
 
 const { t } = useI18n()
 const router = useRouter()
 const authStore = useAuthStore()
+const latest = useLatestRequest()
+const versionsLatest = useLatestRequest()
 
 const hasPerm = (perm: string) => authStore.currentUser?.permissions.includes(perm) === true
 const canCreate = computed(() => hasPerm('AI:workflow:create'))
@@ -357,10 +396,14 @@ const canDelete = computed(() => hasPerm('AI:workflow:delete'))
 const canPublish = computed(() => hasPerm('AI:workflow:publish'))
 const canImportPresets = computed(() => canCreate.value && canPublish.value)
 
-const keyword = ref('')
+const filterModel = reactive({ keyword: '' })
 const loading = ref(false)
+const loadError = ref('')
 const importing = ref(false)
 const workflows = ref<WorkflowSummaryItem[]>([])
+
+const detailsVisible = ref(false)
+const selectedWorkflow = ref<WorkflowSummaryItem | null>(null)
 
 const createVisible = ref(false)
 const creating = ref(false)
@@ -386,20 +429,33 @@ const versionsLoading = ref(false)
 const activeWorkflow = ref<WorkflowSummaryItem | null>(null)
 const versions = ref<WorkflowVersionItem[]>([])
 
-const loadList = async () => {
+const loadList = async (): Promise<void> => {
+  const reqId = latest.begin()
   loading.value = true
+  loadError.value = ''
   try {
-    workflows.value = await listWorkflows(keyword.value.trim() || undefined)
+    const res = await listWorkflows(filterModel.keyword.trim() || undefined)
+    if (!latest.isCurrent(reqId)) return
+    workflows.value = res
+  } catch (error) {
+    if (!latest.isCurrent(reqId)) return
+    loadError.value = formatActionError(error, t)
   } finally {
-    loading.value = false
+    if (latest.isCurrent(reqId)) loading.value = false
   }
 }
 
-const goEditor = (id: number) => {
-  router.push({ name: 'workflow-editor', params: { id } })
+const openDetails = (record: WorkflowSummaryItem) => {
+  selectedWorkflow.value = record
+  detailsVisible.value = true
 }
 
-const openCreateModal = () => {
+const goEditor = (id: number) => {
+  detailsVisible.value = false
+  void router.push({ name: 'workflow-editor', params: { id } })
+}
+
+const openCreateDrawer = () => {
   createForm.workflowCode = ''
   createForm.name = ''
   createForm.description = ''
@@ -431,52 +487,101 @@ const handleCreate = async () => {
       sampleUtterances: samples,
       enabled: true
     })
+    if (!latest.isAlive()) return
     Message.success(t('common.saveSuccess'))
     createVisible.value = false
     goEditor(created.id)
+  } catch (error) {
+    if (latest.isAlive()) Message.error(formatActionError(error, t))
   } finally {
-    creating.value = false
+    if (latest.isAlive()) creating.value = false
   }
 }
 
-const handleImportPresets = async () => {
+const handleImportPresets = async (): Promise<void> => {
   importing.value = true
   try {
     const imported = await importPresetWorkflows()
+    if (!latest.isAlive()) return
     if (imported.length > 0) {
       Message.success(t('workflow.importPresetsSuccess', { count: imported.length }))
     } else {
       Message.info(t('workflow.importPresetsNone'))
     }
     await loadList()
+  } catch (error) {
+    if (latest.isAlive()) Message.error(formatActionError(error, t))
   } finally {
-    importing.value = false
+    if (latest.isAlive()) importing.value = false
   }
 }
 
-const handleDelete = async (record: WorkflowSummaryItem) => {
-  await deleteWorkflow(record.id)
-  Message.success(t('common.deleteSuccess'))
-  await loadList()
+const confirmDelete = (record: WorkflowSummaryItem): void => {
+  Modal.confirm({
+    title: t('common.confirmDeleteTitle'),
+    content: t('workflow.deleteConfirm', { name: record.name }),
+    okButtonProps: { status: 'danger' },
+    onBeforeOk: async () => {
+      try {
+        await deleteWorkflow(record.id)
+        if (!latest.isAlive()) return false
+        Message.success(t('common.deleteSuccess'))
+        if (selectedWorkflow.value?.id === record.id) {
+          detailsVisible.value = false
+          selectedWorkflow.value = null
+        }
+        void loadList()
+        return true
+      } catch (error) {
+        if (latest.isAlive()) Message.error(formatActionError(error, t))
+        return false
+      }
+    }
+  })
 }
 
-const openVersionsDrawer = async (record: WorkflowSummaryItem) => {
+const openVersionsFromDetails = (record: WorkflowSummaryItem): void => {
+  detailsVisible.value = false
+  void openVersionsDrawer(record)
+}
+
+const openVersionsDrawer = async (record: WorkflowSummaryItem): Promise<void> => {
+  const reqId = versionsLatest.begin()
   activeWorkflow.value = record
   versionsVisible.value = true
   versionsLoading.value = true
   try {
-    versions.value = await listWorkflowVersions(record.id)
+    const list = await listWorkflowVersions(record.id)
+    if (!versionsLatest.isCurrent(reqId)) return
+    versions.value = list
+  } catch (error) {
+    if (versionsLatest.isCurrent(reqId)) Message.error(formatActionError(error, t))
   } finally {
-    versionsLoading.value = false
+    if (versionsLatest.isCurrent(reqId)) versionsLoading.value = false
   }
 }
 
-const handleRollback = async (ver: WorkflowVersionItem) => {
+const confirmRollback = (ver: WorkflowVersionItem): void => {
   if (!activeWorkflow.value) return
-  const rolled = await rollbackWorkflow(activeWorkflow.value.id, ver.version)
-  Message.success(t('workflow.rollbackSuccess', { version: rolled.version }))
-  versions.value = await listWorkflowVersions(activeWorkflow.value.id)
-  await loadList()
+  const targetWorkflow = activeWorkflow.value
+  Modal.confirm({
+    title: t('workflow.rollback'),
+    content: t('workflow.rollbackConfirm', { version: ver.version }),
+    okButtonProps: { status: 'warning' },
+    onBeforeOk: async () => {
+      try {
+        const rolled = await rollbackWorkflow(targetWorkflow.id, ver.version)
+        if (!latest.isAlive()) return false
+        Message.success(t('workflow.rollbackSuccess', { version: rolled.version }))
+        versions.value = await listWorkflowVersions(targetWorkflow.id)
+        void loadList()
+        return true
+      } catch (error) {
+        if (latest.isAlive()) Message.error(formatActionError(error, t))
+        return false
+      }
+    }
+  })
 }
 
 const formatTime = (value?: string) => {
@@ -485,43 +590,11 @@ const formatTime = (value?: string) => {
 }
 
 onMounted(() => {
-  loadList()
+  void loadList()
 })
 </script>
 
 <style scoped>
-.workflow-list-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.header-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-}
-
-.page-title {
-  margin: 0 0 6px;
-  font-size: 20px;
-  font-weight: 600;
-}
-
-.page-desc {
-  margin: 0;
-  color: var(--color-text-3);
-  font-size: 13px;
-}
-
-.toolbar-row {
-  margin-top: 16px;
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
 .wf-name-cell {
   display: flex;
   flex-direction: column;

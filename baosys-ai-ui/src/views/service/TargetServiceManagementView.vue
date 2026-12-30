@@ -1,9 +1,6 @@
 <template>
   <PageContainer>
-    <PageHeader
-      :title="t('service.title')"
-      :subtitle="t('service.description')"
-    >
+    <PageHeader :description="t('service.description')">
       <template #actions>
         <a-space>
           <a-button
@@ -24,7 +21,10 @@
     </PageHeader>
 
     <!-- 顶部轻量出站调用统计概览 -->
-    <PageCard class="stats-card">
+    <PageCard
+      :bordered="false"
+      class="stats-card"
+    >
       <div class="stats-header">
         <div class="stats-title-group">
           <span class="stats-title">{{ t('service.statsTitle') }}</span>
@@ -78,7 +78,7 @@
       </div>
     </PageCard>
 
-    <PageCard>
+    <PageCard :bordered="false">
       <FilterToolbar :model="filterModel">
         <a-form-item hide-label>
           <a-input
@@ -113,37 +113,40 @@
 
       <a-table
         v-else
+        table-layout-fixed
         :data="items"
         :loading="loading"
         :pagination="pagination"
-        :scroll="{ x: 1180 }"
         row-key="id"
         @page-change="handlePageChange"
       >
         <template #columns>
           <a-table-column
             :title="t('service.name')"
-            :width="210"
+            :width="280"
           >
             <template #cell="{ record }">
-              <div class="service-name">{{ record.name }}</div>
+              <button
+                type="button"
+                class="table-detail-link"
+                @click="openDetails(record)"
+              >
+                {{ record.name }}
+              </button>
               <div class="service-code-sub">{{ record.serviceCode }}</div>
             </template>
           </a-table-column>
 
           <a-table-column
             :title="t('service.systemCode')"
-            :width="105"
+            :width="110"
           >
             <template #cell="{ record }">
               <a-tag color="arcoblue">{{ record.systemCode }}</a-tag>
             </template>
           </a-table-column>
 
-          <a-table-column
-            :title="t('service.endpointColumn')"
-            :width="290"
-          >
+          <a-table-column :title="t('service.endpointColumn')">
             <template #cell="{ record }">
               <div class="endpoint-cell">
                 <a-tag
@@ -160,54 +163,7 @@
                   <span class="endpoint-text">{{ record.displayEndpoint || record.baseUrl }}</span>
                 </a-tooltip>
               </div>
-              <div
-                v-if="record.allowedPathPrefixes && record.allowedPathPrefixes.length > 0"
-                class="service-code-sub"
-              >
-                {{ record.allowedPathPrefixes.join(', ') }}
-              </div>
             </template>
-          </a-table-column>
-
-          <a-table-column
-            :title="t('service.defaultAuthMode')"
-            :width="195"
-          >
-            <template #cell="{ record }">
-              <div>{{ authModeLabel(record.defaultAuthMode) }}</div>
-              <div
-                v-if="record.hasStaticHeaders"
-                class="service-code-sub"
-              >
-                {{
-                  t('service.staticHeadersConfiguredTag', {
-                    count: Object.keys(record.staticHeadersMask || {}).length
-                  })
-                }}
-              </div>
-            </template>
-          </a-table-column>
-
-          <a-table-column
-            :title="t('service.responseProtocol')"
-            :width="150"
-          >
-            <template #cell="{ record }">
-              <div>{{ protocolLabel(record.responseProtocol) }}</div>
-              <div
-                v-if="record.responseProtocol === 'CUSTOM_SUCCESS_CODE' && record.successCodes"
-                class="service-code-sub"
-              >
-                {{ record.successCodes }}
-              </div>
-            </template>
-          </a-table-column>
-
-          <a-table-column
-            :title="t('service.timeoutMs')"
-            :width="100"
-          >
-            <template #cell="{ record }"> {{ record.timeoutMs }} ms </template>
           </a-table-column>
 
           <a-table-column
@@ -230,53 +186,134 @@
               </a-tag>
             </template>
           </a-table-column>
-
-          <a-table-column
-            v-if="canManage"
-            :title="t('common.actions')"
-            :width="180"
-            fixed="right"
-          >
-            <template #cell="{ record }">
-              <a-space size="mini">
-                <a-button
-                  size="small"
-                  type="text"
-                  :loading="testingId === record.id"
-                  @click="handleTestConnectivity(record)"
-                >
-                  {{ t('service.testButton') }}
-                </a-button>
-                <a-button
-                  size="small"
-                  type="text"
-                  @click="openEdit(record)"
-                >
-                  {{ t('common.edit') }}
-                </a-button>
-                <a-button
-                  size="small"
-                  type="text"
-                  status="danger"
-                  @click="confirmDelete(record)"
-                >
-                  {{ t('common.delete') }}
-                </a-button>
-              </a-space>
-            </template>
-          </a-table-column>
         </template>
       </a-table>
     </PageCard>
 
-    <a-modal
+    <DetailsDrawer
+      v-model:visible="detailsVisible"
+      :title="t('service.detailsTitle')"
+    >
+      <template v-if="selectedService">
+        <a-descriptions
+          :column="1"
+          layout="vertical"
+          size="small"
+          bordered
+        >
+          <a-descriptions-item :label="t('service.name')">
+            {{ selectedService.name }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('service.serviceCode')">
+            {{ selectedService.serviceCode }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('service.systemCode')">
+            <a-tag color="arcoblue">{{ selectedService.systemCode }}</a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('service.routeMode')">
+            <a-tag :color="selectedService.routeMode === 'SERVICE_DISCOVERY' ? 'purple' : 'cyan'">
+              {{
+                selectedService.routeMode === 'SERVICE_DISCOVERY'
+                  ? t('service.routeServiceDiscovery')
+                  : t('service.routeStaticUrl')
+              }}
+            </a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('service.endpointColumn')">
+            {{ selectedService.displayEndpoint || selectedService.baseUrl }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('service.defaultAuthMode')">
+            <div>{{ authModeLabel(selectedService.defaultAuthMode) }}</div>
+            <div
+              v-if="selectedService.hasStaticHeaders"
+              class="saved-mask-list"
+            >
+              <div
+                v-for="(val, key) in selectedService.staticHeadersMask"
+                :key="key"
+                class="saved-mask-item"
+              >
+                <code>{{ key }}: {{ val }}</code>
+              </div>
+            </div>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('service.responseProtocol')">
+            {{ protocolLabel(selectedService.responseProtocol) }}
+            <span v-if="selectedService.successCodes"> ({{ selectedService.successCodes }}) </span>
+          </a-descriptions-item>
+          <a-descriptions-item
+            v-if="selectedService.allowedPathPrefixes?.length"
+            :label="t('service.allowedPathPrefixes')"
+          >
+            <a-space wrap>
+              <a-tag
+                v-for="prefix in selectedService.allowedPathPrefixes"
+                :key="prefix"
+                size="small"
+              >
+                {{ prefix }}
+              </a-tag>
+            </a-space>
+          </a-descriptions-item>
+          <a-descriptions-item
+            v-if="selectedService.healthCheckPath"
+            :label="t('service.healthCheckPath')"
+          >
+            {{ selectedService.healthCheckPath }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('service.timeoutMs')">
+            {{ selectedService.timeoutMs }} ms
+          </a-descriptions-item>
+          <a-descriptions-item
+            v-if="selectedService.description"
+            :label="t('service.remark')"
+          >
+            {{ selectedService.description }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('common.status')">
+            <a-tag :color="selectedService.enabled ? 'green' : 'gray'">
+              {{ selectedService.enabled ? t('common.enabled') : t('common.disabled') }}
+            </a-tag>
+          </a-descriptions-item>
+        </a-descriptions>
+
+        <a-space
+          v-if="canManage"
+          wrap
+          class="detail-actions"
+        >
+          <a-button
+            size="small"
+            type="text"
+            :loading="testingId === selectedService.id"
+            @click="handleTestConnectivity(selectedService)"
+          >
+            {{ t('service.testButton') }}
+          </a-button>
+          <a-button
+            size="small"
+            type="text"
+            @click="openEditFromDetails(selectedService)"
+          >
+            {{ t('common.edit') }}
+          </a-button>
+          <a-button
+            size="small"
+            type="text"
+            status="danger"
+            @click="confirmDelete(selectedService)"
+          >
+            {{ t('common.delete') }}
+          </a-button>
+        </a-space>
+      </template>
+    </DetailsDrawer>
+
+    <a-drawer
       v-model:visible="modalVisible"
       :title="editingId ? t('service.editTitle') : t('service.createTitle')"
-      :width="640"
-      :ok-loading="submitting"
-      :ok-text="t('common.save')"
-      :cancel-text="t('common.cancel')"
-      @before-ok="handleSubmit"
+      width="min(600px, 100vw)"
+      unmount-on-close
     >
       <div
         v-if="!editingId"
@@ -588,22 +625,34 @@
           {{ t('common.enabled') }}
         </a-checkbox>
       </a-form>
-    </a-modal>
+      <template #footer>
+        <a-space>
+          <a-button @click="modalVisible = false">{{ t('common.cancel') }}</a-button>
+          <a-button
+            type="primary"
+            :loading="submitting"
+            @click="submitDrawer"
+          >
+            {{ t('common.save') }}
+          </a-button>
+        </a-space>
+      </template>
+    </a-drawer>
   </PageContainer>
 </template>
 
 <script setup lang="ts">
 import { Message, Modal } from '@arco-design/web-vue'
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { computed, h, nextTick, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
+  DetailsDrawer,
   FilterToolbar,
   PageCard,
   PageContainer,
   PageHeader,
   PageState
 } from '@baosys/common-ui/components'
-import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import { getAuditStats } from '@/api/audit'
 import {
   createTargetService,
@@ -624,7 +673,7 @@ import type {
   TargetRouteMode,
   TargetService
 } from '@/types/targetService'
-import { RequestError } from '@/utils/request'
+import { formatActionError as formatErrorWithTrace } from '@/utils/error'
 
 interface HeaderRow {
   key: string
@@ -661,7 +710,26 @@ const discoveredServices = ref<DiscoveredServiceItem[]>([])
 const modalVisible = ref(false)
 const submitting = ref(false)
 const editingId = ref<number | null>(null)
+const detailsVisible = ref(false)
+const selectedService = ref<TargetService | null>(null)
 const togglingId = ref<number | null>(null)
+
+const openDetails = (record: TargetService): void => {
+  selectedService.value = record
+  detailsVisible.value = true
+}
+
+const openEditFromDetails = (record: TargetService): void => {
+  openEdit(record)
+  void nextTick(() => {
+    detailsVisible.value = false
+  })
+}
+
+const submitDrawer = async (): Promise<void> => {
+  const ok = await handleSubmit()
+  if (ok) modalVisible.value = false
+}
 const testingId = ref<number | null>(null)
 const advancedOpenKeys = ref<string[]>([])
 const existingStaticHeadersMask = ref<Record<string, string>>({})
@@ -720,13 +788,7 @@ const protocolLabel = (protocol: TargetResponseProtocol): string => {
   }
 }
 
-const formatActionError = (error: unknown): string => {
-  const base = formatErrorMessage(error, t, t('common.serviceUnavailable'))
-  if (error instanceof RequestError && error.traceId) {
-    return `${base} (${t('common.traceIdLabel')}: ${error.traceId})`
-  }
-  return base
-}
+const formatActionError = (error: unknown): string => formatErrorWithTrace(error, t)
 
 const loadStats = async (): Promise<void> => {
   statsLoading.value = true
@@ -1028,6 +1090,7 @@ const doSetEnabled = async (record: TargetService, enabled: boolean): Promise<vo
     if (!latest.isAlive()) return
     const idx = items.value.findIndex((item) => item.id === record.id)
     if (idx >= 0) items.value[idx] = updated
+    if (selectedService.value?.id === updated.id) selectedService.value = updated
     Message.success(enabled ? t('service.toggleEnableSuccess') : t('service.toggleDisableSuccess'))
   } catch (error) {
     if (latest.isAlive()) Message.error(formatActionError(error))
@@ -1093,6 +1156,10 @@ const confirmDelete = (record: TargetService): void => {
         await deleteTargetService(record.id)
         if (!latest.isAlive()) return false
         Message.success(t('common.deleteSuccess'))
+        if (selectedService.value?.id === record.id) {
+          detailsVisible.value = false
+          selectedService.value = null
+        }
         void loadList()
         return true
       } catch (error) {
@@ -1157,8 +1224,8 @@ onMounted(() => {
   color: var(--color-text-3);
 }
 
-.service-name {
-  font-weight: 500;
+.saved-mask-list {
+  margin-top: 6px;
 }
 
 .service-code-sub {

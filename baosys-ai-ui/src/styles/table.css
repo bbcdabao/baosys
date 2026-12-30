@@ -1,0 +1,18 @@
+/* Shared list & detail-drawer affordances for AI Hub management views. */
+.table-detail-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--primary-6));
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.table-detail-link:hover {
+  text-decoration: underline;
+}
+
+.detail-actions {
+  margin-top: 12px;
+}

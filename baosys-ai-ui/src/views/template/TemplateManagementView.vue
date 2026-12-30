@@ -1,9 +1,6 @@
 <template>
   <PageContainer>
-    <PageHeader
-      :title="t('template.title')"
-      :subtitle="t('template.description')"
-    >
+    <PageHeader :description="t('template.description')">
       <template #actions>
         <a-space>
           <a-button
@@ -30,7 +27,7 @@
       </template>
     </PageHeader>
 
-    <PageCard>
+    <PageCard :bordered="false">
       <FilterToolbar :model="filterModel">
         <a-form-item hide-label>
           <a-input
@@ -78,36 +75,49 @@
 
       <a-table
         v-else
+        table-layout-fixed
         :data="items"
         :loading="loading"
         :pagination="pagination"
-        :scroll="{ x: 1180 }"
         row-key="id"
         @page-change="handlePageChange"
       >
         <template #columns>
           <a-table-column
             :title="t('template.name')"
-            :width="230"
+            :width="280"
           >
             <template #cell="{ record }">
-              <div class="tpl-name">{{ record.name }}</div>
+              <button
+                type="button"
+                class="table-detail-link"
+                @click="openDetails(record)"
+              >
+                {{ record.name }}
+              </button>
               <div class="tpl-code">{{ record.templateCode }}</div>
             </template>
           </a-table-column>
 
           <a-table-column
-            :title="t('template.targetSystemCode')"
-            :width="100"
+            :title="t('template.systemAndRisk')"
+            :width="175"
           >
             <template #cell="{ record }">
-              <a-tag color="arcoblue">{{ record.targetSystemCode }}</a-tag>
+              <a-space
+                size="mini"
+                wrap
+              >
+                <a-tag color="arcoblue">{{ record.targetSystemCode }}</a-tag>
+                <a-tag :color="riskColor(record.riskLevel)">
+                  {{ record.riskLevel }}
+                </a-tag>
+              </a-space>
             </template>
           </a-table-column>
 
           <a-table-column
             :title="t('template.pathTemplate')"
-            :width="290"
             ellipsis
             tooltip
           >
@@ -123,48 +133,6 @@
           </a-table-column>
 
           <a-table-column
-            :title="t('template.riskFilterPlaceholder')"
-            :width="115"
-          >
-            <template #cell="{ record }">
-              <a-tag :color="riskColor(record.riskLevel)">
-                {{ record.riskLevel }}
-              </a-tag>
-            </template>
-          </a-table-column>
-
-          <a-table-column
-            :title="t('template.stepCountLabel')"
-            :width="105"
-          >
-            <template #cell="{ record }">
-              <a-tag
-                size="small"
-                :color="(record.stepCount ?? 1) > 1 ? 'purple' : 'gray'"
-              >
-                {{
-                  (record.stepCount ?? 1) > 1
-                    ? t('template.multiStepBadge', { count: record.stepCount })
-                    : t('template.singleStepBadge')
-                }}
-              </a-tag>
-            </template>
-          </a-table-column>
-
-          <a-table-column
-            :title="t('template.slotCountLabel')"
-            :width="85"
-            data-index="slotCount"
-          />
-
-          <a-table-column
-            :title="t('template.versionLabel')"
-            :width="80"
-          >
-            <template #cell="{ record }">v{{ record.version }}</template>
-          </a-table-column>
-
-          <a-table-column
             :title="t('common.status')"
             :width="95"
           >
@@ -177,62 +145,118 @@
               />
             </template>
           </a-table-column>
-
-          <a-table-column
-            :title="t('common.actions')"
-            :width="310"
-            fixed="right"
-          >
-            <template #cell="{ record }">
-              <a-space size="mini">
-                <a-button
-                  v-if="canCreateWorkflow"
-                  size="small"
-                  type="text"
-                  :loading="generatingWfId === record.id"
-                  @click="handleGenerateWorkflow(record)"
-                >
-                  生成工作流
-                </a-button>
-                <a-button
-                  v-if="canTest"
-                  size="small"
-                  type="text"
-                  @click="openDryRun(record)"
-                >
-                  {{ t('template.dryRunButton') }}
-                </a-button>
-                <a-button
-                  v-if="canUpdate"
-                  size="small"
-                  type="text"
-                  @click="openEdit(record)"
-                >
-                  {{ t('common.edit') }}
-                </a-button>
-                <a-button
-                  v-if="canCreate"
-                  size="small"
-                  type="text"
-                  @click="handleClone(record)"
-                >
-                  {{ t('template.cloneButton') }}
-                </a-button>
-                <a-button
-                  v-if="canDelete"
-                  size="small"
-                  type="text"
-                  status="danger"
-                  @click="confirmDelete(record)"
-                >
-                  {{ t('common.delete') }}
-                </a-button>
-              </a-space>
-            </template>
-          </a-table-column>
         </template>
       </a-table>
     </PageCard>
+
+    <DetailsDrawer
+      v-model:visible="detailsVisible"
+      :title="t('template.detailsTitle')"
+    >
+      <template v-if="selectedTemplate">
+        <a-descriptions
+          :column="1"
+          layout="vertical"
+          size="small"
+          bordered
+        >
+          <a-descriptions-item :label="t('template.name')">
+            {{ selectedTemplate.name }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('template.templateCode')">
+            {{ selectedTemplate.templateCode }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('template.targetSystemCode')">
+            <a-tag color="arcoblue">{{ selectedTemplate.targetSystemCode }}</a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('template.pathTemplate')">
+            <a-tag
+              size="small"
+              :color="methodColor(selectedTemplate.httpMethod)"
+            >
+              {{ selectedTemplate.httpMethod }}
+            </a-tag>
+            <span style="margin-left: 6px">{{ selectedTemplate.pathTemplate }}</span>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('template.riskFilterPlaceholder')">
+            <a-tag :color="riskColor(selectedTemplate.riskLevel)">
+              {{ selectedTemplate.riskLevel }}
+            </a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('template.stepCountLabel')">
+            <a-tag
+              size="small"
+              :color="(selectedTemplate.stepCount ?? 1) > 1 ? 'purple' : 'gray'"
+            >
+              {{
+                (selectedTemplate.stepCount ?? 1) > 1
+                  ? t('template.multiStepBadge', { count: selectedTemplate.stepCount })
+                  : t('template.singleStepBadge')
+              }}
+            </a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('template.slotCountLabel')">
+            {{ selectedTemplate.slotCount }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('template.versionLabel')">
+            v{{ selectedTemplate.version }}
+          </a-descriptions-item>
+          <a-descriptions-item :label="t('common.status')">
+            <a-tag :color="selectedTemplate.enabled ? 'green' : 'gray'">
+              {{ selectedTemplate.enabled ? t('common.enabled') : t('common.disabled') }}
+            </a-tag>
+          </a-descriptions-item>
+        </a-descriptions>
+
+        <a-space
+          wrap
+          class="detail-actions"
+        >
+          <a-button
+            v-if="canCreateWorkflow"
+            size="small"
+            type="text"
+            :loading="generatingWfId === selectedTemplate.id"
+            @click="handleGenerateWorkflow(selectedTemplate)"
+          >
+            {{ t('template.generateWorkflowButton') }}
+          </a-button>
+          <a-button
+            v-if="canTest"
+            size="small"
+            type="text"
+            @click="openDryRunFromDetails(selectedTemplate)"
+          >
+            {{ t('template.dryRunButton') }}
+          </a-button>
+          <a-button
+            v-if="canUpdate"
+            size="small"
+            type="text"
+            @click="openEditFromDetails(selectedTemplate)"
+          >
+            {{ t('common.edit') }}
+          </a-button>
+          <a-button
+            v-if="canCreate"
+            size="small"
+            type="text"
+            @click="handleClone(selectedTemplate)"
+          >
+            {{ t('template.cloneButton') }}
+          </a-button>
+          <a-button
+            v-if="canDelete"
+            size="small"
+            type="text"
+            status="danger"
+            @click="confirmDelete(selectedTemplate)"
+          >
+            {{ t('common.delete') }}
+          </a-button>
+        </a-space>
+      </template>
+    </DetailsDrawer>
 
     <TemplateEditorDrawer
       v-model:visible="editorVisible"
@@ -254,13 +278,13 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import {
+  DetailsDrawer,
   FilterToolbar,
   PageCard,
   PageContainer,
   PageHeader,
   PageState
 } from '@baosys/common-ui/components'
-import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import { listTargetServices } from '@/api/targetService'
 import {
   cloneTemplate,
@@ -281,6 +305,7 @@ import type {
   HttpMethodType,
   RiskLevel
 } from '@/types/template'
+import { formatActionError as formatErrorWithTrace } from '@/utils/error'
 import { RequestError } from '@/utils/request'
 import TemplateDryRunDrawer from './TemplateDryRunDrawer.vue'
 import TemplateEditorDrawer from './TemplateEditorDrawer.vue'
@@ -314,10 +339,27 @@ const total = ref(0)
 const page = ref(0)
 const pageSize = 20
 
+const detailsVisible = ref(false)
+const selectedTemplate = ref<ApiTemplateSummary | null>(null)
 const editorVisible = ref(false)
 const editingDetail = ref<ApiTemplateDetail | null>(null)
 const dryRunVisible = ref(false)
 const dryRunDetail = ref<ApiTemplateDetail | null>(null)
+
+const openDetails = (record: ApiTemplateSummary): void => {
+  selectedTemplate.value = record
+  detailsVisible.value = true
+}
+
+const openEditFromDetails = (record: ApiTemplateSummary): void => {
+  detailsVisible.value = false
+  void openEdit(record)
+}
+
+const openDryRunFromDetails = (record: ApiTemplateSummary): void => {
+  detailsVisible.value = false
+  void openDryRun(record)
+}
 
 const pagination = computed(() => ({
   total: total.value,
@@ -346,13 +388,7 @@ const riskColor = (risk: RiskLevel): string => {
   return 'red'
 }
 
-const formatActionError = (error: unknown): string => {
-  const base = formatErrorMessage(error, t, t('common.serviceUnavailable'))
-  if (error instanceof RequestError && error.traceId) {
-    return `${base} (${t('common.traceIdLabel')}: ${error.traceId})`
-  }
-  return base
-}
+const formatActionError = (error: unknown): string => formatErrorWithTrace(error, t)
 
 const loadTargetServicesIfAllowed = async (): Promise<void> => {
   if (!hasPerm('AI:service:list')) return
@@ -449,7 +485,7 @@ const handleGenerateWorkflow = async (record: ApiTemplateSummary): Promise<void>
   try {
     const wf = await createWorkflowFromTemplate(record.id, false)
     if (!latest.isAlive()) return
-    Message.success(`已就绪工作流「${wf.name}」，正在打开可视化编排器`)
+    Message.success(t('template.generateWorkflowSuccess', { name: wf.name }))
     void router.push({ name: 'workflow-editor', params: { id: wf.id } })
   } catch (error) {
     if (latest.isAlive()) Message.error(formatActionError(error))
@@ -468,6 +504,10 @@ const confirmDelete = (record: ApiTemplateSummary): void => {
         await deleteTemplate(record.id)
         if (!latest.isAlive()) return false
         Message.success(t('common.deleteSuccess'))
+        if (selectedTemplate.value?.id === record.id) {
+          detailsVisible.value = false
+          selectedTemplate.value = null
+        }
         void loadList()
         return true
       } catch (error) {
@@ -518,10 +558,6 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.tpl-name {
-  font-weight: 500;
-}
-
 .tpl-code {
   font-size: 12px;
   color: var(--color-text-3);

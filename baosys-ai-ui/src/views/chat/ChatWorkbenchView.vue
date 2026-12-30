@@ -1,9 +1,6 @@
 <template>
   <PageContainer>
-    <PageHeader
-      :title="t('chat.title')"
-      :subtitle="t('chat.subtitle')"
-    >
+    <PageHeader :description="t('chat.subtitle')">
       <template #actions>
         <a-space>
           <a-tag
@@ -364,7 +361,6 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { WorkflowConfirmCard, WorkflowStepTimeline, WorkflowWidgetCard } from '@baosys/common-ui/ai'
 import { PageContainer, PageHeader } from '@baosys/common-ui/components'
-import { formatErrorMessage } from '@baosys/common-ui/i18n'
 import {
   cancelWorkflow,
   confirmWorkflowExecution,
@@ -390,7 +386,7 @@ import type {
   WorkflowStepExecutionView
 } from '@/types/chat'
 import type { KnowledgeCitation } from '@/types/knowledge'
-import { RequestError } from '@/utils/request'
+import { formatActionError as formatErrorWithTrace } from '@/utils/error'
 
 const { t } = useI18n()
 const latest = useLatestRequest()
@@ -420,13 +416,7 @@ const quickPrompts = computed(() => [
   t('chat.quickPrompt4')
 ])
 
-const formatActionError = (error: unknown): string => {
-  const base = formatErrorMessage(error, t, t('common.serviceUnavailable'))
-  if (error instanceof RequestError && error.traceId) {
-    return `${base} (${t('common.traceIdLabel')}: ${error.traceId})`
-  }
-  return base
-}
+const formatActionError = (error: unknown): string => formatErrorWithTrace(error, t)
 
 const slotTagColor = (slot: WorkflowSlotState): string => {
   if (slot.filled) return 'green'

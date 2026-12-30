@@ -1,9 +1,6 @@
 <template>
   <PageContainer>
-    <PageHeader
-      :title="t('overview.title')"
-      :subtitle="t('overview.subtitle')"
-    >
+    <PageHeader :description="t('overview.subtitle')">
       <template #actions>
         <a-space>
           <a-button
@@ -24,7 +21,10 @@
     </PageHeader>
 
     <!-- 第一段：4 步自助上手进度条 -->
-    <PageCard class="guide-card">
+    <PageCard
+      :bordered="false"
+      class="guide-card"
+    >
       <div class="guide-header">
         <div class="guide-title-row">
           <span
@@ -78,7 +78,10 @@
     </PageCard>
 
     <!-- 第二段：居中对称的智能体核心架构导航画布 -->
-    <PageCard class="canvas-card">
+    <PageCard
+      :bordered="false"
+      class="canvas-card"
+    >
       <!-- 场景探索条 -->
       <div class="track-toolbar">
         <div class="track-buttons">

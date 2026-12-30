@@ -2,7 +2,7 @@
   <a-drawer
     :visible="visible"
     :title="editingId ? t('template.editTitle') : t('template.createTitle')"
-    :width="860"
+    width="min(860px, 100vw)"
     :ok-loading="submitting"
     :ok-text="t('common.save')"
     :cancel-text="t('common.cancel')"

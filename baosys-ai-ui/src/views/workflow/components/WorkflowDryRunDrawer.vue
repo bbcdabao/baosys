@@ -2,8 +2,9 @@
   <a-drawer
     :visible="visible"
     :title="t('workflow.dryRunTitle')"
-    width="580px"
+    width="min(580px, 100vw)"
     :footer="false"
+    unmount-on-close
     @cancel="emit('update:visible', false)"
   >
     <div class="dryrun-shell">
